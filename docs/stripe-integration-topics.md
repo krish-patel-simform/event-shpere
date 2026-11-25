@@ -1,0 +1,349 @@
+# Stripe integration – topics to learn and implement
+
+Covers PAY-1, REG-5, REG-6, REG-7, and the paid side of REG-2 / REG-3 (see
+[requirements-catalog.md](requirements-catalog.md)). Written 2026-11-23.
+
+**We do NOT use the Stripe Checkout page** (the hosted redirect). We use the production integration
+for a custom flow: **PaymentIntents API on the server + Payment Element (Stripe.js / Elements) on our
+own page + webhooks as the source of truth.** This overrides the older
+`.claude/skills/payments-stripe` skill, which still describes Checkout Sessions.
+
+Test mode only, no live keys. Stripe docs change often: check each page before coding and say so if
+something here no longer matches.
+
+## Progress (this is the one file to follow for everything Stripe)
+
+Updated 2026-11-25. Other Stripe documents: [payments-schema.md](payments-schema.md) (tables),
+[payment-refund-flow.md](payment-refund-flow.md) (refund rules).
+
+| Part                                           | Status          | Notes                                                                 |
+| ---------------------------------------------- | --------------- | --------------------------------------------------------------------- |
+| A. Connect payout accounts (PAY-1)             | **Done**        | See "Part A" below. Replace and the payments-waiting 409 still to try |
+| B. Platform fee (REG-8)                        | Done, not tried | Admin page and API done; public read `GET /api/platform-fee` added    |
+| C. Payment flow: topics 1 to 10 (REG-5, REG-6) | Todo            | Starts with topic 2 (`payments` table already exists) and topic 5     |
+| D. Cancel, refund, history: topics 11 and 13   | Todo            | Needs the payout account to be connected (refunds reverse transfers)  |
+| E. Live push, deploy, monitoring: 12 and 16    | Todo            | Register the Vercel webhook destinations at deploy time               |
+
+## Part A: Connect payout accounts (PAY-1), completed
+
+Every paid ticket must reach the organizer, so before any payment exists an organizer connects
+their own Stripe account. The payment flow below then creates **destination charges**: the
+PaymentIntent carries `transfer_data.destination` (the organizer's `acct_`) and the platform fee
+stays with us. Checks `transfers_enabled` and not `disconnected_at` before every payment.
+
+**What was built and tested**
+
+- **Account type:** Accounts v2, recipient configuration only, Express dashboard, US platform,
+  test mode. The platform (not the organizer) collects fees and carries losses, which needs the
+  Dashboard → Settings → Connect → Platform profile to say "platform collects then distributes"
+  and acknowledge the negative balance liability.
+- **Layers:** route → `payoutAccountService` → repository → `stripe-connect.gateway.ts` (the only
+  file that calls Stripe for Connect) and `stripe.client.ts` (the one `Stripe` instance).
+- **Routes:** `GET /api/me/payout-account`, `POST` (start or continue onboarding, returns a new
+  single-use link each time, so "link expired" is the same call), `DELETE` (disconnect = pause),
+  `POST …/sync`, `…/dashboard-link`, `…/reconnect`, `…/replace`; `GET /api/admin/payout-accounts`
+  (read only, `PAYMENT_VIEW_ALL`); public `GET /api/platform-fee`.
+- **Webhook:** `POST /api/webhooks/stripe-connect` receives v2 **thin events** (account updated,
+  closed, recipient capability and requirements changes), verifies the signature on the raw body,
+  then reads the account from Stripe and saves the flags. Duplicate events are ignored by
+  `stripe_webhook_events`; transient failures answer 5xx so Stripe retries. Tried locally with
+  `stripe listen --all-thin --forward-to localhost:3000/api/webhooks/stripe-connect`.
+- **Status is derived, never stored:** not started, not ready, being verified, restricted, active,
+  disconnected (`organizerPayoutStateOf`, used by the organizer page and the admin list alike).
+- **Disconnect, reconnect, replace:** disconnect only sets `disconnected_at` in our database
+  (Stripe is untouched). Reconnect clears it and re-reads Stripe: same account, no new onboarding.
+  Replace closes the account on Stripe (the request must list the account's
+  `applied_configurations`), sets `closed_at`, keeps the old row as history and creates a new
+  account. One open row per organizer is enforced by a partial unique index.
+- **Screens:** organizer `/organizer/payout` (connect, continue, fix, refresh, dashboard in a new
+  tab, disconnect, reconnect, replace; skeleton while syncing; handles `?stripe=return` and
+  `?stripe=refresh`), admin `/admin/payout-accounts` (five tabs), and a "How you get paid" card
+  that reads the platform fee in force.
+- **Migrations:** `0011` to `0015` (payments schema, customer id on users, `disconnected_at`,
+  `transfers_enabled` rename, `closed_at` and the open-account index).
+
+**Left over from Part A**
+
+- Try Replace once in test mode (fixed in the gateway, not yet seen working).
+- Refuse disconnect and replace with 409 while payments are waiting (needs the checkout).
+- Optional: mirror a disconnect to Stripe by deactivating the recipient configuration.
+- Deploy: register a thin-event destination for the Vercel URL and set
+  `STRIPE_CONNECT_WEBHOOK_SECRET` there (the Vercel secret differs from the CLI one).
+
+**Two webhook destinations in total.** Part A uses the thin-event one above. Part C adds a second,
+snapshot one for payment events (`/api/webhooks/stripe`, topic 9), each with its own `whsec_`.
+
+## The flow in one picture
+
+```
+Browser                         Our server                        Stripe
+  | 1 click "Pay"                  |                                 |
+  |------------------------------->| 2 transaction: seat hold +      |
+  |                                |   registration pending_payment  |
+  |                                | 3 create PaymentIntent -------->| (amount from OUR database)
+  |<-- 4 client_secret ------------|<--------------------------------|
+  | 5 Payment Element renders      |                                 |
+  | 6 stripe.confirmPayment() ---------------------------------------->| card, 3-D Secure
+  |<-- 7 redirect to return_url ----------------------------------------|
+  |                                |<-- 8 webhook payment_intent.succeeded (signed)
+  |                                | 9 transaction: payment succeeded,|
+  |                                |   registration registered        |
+  | 10 return page reads OUR DB (poll or live push) -> "You're in"   |
+```
+
+Rule that never changes: **the redirect and the browser say nothing about money. Only the verified
+webhook (or a server-side retrieve of the PaymentIntent) confirms a payment.**
+
+## Checkout page vs what we build
+
+| Topic         | Checkout Session (not used)   | PaymentIntent + Payment Element (used)                  |
+| ------------- | ----------------------------- | ------------------------------------------------------- |
+| Payment page  | Stripe hosted, leaves our app | Our page, Stripe's secure iframe inside it              |
+| Server object | Checkout Session              | PaymentIntent (one per registration attempt)            |
+| Client secret | none (redirect URL)           | `client_secret`, given to the browser                   |
+| Our work      | little                        | seat hold, status, retry, 3DS return, UI states         |
+| Card data     | never touches us              | still never touches us (iframe), same PCI scope (SAQ A) |
+
+---
+
+## Topics, in the order we implement them
+
+### 0. Mental model: PaymentIntent lifecycle
+
+One PaymentIntent tracks one attempt to collect one amount. States: `requires_payment_method` →
+`requires_confirmation` → `requires_action` (3DS) → `processing` → `succeeded` | `canceled`. A failed
+card goes back to `requires_payment_method` (same intent, retry allowed).
+
+- Payment Intents overview: https://docs.stripe.com/payments/payment-intents
+- Lifecycle and statuses: https://docs.stripe.com/payments/paymentintents/lifecycle
+- Verifying status: https://docs.stripe.com/payments/payment-intents/verifying-status
+- API reference (object): https://docs.stripe.com/api/payment_intents/object
+
+### 1. Account, keys, environment, SDK
+
+Stripe test account, publishable key (`pk_test_…`, safe in the browser) and secret key (`sk_test_…`,
+server only, never in `NEXT_PUBLIC_*`), the webhook secret (`whsec_…`). Add them to the Zod-validated
+`src/config/env.ts`. Install `stripe` (server) and `@stripe/stripe-js` + `@stripe/react-stripe-js`
+(client). Pin the API version in the client wrapper.
+
+- API keys: https://docs.stripe.com/keys
+- Key best practices: https://docs.stripe.com/keys-best-practices
+- Node SDK: https://github.com/stripe/stripe-node
+- API versioning: https://docs.stripe.com/api/versioning
+- Stripe.js loading (`loadStripe`): https://docs.stripe.com/sdks/stripejs-react
+
+### 2. Data model (Drizzle tables + migration)
+
+To decide in QnA, but the pieces are: a `payments` table (one row per PaymentIntent: registration,
+user, event, amount, currency, `stripe_payment_intent_id` unique, status, failure code, timestamps),
+a **webhook event log** table (Stripe `event.id` primary key, type, processed_at: this is the
+idempotency gate), a way to say "seat held but not paid" on a registration (status and hold expiry),
+and refund rows. Money is always integer minor units (paise).
+
+- Metadata (link our ids to Stripe objects): https://docs.stripe.com/metadata
+- Currencies and minor units: https://docs.stripe.com/currencies
+- Drizzle: use `/design-table payments` when we get there.
+
+### 3. Money rules (server decides the price)
+
+Price comes from `events.ticket_price` / `sessions.price` (paise, currency from the event, default
+INR). The client never sends an amount. Open question: event ticket and paid sessions in one
+PaymentIntent (cart) or one each. Also the existing `priceFor` rule: a speaker of the event is
+complimentary and never reaches Stripe.
+
+- Currencies, minimum amounts: https://docs.stripe.com/currencies
+- India accounts (description, customer name and address rules for card payments): https://docs.stripe.com/india-accept-international-payments (check this page: it applies to INR and Indian accounts)
+
+### 4. Stripe client wrapper (server only)
+
+**Started in Part A:** `src/features/payments/server/stripe.client.ts` (the one `Stripe` instance)
+and `stripe-connect.gateway.ts` (Connect calls, wrapped by `withStripe` which logs and throws a
+generic 503). Payment methods get their own gateway file the same way.
+
+`src/features/payments/server/stripe-client.ts` with `import "server-only"`: the one place that
+imports `stripe`, the one place tests mock. Typed methods such as `createPaymentIntent`,
+`retrievePaymentIntent`, `cancelPaymentIntent`, `createRefund`, `constructWebhookEvent`. Errors map to
+our domain errors and go to Sentry without card or personal data.
+
+- Error handling: https://docs.stripe.com/error-handling
+- Error codes: https://docs.stripe.com/error-codes
+
+### 5. Starting a payment (REG-5, server side)
+
+Paid registration becomes a 2-step server action: (a) transaction: seat check + registration in a
+"waiting for payment" state with an expiry (same locking as today's register); (b) **outside the
+transaction**, create the PaymentIntent with `amount` from the DB, `currency`, `metadata`
+(`registrationId`, `userId`, `eventId`), `automatic_payment_methods: { enabled: true }`, and an
+**idempotency key** (the registration or attempt id); store the row and return `client_secret`. If the
+user comes back, **reuse** the open PaymentIntent instead of creating a second one.
+
+- Accept a payment (Payment Element, web): https://docs.stripe.com/payments/accept-a-payment?platform=web&ui=elements
+- Create a PaymentIntent: https://docs.stripe.com/api/payment_intents/create
+- Retrieve / update a PaymentIntent: https://docs.stripe.com/api/payment_intents/retrieve , https://docs.stripe.com/api/payment_intents/update
+- Idempotent requests: https://docs.stripe.com/api/idempotent_requests
+- Payment methods (what "automatic" turns on): https://docs.stripe.com/payments/payment-methods/overview
+
+### 6. Seat hold and expiry
+
+A held seat that is never paid must be released, or the event looks sold out. Options: lazy release
+(count only unexpired holds), a Vercel Cron sweep, and cancelling the PaymentIntent when the hold
+expires or the user cancels. Pitfall: the user pays at the last second, after our release, so the
+webhook handler must handle "payment succeeded for an expired hold" (re-take the seat if free, else
+refund automatically).
+
+- Cancel a PaymentIntent: https://docs.stripe.com/api/payment_intents/cancel
+- Vercel Cron: https://vercel.com/docs/cron-jobs
+
+### 7. Payment page UI (Payment Element)
+
+Our own route (for example `/events/[slug]/checkout`). `loadStripe` once, `<Elements stripe options={{ clientSecret, appearance }}>`,
+`<PaymentElement />`, a pay button that calls `stripe.confirmPayment({ elements, confirmParams: { return_url } })`.
+States to build (ERR-\*): loading the intent, ready, submitting, card error (inline, retry), 3DS
+redirect, expired hold, already paid, network lost. Match the design tokens with the Appearance API.
+
+- Payment Element: https://docs.stripe.com/payments/payment-element
+- `confirmPayment`: https://docs.stripe.com/js/payment_intents/confirm_payment
+- Elements object and `create('payment')`: https://docs.stripe.com/js/elements_object/create_payment_element
+- React components: https://docs.stripe.com/sdks/stripejs-react
+- Appearance API: https://docs.stripe.com/elements/appearance-api
+- 3-D Secure / authentication: https://docs.stripe.com/payments/3d-secure
+- Decline codes (messages to show): https://docs.stripe.com/declines/codes
+
+### 8. Return page and confirmation (REG-6)
+
+`return_url` carries `payment_intent` and `payment_intent_client_secret` in the query string. The page
+may call `stripe.retrievePaymentIntent` for a quick message, but **the real status comes from our
+database** (owner only). If the webhook is late show "Confirming your payment…" and poll briefly (or
+use the live push of topic 12). Never mark anything paid from the URL.
+
+- `retrievePaymentIntent`: https://docs.stripe.com/js/payment_intents/retrieve_payment_intent
+- Verifying status: https://docs.stripe.com/payments/payment-intents/verifying-status
+
+### 9. Webhooks (REG-5): the source of truth
+
+(`POST /api/webhooks/stripe-connect` for account events already exists, see Part A; this is the
+second route, for payments.) `POST /api/webhooks/stripe`: read the **raw body** (`await req.text()`), verify the `Stripe-Signature`
+header with the endpoint secret, answer 400 on a bad signature, 2xx fast otherwise. Events we handle:
+`payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`,
+`charge.refunded` (and `charge.dispute.created` later). **Idempotent**: insert the Stripe `event.id`
+into the webhook log first, inside the same transaction as the state change; a duplicate delivery
+does nothing. Guard transitions (never move a paid payment back), handle out-of-order delivery, check
+`amount_received` equals our row before confirming. Stripe retries for up to 3 days.
+
+- Webhooks guide: https://docs.stripe.com/webhooks
+- Signature verification: https://docs.stripe.com/webhooks/signature
+- Event types: https://docs.stripe.com/api/events/types
+- Duplicate events and retries: https://docs.stripe.com/webhooks#handle-duplicate-events
+- Next.js route handler + raw body: read `node_modules/next/dist/docs/` first (CLAUDE.md rule), and the existing `route()` helper in `src/core/http`.
+
+### 10. Failures and retries
+
+`payment_failed` keeps the registration waiting; the user retries on the **same** PaymentIntent until
+the hold expires. User closes the tab: hold expires, seat returns. Declined, insufficient funds,
+authentication failed, processing delay (some methods are async, hence `processing`), duplicate
+click (idempotency + a disabled button). Give each its own user message.
+
+- Declines: https://docs.stripe.com/declines
+- Test cards for each case: https://docs.stripe.com/testing
+
+### 11. Cancel and refund (paid side of REG-2)
+
+Decide the policy in QnA (refund window, full or none, who pays fees). Cancelling a paid registration
+before the event: create a refund (`payment_intent` + our idempotency key), mark the registration
+cancelled and free the seat in one transaction, record the refund row, confirm via `charge.refunded`.
+Organizer cancels a session or event: bulk refunds (this is already listed open in
+`docs/remaining-work.md`: "refund paid tickets once Stripe exists"). Cancelling an unpaid hold:
+cancel the PaymentIntent instead.
+
+- Refunds: https://docs.stripe.com/refunds
+- Create a refund: https://docs.stripe.com/api/refunds/create
+- Refund object: https://docs.stripe.com/api/refunds/object
+
+### 12. Live payment status to the browser (SSE, optional)
+
+Instead of polling on the return page, push "payment confirmed" over the SSE route the project
+already plans (NOTIF-\*, `realtime-sse` skill). Decide in QnA: polling first, SSE later.
+
+- Next.js: read `node_modules/next/dist/docs/` for streaming responses in Route Handlers.
+- MDN Server-sent events: https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events
+
+### 13. Transaction history and receipts (REG-7)
+
+`GET /api/me/transactions`: the user's payments and refunds (event, amount, status, date, receipt
+link), DTOs only, never Stripe ids or raw objects. Receipt: use the charge's `receipt_url`, or let
+Stripe email receipts (`receipt_email`). UI: list with loading, empty and error states, paging.
+
+- Receipts: https://docs.stripe.com/receipts
+- Charge object (`receipt_url`): https://docs.stripe.com/api/charges/object
+
+### 14. Security checklist
+
+Server-side price, ownership check on every payment route, secret key server-only, raw-body signature
+check, no logging of the full Stripe payload, rate limit "start payment" (BE-7), CSP that allows
+`js.stripe.com` frames only on the checkout page, HTTPS in production, Stripe.js loaded from Stripe
+(never self-hosted).
+
+- Security at Stripe: https://docs.stripe.com/security/guide
+- Stripe.js and CSP: https://docs.stripe.com/security/guide#content-security-policy
+- Rate limiting (project): `docs/rate-limiting.md`
+
+### 15. Testing (TEST-1/2/3, QUAL-1)
+
+- Unit: payments service with the Stripe wrapper mocked (start, reuse, expiry, refund).
+- Route: webhook route with a **signed test payload** (`stripe.webhooks.generateTestHeaderString`),
+  duplicate delivery, bad signature, amount mismatch, out-of-order events.
+- Component: checkout page states with `@stripe/react-stripe-js` mocked.
+- Local end to end: Stripe CLI `stripe listen --forward-to localhost:3000/api/webhooks/stripe`,
+  `stripe trigger payment_intent.succeeded`, test cards `4242 4242 4242 4242` (success),
+  `4000 0025 0000 3155` (3DS), `4000 0000 0000 9995` (insufficient funds).
+- Playwright (TEST-2): the Payment Element is an iframe, so decide between driving it with the test
+  card or creating the pending registration through the UI and delivering a signed webhook fixture.
+
+- Testing: https://docs.stripe.com/testing
+- Stripe CLI: https://docs.stripe.com/stripe-cli
+- Test webhooks locally: https://docs.stripe.com/webhooks#test-webhook
+- Trigger events: https://docs.stripe.com/stripe-cli/triggers
+
+### 16. Deploy and operations (DEP-1, MON-\*)
+
+Register the production webhook endpoint in the Stripe dashboard (separate `whsec_` from the CLI
+one), set env vars on Vercel, restrict the endpoint to the events we handle, Sentry alerts on webhook
+failures, a reconciliation job that compares `processing` and `pending` payments with Stripe.
+
+- Webhook endpoints (dashboard): https://docs.stripe.com/webhooks#webhook-endpoints
+- Go-live checklist (for reference only; no live mode in this project): https://docs.stripe.com/get-started/checklist/go-live
+
+---
+
+## Requirement map
+
+| ID       | Topics                                  |
+| -------- | --------------------------------------- |
+| REG-5    | 1, 2, 3, 4, 5, 6, 9, 10                 |
+| REG-6    | 7, 8, 12                                |
+| REG-7    | 13                                      |
+| REG-2    | 11 (paid cancel)                        |
+| REG-3    | 2, 6 (status shows waiting for payment) |
+| TEST-1/2 | 15                                      |
+
+## Suggested build order
+
+1. Topics 1 + 4 (keys, env, wrapper), 2 (schema), then 3 + 5 + 6 (start a payment, hold).
+2. Topic 9 (webhook) before any UI, so we can prove confirmation with the Stripe CLI.
+3. Topics 7 + 8 (payment page and return page), then 10.
+4. Topics 11 + 13 (refund, history), then 12 (live push) if wanted.
+5. Topic 15 throughout, topic 16 at deploy time.
+
+## Open decisions (these are the QnA)
+
+Tracked here so nothing is lost; each gets a written answer before we implement.
+
+1. Cart: event ticket and paid sessions in one PaymentIntent, or separate?
+2. Seat hold length, and release method (lazy count, cron, both).
+3. Cancel and refund policy for paid tickets; who is refunded when an organizer cancels.
+4. Stripe Customer per user (saved cards, receipts) or anonymous payments with `receipt_email`.
+5. Registration status model: add `pending_payment` to the shared `registration_status` enum, or keep
+   it on the payment row only? (The enum is also used by session bookings.)
+6. INR and an Indian Stripe account: extra required fields (name, address, description)?
+7. Return page: poll first or live SSE push.
+8. Payment methods: cards only, or everything `automatic_payment_methods` offers (UPI, wallets).

@@ -240,6 +240,20 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
 - [ ] Stripe Checkout in test mode from the database price, payments table, webhook with signature
       check and idempotent confirmation, confirmation page, transaction history. The `stripe`
       package is not installed yet.
+- [ ] **Payout accounts (PAY-1): built, a few things left.** Done and tested: onboarding,
+      sync on return, the thin-event webhook (tried locally with `stripe listen`), the organizer
+      page `/organizer/payout` (connect, continue, fix, refresh, dashboard in a new tab,
+      disconnect, connect again, replace), the admin page `/admin/payout-accounts` (real API,
+      five tabs), the public `GET /api/platform-fee` for the "How you get paid" card. Still to do: - Run migration `0015_payout_account_history` everywhere (adds `closed_at`, allows many
+      rows per organizer with one open). - Try **Replace** once in test mode: Stripe needs `applied_configurations` to close a v2
+      account (fixed in the gateway, not yet seen working). - Refuse disconnect and replace with 409 while payments are waiting (TODO in the service);
+      needs the checkout service. - Disconnect only pauses in our database. Mirroring it to Stripe (deactivate the recipient
+      configuration) is optional and untested. - Register the thin-event destination on the deployed Vercel URL and set
+      `STRIPE_CONNECT_WEBHOOK_SECRET` there. - The paid-events card on the design was left out on purpose (no API, counts removed). - Sentry is not set up (MON-*): Stripe failures go to the console with `describeError`.
+- [ ] **Platform fee page `/admin/platform-fee` (REG-8): try it by hand against Neon** (set a
+      fee, schedule one, cancel it, schedule at the same time twice for the 409). The repository
+      SQL has never run against Postgres. "Fees collected this month" on it is a Static figure
+      until the payments report exists.
 
 ### Personal agenda (AGD-1, 2, 3, 5)
 
