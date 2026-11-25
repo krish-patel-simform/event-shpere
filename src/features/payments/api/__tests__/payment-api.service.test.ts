@@ -1,0 +1,117 @@
+import { apiRequest } from "../../../../core/api-client/base-api.service";
+import {
+  createPlatformFeeResponseSchema,
+  currentPlatformFeeResponseSchema,
+  platformFeeListResponseSchema,
+} from "../../schemas/platform-fee.schemas";
+import {
+  myPayoutAccountResponseSchema,
+  payoutAccountListResponseSchema,
+  stripeLinkResponseSchema,
+} from "../../schemas/stripe-payout-account.schema";
+import { paymentApiService } from "../payment-api.service";
+
+jest.mock("../../../../core/api-client/base-api.service", () => ({
+  apiRequest: jest.fn(),
+}));
+
+beforeEach(() => jest.clearAllMocks());
+
+describe("paymentApiService: current platform fee", () => {
+  it("getCurrentPlatformFee reads the public fee route and parses the answer", () => {
+    paymentApiService.getCurrentPlatformFee();
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "GET", url: "/platform-fee" },
+      currentPlatformFeeResponseSchema,
+    );
+  });
+});
+
+describe("paymentApiService: admin payout accounts", () => {
+  it("listPayoutAccountsForAdmin reads every verified organizer and parses the list", () => {
+    paymentApiService.listPayoutAccountsForAdmin();
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "GET", url: "/admin/payout-accounts" },
+      payoutAccountListResponseSchema,
+    );
+  });
+});
+
+describe("paymentApiService: my payout account", () => {
+  const URL = "/me/payout-account";
+
+  it.each([
+    ["getMyPayoutAccount", "GET", URL, myPayoutAccountResponseSchema],
+    ["startPayoutOnboarding", "POST", URL, stripeLinkResponseSchema],
+    [
+      "syncMyPayoutAccount",
+      "POST",
+      `${URL}/sync`,
+      myPayoutAccountResponseSchema,
+    ],
+    [
+      "createPayoutDashboardLink",
+      "POST",
+      `${URL}/dashboard-link`,
+      stripeLinkResponseSchema,
+    ],
+    ["disconnectMyPayoutAccount", "DELETE", URL, myPayoutAccountResponseSchema],
+    [
+      "reconnectMyPayoutAccount",
+      "POST",
+      `${URL}/reconnect`,
+      myPayoutAccountResponseSchema,
+    ],
+    [
+      "replaceMyPayoutAccount",
+      "POST",
+      `${URL}/replace`,
+      stripeLinkResponseSchema,
+    ],
+  ] as const)(
+    "%s calls %s %s and parses the answer",
+    (method, verb, url, schema) => {
+      paymentApiService[method]();
+
+      expect(apiRequest).toHaveBeenCalledWith({ method: verb, url }, schema);
+    },
+  );
+});
+
+describe("paymentApiService", () => {
+  it("listPlatformFees reads the fee in force and the history, and parses the answer", () => {
+    paymentApiService.listPlatformFees();
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "GET", url: "/admin/platform-fee" },
+      platformFeeListResponseSchema,
+    );
+  });
+
+  it("createPlatformFee posts the body as it is and parses the new row", () => {
+    const body = {
+      feeAmount: 6000,
+      effectiveFrom: "2099-01-01T00:00:00+05:30",
+    };
+
+    paymentApiService.createPlatformFee(body);
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "POST", url: "/admin/platform-fee", data: body },
+      createPlatformFeeResponseSchema,
+    );
+  });
+
+  it("cancelScheduledPlatformFee deletes one fee by id and expects no body", () => {
+    paymentApiService.cancelScheduledPlatformFee(
+      "11111111-1111-4111-8111-111111111111",
+    );
+
+    expect(apiRequest).toHaveBeenCalledWith({
+      method: "DELETE",
+      url: "/admin/platform-fee/11111111-1111-4111-8111-111111111111",
+    });
+  });
+});

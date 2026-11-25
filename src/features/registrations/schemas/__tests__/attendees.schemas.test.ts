@@ -106,7 +106,7 @@ describe("attendeeSchema", () => {
       attendeeSchema.safeParse({ ...valid, registrationId: "nope" }).success,
     ).toBe(false);
     expect(
-      attendeeSchema.safeParse({ ...valid, status: "pending_payment" }).success,
+      attendeeSchema.safeParse({ ...valid, status: "waitlisted" }).success,
     ).toBe(false);
     expect(
       attendeeSchema.safeParse({ ...valid, registeredAt: "yesterday" }).success,
