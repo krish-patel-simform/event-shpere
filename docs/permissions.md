@@ -156,7 +156,19 @@ Where one permission is shared by Organizer and Admin, the scope differs by role
 | 54  | VENUE_MANAGE    | Create, edit, activate or deactivate, and delete venues (VEN-1/2/3) | All   | Admin   |
 | 55  | HALL_MANAGE     | Add, edit, activate or deactivate, and delete a venue's halls       | All   | Admin   |
 
-**55 permissions** (64 in the original list; see Changes).
+### Platform fee
+
+| #   | Permission Code     | Description                                                                      | Scope | Used By |
+| --- | ------------------- | -------------------------------------------------------------------------------- | ----- | ------- |
+| 56  | PLATFORM_FEE_MANAGE | View the platform fee history and set a new fee charged on event tickets (REG-5) | All   | Admin   |
+
+### Payout account
+
+| #   | Permission Code           | Description                                                                                            | Scope | Used By   |
+| --- | ------------------------- | ------------------------------------------------------------------------------------------------------ | ----- | --------- |
+| 57  | PAYOUT_ACCOUNT_MANAGE_OWN | Connect, view and open the dashboard of own Stripe payout account (where ticket money is paid) (PAY-1) | Own   | Organizer |
+
+**57 permissions** (64 in the original list; see Changes).
 
 ## Changes from the original list
 
@@ -171,6 +183,8 @@ Where one permission is shared by Organizer and Admin, the scope differs by role
 | Removed `OFFLINE_PUBLIC_VIEW`, `OFFLINE_PERSONAL_VIEW`                                           | Offline mode is a client capability of the installed app (PWA-1..5), not a role-based permission. The data cached offline is already limited by the permissions the user has online (public pages for everyone, own tickets and schedule for signed-in users). |
 | Removed `CONTENT_VIEW`, `CONTENT_CREATE`, `CONTENT_MANAGE`                                       | CMS content is public to read, and creating or editing it happens inside the headless CMS with its own editor accounts, not through app roles.                                                                                                                 |
 | Added `VENUE_MANAGE`, `HALL_MANAGE`                                                              | Venues and their halls are shared reference data that only an Admin manages (VEN-1/2/3): organizers pick a venue and its halls, they never change them. Not in the original list.                                                                              |
+| Added `PLATFORM_FEE_MANAGE`                                                                      | The flat platform fee added on top of an event ticket is platform money, so only an Admin may view its history and set a new fee (a new `platform_fee_settings` row; rows are never edited). Not in the original list.                                         |
+| Added `PAYOUT_ACCOUNT_MANAGE_OWN`                                                                | An organizer connects their own Stripe account to receive ticket money (PAY-1). Own scope: the service derives the organizer from the session, never from a request. The Admin only reads the list through `PAYMENT_VIEW_ALL`. Not in the original list.       |
 
 Implementation rule for merged permissions: the role check is "Organizer or Admin"; the **service** then applies the scope: an Organizer must own the event (`event.organizerId === actor.id`, otherwise 404), an Admin skips the ownership check.
 

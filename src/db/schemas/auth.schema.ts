@@ -56,6 +56,9 @@ export const usersTable = pgTable(
     passwordHash: text("password_hash"),
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     status: userStatusEnum("status").notNull().default("pending"),
+    // Stripe Customer (cus_...) of whoever pays, any role (a speaker pays for events they do
+    // not speak at). Created on the first payment, so null until then. Never put it in a DTO.
+    stripeCustomerId: text("stripe_customer_id").unique(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

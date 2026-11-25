@@ -56,9 +56,11 @@ export const sessionSpeakerRoleEnum = pgEnum("session_speaker_role", [
 ]);
 
 // Shared by event and session registrations. Attendance is never stored here (see event_check_ins).
+// pending_payment = a paid seat is held until the payment's expires_at; no QR and no check-in yet.
 export const registrationStatusEnum = pgEnum("registration_status", [
   "registered",
   "cancelled",
+  "pending_payment",
 ]);
 
 export const checkInMethodEnum = pgEnum("check_in_method", [

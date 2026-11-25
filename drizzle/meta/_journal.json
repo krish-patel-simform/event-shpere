@@ -78,6 +78,41 @@
       "when": 1795081702918,
       "tag": "0010_session_check_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795431924687,
+      "tag": "0011_payments_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795433112176,
+      "tag": "0012_stripe_customer_on_users",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795509408060,
+      "tag": "0013_stiff_johnny_blaze",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795511816159,
+      "tag": "0014_thin_demogoblin",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795593276618,
+      "tag": "0015_payout_account_history",
+      "breakpoints": true
     }
   ]
 }

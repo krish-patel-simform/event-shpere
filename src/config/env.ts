@@ -43,6 +43,31 @@ const envSchema = z.object({
   SEED_ADMIN_EMAIL: z.string().optional(),
 
   SEED_ADMIN_PASSWORD: z.string().optional(),
+  // Stripe test keys (Dashboard → Developers → API keys). Required: the app will not boot
+  // without them, so set them in .env, CI and Vercel. Client components must NOT import this
+  // file; they read process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY directly.
+  STRIPE_SECRET_KEY: z
+    .string()
+    .trim()
+    .startsWith("sk_", "STRIPE_SECRET_KEY must start with sk_"),
+  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z
+    .string()
+    .trim()
+    .startsWith(
+      "pk_",
+      "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY must start with pk_",
+    ),
+  // Signing secret of the Stripe event destination that sends the v2 account (thin) events to
+  // /api/webhooks/stripe-connect. Optional so the app boots without it; the webhook route answers
+  // 503 until it is set. Each destination has its own secret: never reuse one for another route.
+  STRIPE_CONNECT_WEBHOOK_SECRET: z
+    .string()
+    .trim()
+    .startsWith(
+      "whsec_",
+      "STRIPE_CONNECT_WEBHOOK_SECRET must start with whsec_",
+    )
+    .optional(),
 });
 
 const envSchemaParse = envSchema.safeParse(process.env);

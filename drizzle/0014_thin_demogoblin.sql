@@ -1,0 +1,1 @@
+ALTER TABLE "organizer_payout_accounts" RENAME COLUMN "charges_enabled" TO "transfers_enabled";
