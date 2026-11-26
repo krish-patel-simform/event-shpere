@@ -2,6 +2,7 @@
 export { AdminPayoutAccounts } from "./components/AdminPayoutAccounts";
 export { AdminPlatformFee } from "./components/AdminPlatformFee";
 export { OrganizerPayout } from "./components/OrganizerPayout";
+export { SavedCards } from "./components/SavedCards";
 export { PAYMENT_ROUTES } from "./routes";
 export {
   adminPayoutAccountSchema,

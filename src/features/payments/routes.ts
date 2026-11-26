@@ -6,4 +6,6 @@ export const PAYMENT_ROUTES = {
   payoutAccounts: "/admin/payout-accounts",
   /** The organizer's own page to connect Stripe; Stripe sends them back here. */
   organizerPayout: "/organizer/payout",
+  /** The attendee's own saved cards: list, add, remove. */
+  savedCards: "/saved-cards",
 } as const;

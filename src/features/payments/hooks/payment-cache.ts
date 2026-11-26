@@ -7,6 +7,7 @@ export const paymentQueryKeys = {
   currentPlatformFee: ["payments", "current-platform-fee"] as const,
   myPayoutAccount: ["payments", "my-payout-account"] as const,
   adminPayoutAccounts: ["payments", "admin-payout-accounts"] as const,
+  savedCards: ["payments", "saved-cards"] as const,
 };
 
 /** The fee in force and the history both change with any add or cancel: reload them. */

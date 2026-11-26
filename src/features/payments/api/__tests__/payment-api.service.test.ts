@@ -9,6 +9,11 @@ import {
   payoutAccountListResponseSchema,
   stripeLinkResponseSchema,
 } from "../../schemas/stripe-payout-account.schema";
+import {
+  completeSetupResponseSchema,
+  savedCardListResponseSchema,
+  setupIntentResponseSchema,
+} from "../../schemas/payment-method.schema";
 import { paymentApiService } from "../payment-api.service";
 
 jest.mock("../../../../core/api-client/base-api.service", () => ({
@@ -112,6 +117,48 @@ describe("paymentApiService", () => {
     expect(apiRequest).toHaveBeenCalledWith({
       method: "DELETE",
       url: "/admin/platform-fee/11111111-1111-4111-8111-111111111111",
+    });
+  });
+});
+
+describe("paymentApiService: saved cards", () => {
+  it("listSavedCards reads the user's cards and parses the list", () => {
+    paymentApiService.listSavedCards();
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "GET", url: "/me/payment-methods" },
+      savedCardListResponseSchema,
+    );
+  });
+
+  it("startAddingCard asks for a SetupIntent and parses the client secret", () => {
+    paymentApiService.startAddingCard();
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "POST", url: "/me/payment-methods/setup" },
+      setupIntentResponseSchema,
+    );
+  });
+
+  it("completeAddingCard sends the finished setup id and parses the outcome", () => {
+    paymentApiService.completeAddingCard("seti_abc123");
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      {
+        method: "POST",
+        url: "/me/payment-methods/setup/complete",
+        data: { setupIntentId: "seti_abc123" },
+      },
+      completeSetupResponseSchema,
+    );
+  });
+
+  it("removeSavedCard deletes that one card (no body to parse)", () => {
+    paymentApiService.removeSavedCard("pm_abc123");
+
+    expect(apiRequest).toHaveBeenCalledWith({
+      method: "DELETE",
+      url: "/me/payment-methods/pm_abc123",
     });
   });
 });

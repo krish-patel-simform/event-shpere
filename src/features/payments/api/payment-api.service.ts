@@ -18,7 +18,17 @@ import {
   type PlatformFeeListDto,
 } from "../schemas/platform-fee.schemas";
 
+import {
+  completeSetupResponseSchema,
+  savedCardListResponseSchema,
+  setupIntentResponseSchema,
+  type CompleteSetupResponse,
+  type SavedCardDto,
+  type SetupIntentResponse,
+} from "../schemas/payment-method.schema";
+
 const MY_PAYOUT_ACCOUNT_URL = "/me/payout-account";
+const PAYMENT_METHODS_URL = "/me/payment-methods";
 
 /** null = the organizer has no open Stripe account. */
 export type MyPayoutAccount = PayoutAccountDto | null;
@@ -128,6 +138,48 @@ export const paymentApiService = {
     return apiRequest({
       method: "DELETE",
       url: `/admin/platform-fee/${feeId}`,
+    });
+  },
+
+  /** The signed-in user's saved cards, newest first (brand, last 4, expiry only). */
+  listSavedCards(): Promise<SavedCardDto[]> {
+    return apiRequest(
+      { method: "GET", url: PAYMENT_METHODS_URL },
+      savedCardListResponseSchema,
+    );
+  },
+
+  /**
+   * Starts adding a card: answers the one-time key Stripe.js needs for the card form. 409
+   * CARD_LIMIT_REACHED at the limit. Nothing is saved until the browser confirms with Stripe.
+   */
+  startAddingCard(): Promise<SetupIntentResponse> {
+    return apiRequest(
+      { method: "POST", url: `${PAYMENT_METHODS_URL}/setup` },
+      setupIntentResponseSchema,
+    );
+  },
+
+  /**
+   * Tells the server the browser just finished a setup, so it can catch a card saved twice.
+   * 409 CARD_ALREADY_SAVED (the new copy was removed), 404 for a setup that is not this user's.
+   */
+  completeAddingCard(setupIntentId: string): Promise<CompleteSetupResponse> {
+    return apiRequest(
+      {
+        method: "POST",
+        url: `${PAYMENT_METHODS_URL}/setup/complete`,
+        data: { setupIntentId },
+      },
+      completeSetupResponseSchema,
+    );
+  },
+
+  /** Removes one saved card (the server answers 204). 404 when it is not this user's card. */
+  removeSavedCard(cardId: string): Promise<void> {
+    return apiRequest({
+      method: "DELETE",
+      url: `${PAYMENT_METHODS_URL}/${cardId}`,
     });
   },
 };

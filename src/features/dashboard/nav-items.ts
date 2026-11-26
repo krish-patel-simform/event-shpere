@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   CalendarDays,
   Clock,
+  CreditCard,
   Landmark,
   LayoutDashboard,
   ListChecks,
@@ -110,6 +111,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: SCHEDULE_ROUTES.mine,
         icon: Clock,
         access: "SCHEDULE_MANAGE",
+      },
+      {
+        // The cards an attendee keeps for checkout (user and speaker, who can pay).
+        label: "Saved cards",
+        href: PAYMENT_ROUTES.savedCards,
+        icon: CreditCard,
+        access: "PAYMENT_CHECKOUT",
       },
     ],
   },
