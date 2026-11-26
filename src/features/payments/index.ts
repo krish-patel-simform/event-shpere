@@ -13,6 +13,23 @@ export {
   type PayoutAccountDto,
 } from "./schemas/stripe-payout-account.schema";
 export {
+  completeSetupBodySchema,
+  completeSetupResponseSchema,
+  MAX_SAVED_CARDS,
+  paymentMethodIdParam,
+  savedCardListResponseSchema,
+  savedCardSchema,
+  setupIntentResponseSchema,
+  type CompleteSetupBody,
+  type CompleteSetupResponse,
+  type SavedCardDto,
+  type SetupIntentResponse,
+} from "./schemas/payment-method.schema";
+export {
+  stripeCustomerResponseSchema,
+  type StripeCustomerResponse,
+} from "./schemas/stripe-customer.schema";
+export {
   createPlatformFeeBodySchema,
   createPlatformFeeResponseSchema,
   currentPlatformFeeResponseSchema,
