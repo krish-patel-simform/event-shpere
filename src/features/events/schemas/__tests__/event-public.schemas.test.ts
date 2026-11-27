@@ -90,6 +90,7 @@ describe("what the public contract leaves out", () => {
     venue: { name: "Hotel Orchid", city: "Pune", state: "Maharashtra" },
     ticketPrice: 0,
     seatsLeft: 10,
+    seatsHeld: 0,
     tagline: null,
     coverImage: null,
   };

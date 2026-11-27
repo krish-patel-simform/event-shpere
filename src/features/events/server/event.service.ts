@@ -35,6 +35,10 @@ import {
   type OrganizerService,
 } from "../../organizer/server";
 import {
+  eventSeatsRepository,
+  type EventSeatsRepository,
+} from "../../payments/server";
+import {
   EVENT_CREATE_MAX_PER_DAY,
   EVENT_GALLERY_MAX_IMAGES,
   EVENT_IMAGE_MAX_BODY_BYTES,
@@ -131,6 +135,11 @@ export type EventServiceDeps = {
   mediaClient: Pick<StrapiMediaClient, "uploadFiles" | "deleteFile">;
   /** An organizer may manage events only while an admin's approval stands. */
   organizerVerification: Pick<OrganizerService, "assertVerifiedOrganizer">;
+  /**
+   * Seats held while their buyer pays. The public pages count them as taken (and say how many are
+   * held), by the same rule registering uses, so "seats left" is never more than the truth.
+   */
+  seatHolds: Pick<EventSeatsRepository, "countHeldByEvent">;
   /** Redis counter that caps how many events one organizer creates per day. */
   assertUnderDailyLimit: AssertUnderDailyLimit;
   /** The current time; injected in tests. */
@@ -516,12 +525,17 @@ export function createEventService(deps: EventServiceDeps) {
         deps.strapiClient.findEventPagesByIds(documentIds),
       );
       const pageById = new Map(pages.map((item) => [item.documentId, item]));
+      const held = await deps.seatHolds.countHeldByEvent(
+        rows.map((row) => row.id),
+        now(),
+      );
 
       return {
         items: rows.map((row) =>
           toPublicEventListItemDto(
             row,
             (row.cmsEventId && pageById.get(row.cmsEventId)) || null,
+            held.get(row.id) ?? 0,
           ),
         ),
         meta: { page, pageSize, total },
@@ -539,15 +553,16 @@ export function createEventService(deps: EventServiceDeps) {
       if (!row) throw new NotFoundError("Event not found");
 
       const { cmsEventId } = row;
-      const [page, sessions] = await Promise.all([
+      const [page, sessions, held] = await Promise.all([
         cmsEventId
           ? withoutCmsOnFailure(`event ${cmsEventId}`, null, () =>
               deps.strapiClient.findEventPageById(cmsEventId),
             )
           : Promise.resolve(null),
         repo.listPublicSessions(row.id),
+        deps.seatHolds.countHeldByEvent([row.id], now()),
       ]);
-      return toPublicEventDetailDto(row, page, sessions);
+      return toPublicEventDetailDto(row, page, sessions, held.get(row.id) ?? 0);
     },
 
     //* The event itself
@@ -1203,5 +1218,6 @@ export const eventService = createEventService({
   sessionStrapiClient: strapiSessionClient,
   mediaClient: strapiMediaClient,
   organizerVerification: organizerService,
+  seatHolds: eventSeatsRepository,
   assertUnderDailyLimit,
 });

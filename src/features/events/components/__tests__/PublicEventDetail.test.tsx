@@ -61,6 +61,7 @@ const detail = (
   },
   ticketPrice: 150000,
   seatsLeft: 120,
+  seatsHeld: 0,
   registrationOpensAt: null,
   registrationClosesAt: null,
   content: {
@@ -151,6 +152,57 @@ describe("PublicEventDetail", () => {
     );
     expect(box.getByText("₹1,500")).toBeInTheDocument();
     expect(box.getByText("120 seats left")).toBeInTheDocument();
+  });
+
+  describe("seats held while their buyer pays", () => {
+    const registrationBox = () =>
+      within(screen.getByRole("complementary", { name: "Registration" }));
+
+    it("says how many are held, under the seats left", async () => {
+      api.getPublic.mockResolvedValue(detail({ seatsLeft: 3, seatsHeld: 2 }));
+      renderWithClient(<PublicEventDetail slug="summit" />);
+      await screen.findByRole("heading", { level: 1 });
+
+      const box = registrationBox();
+      expect(box.getByText("3 seats left")).toBeInTheDocument();
+      expect(
+        box.getByText(/2 seats are held by people who are paying/),
+      ).toBeInTheDocument();
+    });
+
+    it("says 'all seats taken or held', not 'sold out', when the rest are only held", async () => {
+      api.getPublic.mockResolvedValue(detail({ seatsLeft: 0, seatsHeld: 1 }));
+      renderWithClient(<PublicEventDetail slug="summit" />);
+      await screen.findByRole("heading", { level: 1 });
+
+      const box = registrationBox();
+      expect(box.getByText("All seats taken or held")).toBeInTheDocument();
+      expect(box.queryByText("Sold out")).not.toBeInTheDocument();
+      expect(
+        box.getByText(/1 seat is held by people who are paying/),
+      ).toBeInTheDocument();
+    });
+
+    it("says sold out, with no held line, when every seat is really taken", async () => {
+      api.getPublic.mockResolvedValue(detail({ seatsLeft: 0, seatsHeld: 0 }));
+      renderWithClient(<PublicEventDetail slug="summit" />);
+      await screen.findByRole("heading", { level: 1 });
+
+      const box = registrationBox();
+      expect(box.getByText("Sold out")).toBeInTheDocument();
+      expect(
+        box.queryByText(/held by people who are paying/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows no held line when nothing is held", async () => {
+      renderWithClient(<PublicEventDetail slug="summit" />);
+      await screen.findByRole("heading", { level: 1 });
+
+      expect(
+        registrationBox().queryByText(/held by people who are paying/),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("links back to the events list", async () => {

@@ -21,6 +21,7 @@ jest.mock("../../../cms/server", () =>
   jest.requireActual("../../../cms/server/image-upload"),
 );
 jest.mock("../../../organizer/server", () => ({}));
+jest.mock("../../../payments/server", () => ({}));
 
 /** A published event that has not started: the one an organizer may cancel. */
 const published = {

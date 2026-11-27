@@ -5,9 +5,11 @@ import {
   formatEventDates,
   formatEventTimes,
   formatTicketPrice,
+  heldSeatsNote,
   isEditable,
   isFiltering,
   plural,
+  publicSeatsBadge,
   registrationsCell,
   seatsLeftBadge,
   sessionsCell,
@@ -202,6 +204,51 @@ describe("seatsLeftBadge", () => {
       text: "No seat limit",
       tone: "neutral",
     });
+  });
+});
+
+describe("publicSeatsBadge", () => {
+  it("is the plain seats badge while nothing is held", () => {
+    expect(publicSeatsBadge(120, 0)).toEqual(seatsLeftBadge(120));
+    expect(publicSeatsBadge(0, 0)).toEqual({
+      text: "Sold out",
+      tone: "neutral",
+    });
+    expect(publicSeatsBadge(null, 0)).toEqual(seatsLeftBadge(null));
+  });
+
+  it("keeps counting the free seats when some are held and some are free", () => {
+    expect(publicSeatsBadge(3, 2)).toEqual(seatsLeftBadge(3));
+  });
+
+  it("does not say sold out when the last seats are only held: they may come back", () => {
+    expect(publicSeatsBadge(0, 1)).toEqual({
+      text: "All seats taken or held",
+      tone: "warning",
+    });
+  });
+
+  it("has no seat limit, whatever is held", () => {
+    expect(publicSeatsBadge(null, 4)).toEqual(seatsLeftBadge(null));
+  });
+});
+
+describe("heldSeatsNote", () => {
+  it("says nothing when no seat is held", () => {
+    expect(heldSeatsNote(0)).toBeNull();
+  });
+
+  it("says one seat in the singular and several in the plural", () => {
+    expect(heldSeatsNote(1)).toMatch(
+      /^1 seat is held by people who are paying/,
+    );
+    expect(heldSeatsNote(3)).toMatch(
+      /^3 seats are held by people who are paying/,
+    );
+  });
+
+  it("says a held seat is released if they do not pay", () => {
+    expect(heldSeatsNote(2)).toMatch(/released if they do not pay in time/);
   });
 });
 

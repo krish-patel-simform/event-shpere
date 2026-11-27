@@ -24,6 +24,7 @@ jest.mock("../../../cms/server", () =>
   jest.requireActual("../../../cms/server/image-upload"),
 );
 jest.mock("../../../organizer/server", () => ({}));
+jest.mock("../../../payments/server", () => ({}));
 
 let errorSpy: jest.SpyInstance;
 beforeEach(() => {
@@ -248,6 +249,98 @@ describe("eventService.listPublicEvents", () => {
       expect(items[0]?.seatsLeft).toBe(expected);
     });
 
+    describe("seats held while their buyer pays", () => {
+      it("counts them as taken, and says how many they are", async () => {
+        const { service, repo, held } = setupEventService();
+        repo.listPublicEvents.mockResolvedValue({
+          rows: [row({ capacity: 250, registered: 100 })],
+          total: 1,
+        });
+        held.mockResolvedValue(new Map([["e-1", 30]]));
+
+        const { items } = await service.listPublicEvents(query());
+
+        expect(items[0]).toMatchObject({ seatsLeft: 120, seatsHeld: 30 });
+      });
+
+      it("asks once for the whole page, with the events' ids and the service's clock", async () => {
+        const { service, repo, held } = setupEventService();
+        repo.listPublicEvents.mockResolvedValue({
+          rows: [row({ id: "e-1" }), row({ id: "e-2", slug: "second" })],
+          total: 2,
+        });
+
+        await service.listPublicEvents(query());
+
+        expect(held).toHaveBeenCalledTimes(1);
+        expect(held).toHaveBeenCalledWith(["e-1", "e-2"], NOW);
+      });
+
+      it("gives an event with no held seat 0, never a missing number", async () => {
+        const { service, repo, held } = setupEventService();
+        repo.listPublicEvents.mockResolvedValue({
+          rows: [row({ id: "e-1" }), row({ id: "e-2", slug: "second" })],
+          total: 2,
+        });
+        held.mockResolvedValue(new Map([["e-2", 4]]));
+
+        const { items } = await service.listPublicEvents(query());
+
+        expect(items.map((item) => item.seatsHeld)).toEqual([0, 4]);
+      });
+
+      it("shows 0 seats left, with the held ones counted, when the rest are held", async () => {
+        const { service, repo, held } = setupEventService();
+        repo.listPublicEvents.mockResolvedValue({
+          rows: [row({ capacity: 100, registered: 99 })],
+          total: 1,
+        });
+        held.mockResolvedValue(new Map([["e-1", 1]]));
+
+        const { items } = await service.listPublicEvents(query());
+
+        expect(items[0]).toMatchObject({ seatsLeft: 0, seatsHeld: 1 });
+      });
+
+      it("never shows less than 0 left, even when more are held than there is room for", async () => {
+        const { service, repo, held } = setupEventService();
+        repo.listPublicEvents.mockResolvedValue({
+          rows: [row({ capacity: 100, registered: 99 })],
+          total: 1,
+        });
+        held.mockResolvedValue(new Map([["e-1", 5]]));
+
+        const { items } = await service.listPublicEvents(query());
+
+        expect(items[0]?.seatsLeft).toBe(0);
+      });
+
+      it("leaves an event with no limit unlimited, whatever is held", async () => {
+        const { service, repo, held } = setupEventService();
+        repo.listPublicEvents.mockResolvedValue({
+          rows: [row({ capacity: null, registered: 500 })],
+          total: 1,
+        });
+        held.mockResolvedValue(new Map([["e-1", 8]]));
+
+        const { items } = await service.listPublicEvents(query());
+
+        expect(items[0]).toMatchObject({ seatsLeft: null, seatsHeld: 8 });
+      });
+
+      it("every item still fits the public contract", async () => {
+        const { service, repo, held } = setupEventService();
+        repo.listPublicEvents.mockResolvedValue({ rows: [row()], total: 1 });
+        held.mockResolvedValue(new Map([["e-1", 2]]));
+
+        const result = await service.listPublicEvents(query());
+
+        expect(() =>
+          publicEventListResponseSchema.parse(result.items),
+        ).not.toThrow();
+      });
+    });
+
     it("leaves out everything the organizer's views hold", async () => {
       const { service, repo, strapi } = setupEventService();
       repo.listPublicEvents.mockResolvedValue({ rows: [row()], total: 1 });
@@ -361,6 +454,29 @@ describe("eventService.getPublicEvent", () => {
 
     expect(repo.findPublicEventBySlug).toHaveBeenCalledWith("tech-conf-2026");
     expect(repo.listPublicSessions).toHaveBeenCalledWith(DETAIL_EVENT_ID);
+  });
+
+  it("counts the seats held while their buyer pays as taken, and says how many they are", async () => {
+    const { service, repo, held } = setupEventService();
+    repo.findPublicEventBySlug.mockResolvedValue(detailRow());
+    held.mockResolvedValue(new Map([[DETAIL_EVENT_ID, 10]]));
+
+    const event = await service.getPublicEvent("tech-conf-2026");
+
+    // 250 seats, 40 registered (210 left before), 10 held.
+    expect(event).toMatchObject({ seatsLeft: 200, seatsHeld: 10 });
+    expect(held).toHaveBeenCalledWith([DETAIL_EVENT_ID], NOW);
+    expect(() => publicEventDetailSchema.parse(event)).not.toThrow();
+  });
+
+  it("says 0 held when none are", async () => {
+    const { service, repo } = setupEventService();
+    repo.findPublicEventBySlug.mockResolvedValue(detailRow());
+
+    const event = await service.getPublicEvent("tech-conf-2026");
+
+    expect(event.seatsHeld).toBe(0);
+    expect(event.seatsLeft).toBe(210);
   });
 
   it("sends the event's id, so the page can call the registration routes", async () => {

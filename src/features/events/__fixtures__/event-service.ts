@@ -243,12 +243,16 @@ export function setupEventService() {
   };
   // Under the daily limit by default; tests for the refused case make it reject.
   const dailyLimit = jest.fn().mockResolvedValue(undefined);
+  // Seats held while their buyer pays, by event id; none by default.
+  const held = jest.fn().mockResolvedValue(new Map<string, number>());
   const deps: EventServiceDeps = {
     eventRepository: repo,
     strapiClient: strapi,
     sessionStrapiClient: sessionStrapi,
     mediaClient: media,
     organizerVerification: verification,
+    // No seat is held unless a test says so.
+    seatHolds: { countHeldByEvent: held },
     assertUnderDailyLimit: dailyLimit,
     now: () => NOW,
   };
@@ -259,6 +263,7 @@ export function setupEventService() {
     media,
     verification,
     dailyLimit,
+    held,
     service: createEventService(deps),
   };
 }

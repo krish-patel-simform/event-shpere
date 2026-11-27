@@ -184,6 +184,28 @@ export function seatsLeftBadge(seatsLeft: number | null): {
   };
 }
 
+/**
+ * The seats badge of the PUBLIC pages, which know how many seats are held while their buyer pays.
+ * When every seat that is not registered is held, "Sold out" would be untrue (a held seat comes
+ * back if the buyer does not pay in time), so the badge says the seats are taken or held.
+ */
+export function publicSeatsBadge(
+  seatsLeft: number | null,
+  seatsHeld: number,
+): ReturnType<typeof seatsLeftBadge> {
+  if (seatsLeft === 0 && seatsHeld > 0) {
+    return { text: "All seats taken or held", tone: "warning" };
+  }
+  return seatsLeftBadge(seatsLeft);
+}
+
+/** The line under the badge that says how many seats are held; null when none are. */
+export function heldSeatsNote(seatsHeld: number): string | null {
+  if (seatsHeld <= 0) return null;
+  const who = seatsHeld === 1 ? "1 seat is" : `${seatsHeld} seats are`;
+  return `${who} held by people who are paying. A held seat is released if they do not pay in time.`;
+}
+
 /** Whether the organizer can still change the event: not once it is completed or cancelled. */
 export function isEditable(status: EventDisplayStatus): boolean {
   return status === "draft" || status === "published";
