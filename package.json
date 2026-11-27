@@ -13,7 +13,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:update": "drizzle-kit generate && drizzle-kit migrate",
     "db:seed": "tsx --conditions=react-server scripts/seed.ts",
-    "worker:email": "tsx --conditions=react-server scripts/email-worker.ts"
+    "worker:email": "tsx --conditions=react-server scripts/email-worker.ts",
+    "stripe:listen": "tsx scripts/stripe-listen.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

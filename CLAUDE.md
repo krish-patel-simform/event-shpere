@@ -43,6 +43,7 @@ Mode rules: the mode applies per step and can be split per requirement or per la
 
 `pnpm dev` · `pnpm build` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:e2e`
 `pnpm db:up` (docker compose up -d) · `pnpm db:generate` (drizzle-kit generate) · `pnpm db:migrate` (drizzle-kit migrate) · `pnpm db:seed` · `pnpm db:studio`
+`pnpm stripe:listen` (Stripe CLI: forwards payment events and Connect thin events to the local webhook routes; needs `stripe login`; run it in its own terminal next to `pnpm dev`)
 **Never use `drizzle-kit push` against production** (or at all in this repo; always generate + migrate).
 Note: the repo currently has a `package-lock.json` and scripts only for dev/build/start/lint; the pnpm scripts above are created in SETUP-1 / BE-1 / BE-2.
 
