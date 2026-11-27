@@ -161,8 +161,8 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       unique registration in one transaction, 409 `ALREADY_REGISTERED` on a repeat), my standing
       in one event `GET …/registrations/me`, cancel `DELETE …/registrations/me` (until
       registration closes, also frees the user's session seats), and my tickets
-      `GET /api/me/registrations` (paged, `status` and `when` filters). A price above 0 is a 409
-      `PAYMENT_NOT_AVAILABLE_YET` until Stripe is added.
+      `GET /api/me/registrations` (paged, `status` and `when` filters). A paid ticket holds the
+      seat for 15 minutes and goes on to checkout (see `docs/payment-refund-flow.md`).
 - [ ] **Registration UI**: Register / Cancel buttons on the event page, a My tickets page, loading,
       empty and error states, and their tests. Hide the My tickets link from organizers and admins
       (they have no `REGISTRATION_VIEW_OWN`; they use a separate user account to attend).
@@ -237,9 +237,19 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       does not accept it yet, so a mistake cannot be fixed) and show the window on the
       organizer's overview Details card. Events published before this have empty dates (open when
       published, close at the start).
-- [ ] Stripe Checkout in test mode from the database price, payments table, webhook with signature
-      check and idempotent confirmation, confirmation page, transaction history. The `stripe`
-      package is not installed yet.
+- [ ] **Paid registration (REG-2, 3, 5, 6; `payment-refund-flow.md` phases 3, 4, 6): built and
+      unit-tested, NOT yet run on real Stripe.** Done: the 15-minute seat hold, the checkout page
+      (PaymentIntent + Payment Element, saved card or new card, 3-D Secure), the verified webhook,
+      the "ask Stripe" sync, the daily sweep that also settles a payment whose webhook was lost,
+      refunds of duplicate and stray payments, "Payment pending" and "Complete payment" on the event
+      card and My tickets, held seats shown on the public pages. **Start with the run-through in
+      "Start here" of `docs/payment-refund-flow.md`** (`pnpm dev` + `pnpm stripe:listen`), which also
+      recovers two payments that succeeded on Stripe but are still pending here. Still to do: - Phase 5, session seats (the same flow, no platform fee; `PAYMENT_NOT_AVAILABLE_YET` is still
+      what session booking answers for a price above 0). - Phase 7, cancel and refund (a user's cancel returns only the ticket price, an organizer's
+      cancel returns everything; the `charge.refunded` handler; paid tickets cannot be cancelled
+      by the user until then). - Phase 8 (REG-7), "My payments" and receipts, and the "My payments" breadcrumb link. - Phase 10: a Playwright test of the payment (TEST-2; the card form is Stripe's iframe), and the
+      Vercel setup (the Dashboard webhook destination with its own `whsec_`, `CRON_SECRET`, daily cron). - Open decisions (see "Start here"): fees on late and duplicate refunds, a user who became a
+      speaker after paying, and the platform fee that loses money per ticket at ₹50.
 - [ ] **Payout accounts (PAY-1): built, a few things left.** Done and tested: onboarding,
       sync on return, the thin-event webhook (tried locally with `stripe listen`), the organizer
       page `/organizer/payout` (connect, continue, fix, refresh, dashboard in a new tab,
@@ -250,6 +260,19 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       needs the checkout service. - Disconnect only pauses in our database. Mirroring it to Stripe (deactivate the recipient
       configuration) is optional and untested. - Register the thin-event destination on the deployed Vercel URL and set
       `STRIPE_CONNECT_WEBHOOK_SECRET` there. - The paid-events card on the design was left out on purpose (no API, counts removed). - Sentry is not set up (MON-*): Stripe failures go to the console with `describeError`.
+- [ ] **Stripe Customer and saved cards (PAY-2): built, tried only in tests.** Done and tested: the
+      Customer made on first need (race-safe), `GET/POST/DELETE /api/me/payment-methods`,
+      `…/setup` and `…/setup/complete` (same-card check by fingerprint), the page `/saved-cards`
+      (Payment Element in our style, remove, limit of 5, no default card), the 3-D Secure pop-up and
+      full-page return, the sidebar link for `PAYMENT_CHECKOUT`. Still to do:
+  - Try it by hand in test mode: `4242…`, the 3-D Secure card `4000 0027 6000 3184`, the same card
+    twice, remove, and a user with no Customer (empty list).
+  - Check in the Stripe dashboard logs that the SetupIntent is card-only (no Bank tab in the form);
+    the `allowed_payment_method_types` name comes from the SDK types and was never seen working.
+  - Webhook `setup_intent.succeeded` to remove a duplicate when the browser never made the
+    follow-up call (with the payment webhook).
+  - Speaker is free for their own event and its sessions: the session-seat rule comes with Phase 5.
+  - The "My payments" breadcrumb is a label until REG-7 exists; the cardholder name is not shown.
 - [ ] **Platform fee page `/admin/platform-fee` (REG-8): try it by hand against Neon** (set a
       fee, schedule one, cancel it, schedule at the same time twice for the 409). The repository
       SQL has never run against Postgres. "Fees collected this month" on it is a Static figure

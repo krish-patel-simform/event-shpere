@@ -13,12 +13,13 @@ something here no longer matches.
 
 ## Progress (this is the one file to follow for everything Stripe)
 
-Updated 2026-11-25. Other Stripe documents: [payments-schema.md](payments-schema.md) (tables),
+Updated 2026-11-26. Other Stripe documents: [payments-schema.md](payments-schema.md) (tables),
 [payment-refund-flow.md](payment-refund-flow.md) (refund rules).
 
 | Part                                           | Status          | Notes                                                                 |
 | ---------------------------------------------- | --------------- | --------------------------------------------------------------------- |
 | A. Connect payout accounts (PAY-1)             | **Done**        | See "Part A" below. Replace and the payments-waiting 409 still to try |
+| A2. Customer and saved cards (PAY-2)           | **Done**        | See "Part A2" below. Not yet tried in a browser against real Stripe   |
 | B. Platform fee (REG-8)                        | Done, not tried | Admin page and API done; public read `GET /api/platform-fee` added    |
 | C. Payment flow: topics 1 to 10 (REG-5, REG-6) | Todo            | Starts with topic 2 (`payments` table already exists) and topic 5     |
 | D. Cancel, refund, history: topics 11 and 13   | Todo            | Needs the payout account to be connected (refunds reverse transfers)  |
@@ -70,8 +71,66 @@ stays with us. Checks `transfers_enabled` and not `disconnected_at` before every
 - Deploy: register a thin-event destination for the Vercel URL and set
   `STRIPE_CONNECT_WEBHOOK_SECRET` there (the Vercel secret differs from the CLI one).
 
+## Part A2: Stripe Customer and saved cards (PAY-2), completed
+
+Phases 2B and 2C of [payment-refund-flow.md](payment-refund-flow.md). A buyer gets one Stripe
+Customer, made only when it is first needed, and can keep cards for checkout without paying. A saved
+card is only charged when the person confirms a payment: no autopay, the SetupIntent uses
+`usage: "on_session"`, never `off_session`.
+
+**What was built and tested**
+
+- **Who:** permission `PAYMENT_CHECKOUT`, held only by the `user` and `speaker` roles. An organizer or
+  admin cannot register or pay, so they never get a Customer. (A speaker is free for their own event
+  and its sessions; the session-seat free rule comes with Phase 5.)
+- **Customer, race-safe:** `stripeCustomerService.getOrCreateStripeCustomer(userId)` creates the
+  Customer with idempotency key `customer:<userId>`, then claims it with `UPDATE users SET
+stripe_customer_id = … WHERE stripe_customer_id IS NULL`. The loser of a race re-reads the winner's
+  id. Stripe is never called inside a database transaction. `findStripeCustomerId` never creates one
+  (listing cards for a user with no Customer is an empty list). `POST /api/me/stripe-customer`
+  answers `{ ready: true }` and never the id.
+- **Layers:** route → `paymentMethodService` / `stripeCustomerService` → `stripe-payment-method.gateway.ts`,
+  `stripe-customer.gateway.ts` and the customer repository. Stripe failures become 503
+  `STRIPE_UNAVAILABLE`; the card brand, last four digits and expiry are the only card data we ever
+  return (`SavedCardDto`: no fingerprint, no `cus_`, no ownership).
+- **Routes (all `PAYMENT_CHECKOUT`):** `GET /api/me/payment-methods` (list, newest first),
+  `POST …/setup` (starts a SetupIntent, returns the one-time `clientSecret`; 409 `CARD_LIMIT_REACHED`
+  at 5), `POST …/setup/complete` (body `{ setupIntentId: "seti_…" }`, see below), `DELETE …/:id`
+  (detach; the card must belong to the caller's Customer, otherwise 404 so ids cannot be probed).
+- **Same card twice:** after the browser confirms, `…/setup/complete` compares the new card's Stripe
+  **fingerprint** with the user's other cards. Same number and the old copy expires the same or later:
+  the new copy is detached and the answer is 409 `CARD_ALREADY_SAVED`. The new copy expires later (a
+  renewed card): the old copy is detached and the answer is `renewed`. Otherwise `saved`. The list
+  also hides duplicates, as a safety net if the browser closed before the follow-up call.
+- **Screen:** its own page `/saved-cards` (sidebar link "Saved cards" under "My activity"), following
+  the Design boards SavedCards, SavedCardsAdd, SavedCardsRemove and PaymentMethodStates. Stripe's
+  **Payment Element** (card only, no Link, no wallets) restyled with the Appearance API to our tokens,
+  an inline add panel, a masked card row with a brand mark and an Expired badge, a remove
+  confirmation, skeleton, error with retry and empty state. There is no default card.
+- **3-D Secure:** the in-page pop-up is handled by `confirmSetup({ redirect: "if_required" })`. When a
+  bank needs a full page, Stripe returns to `/saved-cards?setup_intent=…&redirect_status=…`;
+  `useSetupReturn` finishes the save (or shows the failure), then removes the parameters with
+  `router.replace` (no full page reload). The id is checked for shape and the server still checks it
+  belongs to the caller.
+- **Migrations:** none (`users.stripe_customer_id` already exists from `0012`).
+
+**Left over from Part A2**
+
+- Try it once in a browser against Stripe test mode: card `4242…`, 3-D Secure card
+  `4000 0027 6000 3184`, the same card twice, remove. Nothing here has run against real Stripe yet.
+- The SetupIntent is created with `allowed_payment_method_types: ["card"]` (the name in the installed
+  SDK types). Check in the Stripe dashboard (Developers → Logs → `POST /v1/setup_intents`) that the
+  Payment Element shows no Bank tab; if it does, turn Bank and Link off under Settings → Payment
+  methods.
+- Webhook `setup_intent.succeeded`: remove a duplicate card even when the browser never made the
+  follow-up call (goes with the payment webhook, Part C).
+- The cardholder name is not saved or shown. The "My payments" breadcrumb is a label until REG-7.
+- Phase 3 reads `findStripeCustomerId` / `getOrCreateStripeCustomer` and lets the buyer pick one of
+  these cards.
+
 **Two webhook destinations in total.** Part A uses the thin-event one above. Part C adds a second,
-snapshot one for payment events (`/api/webhooks/stripe`, topic 9), each with its own `whsec_`.
+snapshot one for payment events (`/api/webhooks/stripe-payment`, topic 9; env
+`STRIPE_PAYMENT_WEBHOOK_SECRET`), each with its own `whsec_`.
 
 ## The flow in one picture
 
@@ -222,7 +281,7 @@ use the live push of topic 12). Never mark anything paid from the URL.
 ### 9. Webhooks (REG-5): the source of truth
 
 (`POST /api/webhooks/stripe-connect` for account events already exists, see Part A; this is the
-second route, for payments.) `POST /api/webhooks/stripe`: read the **raw body** (`await req.text()`), verify the `Stripe-Signature`
+second route, for payments.) `POST /api/webhooks/stripe-payment`: read the **raw body** (`await req.text()`), verify the `Stripe-Signature`
 header with the endpoint secret, answer 400 on a bad signature, 2xx fast otherwise. Events we handle:
 `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`,
 `charge.refunded` (and `charge.dispute.created` later). **Idempotent**: insert the Stripe `event.id`
@@ -293,8 +352,15 @@ check, no logging of the full Stripe payload, rate limit "start payment" (BE-7),
 - Route: webhook route with a **signed test payload** (`stripe.webhooks.generateTestHeaderString`),
   duplicate delivery, bad signature, amount mismatch, out-of-order events.
 - Component: checkout page states with `@stripe/react-stripe-js` mocked.
-- Local end to end: Stripe CLI `stripe listen --forward-to localhost:3000/api/webhooks/stripe`,
-  `stripe trigger payment_intent.succeeded`, test cards `4242 4242 4242 4242` (success),
+- Local end to end: run `pnpm stripe:listen` in its own terminal (it starts BOTH listeners: payment
+  events to `/api/webhooks/stripe-payment` and thin events to `/api/webhooks/stripe-connect`). Check
+  it works: a payment prints `--> payment_intent.succeeded` and then `<-- [200] POST …/stripe-payment`.
+  A bare `stripe listen` (no `--forward-to`) only PRINTS events and forwards nothing, so the
+  database never changes; this CLI version also refuses `--forward-to` without `--events`,
+  `--all-snapshot` or `--all-thin`, and one listener forwards to ONE url. Both routes use the same
+  `whsec_…` locally (the secret belongs to the CLI login); in production each Dashboard destination
+  has its own. `stripe trigger payment_intent.succeeded` sends an intent with no payment id of ours,
+  which the route answers 200 and ignores. Test cards `4242 4242 4242 4242` (success),
   `4000 0025 0000 3155` (3DS), `4000 0000 0000 9995` (insufficient funds).
 - Playwright (TEST-2): the Payment Element is an iframe, so decide between driving it with the test
   card or creating the pending registration through the UI and delivering a signed webhook fixture.

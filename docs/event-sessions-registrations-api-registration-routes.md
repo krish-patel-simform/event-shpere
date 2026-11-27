@@ -97,14 +97,24 @@ Register the signed-in user. **No body.** Permission `REGISTRATION_CREATE`, `use
 }
 ```
 
-`reason` is `free` or `complimentary_speaker` (a speaker of the event gets in free on a paid event).
-`amount` is 0 until paid tickets exist.
+`reason` is `free`, `complimentary_speaker` (a speaker of the event gets in free on a paid event) or
+`paid`. `amount` is 0 for a free ticket and the ticket price in paise for a paid one.
+
+**A paid event** does not issue a ticket yet. The seat is held for 15 minutes
+(`SEAT_HOLD_MINUTES`) while the buyer pays: the answer has `status: "pending_payment"`,
+`ticketCode: null` and a `payment` summary (`id`, `expiresAt`, `itemAmount`, `platformFeeAmount`,
+`totalAmount`, `currency`, never a Stripe id). The buyer goes on to
+`/events/{slug}/checkout/{payment.id}`. The ticket code is issued when the payment webhook confirms
+the money. Registering again while a hold is running (or after it ran out, before the cleanup)
+returns the same payment with a new end time.
 
 Rules, in order: draft or unknown event → 404; already registered → 409 `ALREADY_REGISTERED`;
 cancelled → `EVENT_CANCELLED`; over → `EVENT_ENDED`; before the window → `REGISTRATION_NOT_OPEN`;
-after it → `REGISTRATION_CLOSED` (no closing time means the event start); paid price →
-`PAYMENT_NOT_AVAILABLE_YET`; capacity reached → `EVENT_FULL`. A **cancelled** registration is
-revived by registering again (same row, new ticket code).
+after it → `REGISTRATION_CLOSED` (no closing time means the event start); capacity reached →
+`EVENT_FULL`; for a paid ticket also the organizer has no open Stripe account →
+`ORGANIZER_PAYOUT_UNAVAILABLE`, no platform fee in force → `PLATFORM_FEE_NOT_SET`, a currency other
+than INR → `CURRENCY_NOT_SUPPORTED`, three holds already open → `TOO_MANY_OPEN_HOLDS`. A **cancelled**
+registration is revived by registering again (same row, new ticket code).
 
 ### 2. `GET /api/events/{eventId}/registrations/me`
 
@@ -341,7 +351,7 @@ between two days belongs to the next one.
 | `EVENT_NOT_PUBLISHED`                           | 6, 11       | draft event                                                            |
 | `REGISTRATION_NOT_OPEN` / `REGISTRATION_CLOSED` | 1           | outside the registration window                                        |
 | `EVENT_FULL`                                    | 1           | capacity reached                                                       |
-| `PAYMENT_NOT_AVAILABLE_YET`                     | 1, 8        | price above 0 (Stripe not built)                                       |
+| `PAYMENT_NOT_AVAILABLE_YET`                     | 8           | a session seat with a price above 0 (paid session seats not built)     |
 | `CANCELLATION_CLOSED`                           | 3, 9        | registration has closed, cancelling is over                            |
 | `ALREADY_CHECKED_IN`                            | 3, 6, 9, 11 | already used                                                           |
 | `REGISTRATION_CHANGED` / `BOOKING_CHANGED`      | 3 / 9       | row changed while cancelling (guard; should not happen under the lock) |

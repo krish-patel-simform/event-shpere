@@ -16,6 +16,98 @@ event tickets only, never on session seats · the organizer gets the full ticket
 
 ---
 
+## Start here (handoff for a new session, written 2026-11-27)
+
+**Where we are.** Phases 0 to 4 and 6 are built and unit-tested, and the checkout screens are done
+(Slice 6a to 6e in the status table below). **Nothing has been run end to end against real Stripe
+yet**: the first two real test payments only exposed that the local webhook listener forwarded
+nothing (a bare `stripe listen`). Quality gate at this point: typecheck clean, lint with only 3 old
+warnings, 426 suites and 6,556 tests passing. Nothing from Slices 0 to 6e is committed yet (see the
+commit steps in the last chat; branch `feature/payment-gateway`).
+
+**Run it locally (two terminals, plus Docker or Neon already set up):**
+
+1. `pnpm dev`
+2. `pnpm stripe:listen`. It signs in with `STRIPE_SECRET_KEY` from `.env` (test keys only, a live
+   key is refused), so it does NOT depend on the CLI's saved `stripe login` (that one expires and
+   then every `stripe listen` fails with "403 Permission denied"; `stripe login` only matters for
+   `stripe trigger` and other CLI commands). It starts two listeners: payments to
+   `/api/webhooks/stripe-payment`, Connect thin events to `/api/webhooks/stripe-connect`. A working
+   payment prints `<-- [200] POST …/stripe-payment`.
+3. `.env` needs: `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`,
+   `STRIPE_PAYMENT_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` (locally the same `whsec_…`, the
+   CLI prints it) and `CRON_SECRET` (any 16+ random characters).
+4. Needs an organizer with an **active US payout account**, an event with a price, and a platform
+   fee row (₹50). Test cards: `4242 4242 4242 4242` pays, `4000 0000 0000 9995` insufficient funds,
+   `4000 0025 0000 3155` asks for 3-D Secure.
+5. **Two payments from before are stuck** (Stripe says succeeded, our rows say pending). Recover
+   them with `curl -H "Authorization: Bearer <CRON_SECRET>" localhost:3000/api/cron/payments/expire-holds`
+   (answers `settled: 2`), or by opening each payment's checkout page signed in as the payer.
+
+**First things to do next:**
+
+1. Run the whole chain once by hand and tick it off: Register and pay, checkout, card, "We received
+   your payment", webhook, "You are registered", ticket in My tickets, seat count on the event page.
+   Also try a declined card, the 3-D Secure card, closing the tab mid-payment, and letting a hold
+   run out.
+2. Commit (conventional commits, no co-author line), then PR into `develop`.
+3. Then Phase 5 (session seats), Phase 7 (refunds), Phase 8 (My payments and receipts), Phase 9
+   (the rest of the hardening), Phase 10 (E2E, deploy). See each phase below.
+
+**What was learned the hard way (do not lose these):**
+
+- A seat is a registration that counts: `registered`, or `pending_payment` whose payment is
+  `pending` with `expires_at` in the future (`event-seats.repository.ts`, one definition shared by
+  registering, the webhook and the public pages). Nothing in the database changes when a hold ends;
+  every reader compares `expires_at` with the server's clock ("lazy expiry"). Never trust
+  `status = pending` alone.
+- The webhook, the buyer's "ask Stripe" sync and the daily sweep all use ONE function:
+  `payment-settlement.service.ts` (`settleSucceeded`). A lost webhook cannot leave a paid buyer
+  without a ticket any more. A second payment for a ticket that already exists, and a stray old
+  intent, are refunded in full (keys `refund:<paymentId>:duplicate` and `refund:<intentId>:stray`).
+- "Hold ended" is never shown while money may be on its way from the page (paying, or waiting for
+  the webhook), and an ended payment is checked with Stripe once before saying "nothing charged".
+- Stripe is never called inside a database transaction; a refund runs after the commit under an
+  idempotency key. Nothing new was created under `src/db` since the schema work (no new tables).
+- Public event pages are CDN-cached up to 90 s, so "seats left" is approximate; the click is exact
+  (`409 EVENT_FULL`).
+
+**Decisions still open (ask the user, do not assume):**
+
+- Do late-payment, duplicate and stray refunds include the platform fee? (Built as: yes, in full.)
+- A user who became a speaker after paying: their money is refunded as a duplicate today.
+- At a ₹50 fee the platform nets about −$0.42 per ticket (Stripe keeps its processing fee on a
+  refund). Raise the fee row, or accept the loss?
+- The refund window and whether a user's cancellation refunds only the ticket price (agreed) are
+  Phase 7 decisions; the design shows a 30-minute hold but the product holds 15 (the UI reads the
+  server's `expiresAt`, `SEAT_HOLD_MINUTES` in `src/features/payments/constants.ts`).
+
+**Known gaps (small, on purpose):** "Save a card for later" on checkout is a switched-off Static
+row; the order summary shows the event title only (no date or venue); no "Book sessions" or "My
+payments" link yet; a buyer with a payment pending who opens a session page still sees "Register
+for the event first"; a refunded duplicate keeps `refunded_amount = 0` until Phase 7; the
+design canvas is at the link in the memory note `ui-design-artifact`.
+
+**Where the code is (the files to read first):**
+
+- Server: `src/features/payments/server/` ·
+  `payment-hold.service.ts` (the hold, 15 min, max 3 open) · `payment-checkout.service.ts`
+  (status, intent, cancel, sync) · `payment-confirmation.ts` (the pure decision, read this first) ·
+  `payment-settlement.service.ts` (applies it) · `payment-webhook.service.ts` ·
+  `payment-hold-sweep.service.ts` (daily cron) · `event-seats.repository.ts` · `stripe-payment.gateway.ts`
+  (the only file that calls Stripe for payments).
+- Routes: `app/api/me/payments/[paymentId]/{,intent,cancel,sync}` · `app/api/webhooks/stripe-payment` ·
+  `app/api/cron/payments/expire-holds` · `vercel.json` (daily at 03:00 UTC, Hobby limit).
+- Client: `src/features/payments/components/` `PaymentCheckout.tsx` (loads everything, polls, asks
+  Stripe) → `StripeCheckout.tsx` (Stripe.js) → `Checkout.tsx` (the screen and its phases) ·
+  hooks `useGetMyPayment`, `useGetPaymentIntent`, `useSyncMyPayment`, `useReadPaymentReturn`.
+- Registrations side: `EventRegistrationCard.tsx` (Register and pay, Payment pending, Complete
+  payment) and `MyTicketCard.tsx`; the paid-ticket rules live in `registration-card-state.ts` and
+  `my-ticket-state.ts`.
+- Local webhook script: `scripts/stripe-listen.ts` (`pnpm stripe:listen`).
+
+---
+
 ## The whole flow in one picture
 
 ```
@@ -80,8 +172,8 @@ after Phase 1. Phase 3 is the first one that needs all of them.
 3. **API keys:** publishable `pk_test_…` (browser) and secret `sk_test_…` (server only).
 4. **Payment methods** (Settings → Payment methods): cards only for now (open decision 8 in the topics
    doc), so the Payment Element does not offer methods we have not tested.
-5. **Stripe CLI** installed and logged in (`stripe login`); `stripe listen --forward-to
-localhost:3000/api/webhooks/stripe` prints the local `whsec_…`.
+5. **Stripe CLI** installed and logged in (`stripe login`); `pnpm stripe:listen` starts the local
+   listeners (payments and Connect) and prints the local `whsec_…`.
 6. **Check INR with Connect** (the one real risk): confirm that an INR charge on the US platform
    works with a connected account in the country you plan to use for organizers in test mode. Create
    one test connected account by hand in the dashboard, make one test charge, read what Stripe says
@@ -109,7 +201,7 @@ in this file under "Decisions made in Phase 0" (below).
   imports `stripe`, pinned API version, typed wrapper methods added phase by phase, errors mapped to
   our domain errors and reported to Sentry **without** card or personal data. This is also the one
   place tests mock.
-- `POST /api/webhooks/stripe`: read the raw body, verify `Stripe-Signature`, 400 on a bad signature.
+- `POST /api/webhooks/stripe-payment`: read the raw body, verify `Stripe-Signature`, 400 on a bad signature.
   Insert the Stripe `event.id` into `stripe_webhook_events` first (conflict means "already handled",
   answer 200 and stop), then dispatch by `event.type` to small handler functions (empty at this
   point), answer 2xx fast. Not wrapped by the normal auth policy: the signature is the auth.
@@ -210,8 +302,21 @@ present), so this does not bite us, but do not promise one-click off-session bil
 **Done when:** a user adds `4242…`, sees it listed as Visa ·· 4242, removes it, and cannot touch another
 user's card (test with two users).
 
-**Decisions for 2C (write the answer here before building):** default card rule · maximum saved cards
-(suggest 5) · is "Payment methods" under profile settings or its own page.
+**Decisions for 2C (answered, built 2026-11-26):**
+
+- **Default card:** none. There is no default card feature; the buyer picks a card at checkout.
+- **Maximum saved cards:** 5 (`MAX_SAVED_CARDS`, enforced by the server: 409 `CARD_LIMIT_REACHED`).
+- **Where:** its own page `/saved-cards` ("Saved cards" in the sidebar), not under Profile.
+- **Payment Element, not split card fields,** restyled with the Appearance API; cards only, no Link,
+  no wallets.
+- **Same card saved twice:** caught by the Stripe fingerprint in `POST …/setup/complete` (new copy
+  removed with 409 `CARD_ALREADY_SAVED`; a renewed card replaces the old one).
+- **Who:** `PAYMENT_CHECKOUT`, held only by `user` and `speaker`.
+
+**Differences from the plan above:** the "Default" part of the done-when is dropped; `usage` is
+`on_session` with `allowed_payment_method_types: ["card"]` (instead of
+`automatic_payment_methods`); a follow-up call `POST /api/me/payment-methods/setup/complete` was added
+to catch duplicates; the optional `setup_intent.succeeded` webhook is still to do.
 
 ---
 
@@ -317,16 +422,44 @@ Cases:
 | Payment succeeded but seat is gone (Phase 6) | automatic full refund                                                       |
 | Partial refund (organizer goodwill)          | optional, `refunded_amount` < total, status stays `succeeded`               |
 
-How a refund is made with destination charges:
+**Refund policy (decided 2026-11-26), example ticket ₹1,500 + fee ₹50 = ₹1,550:**
 
-- `refunds.create({ payment_intent, amount?, reverse_transfer: true, refund_application_fee: ? ,
-metadata }, { idempotencyKey })`.
-- `reverse_transfer: true` pulls the ticket money back from the organizer's account (without it the
-  platform pays the refund from its own balance).
-- `refund_application_fee`: **policy choice.** True returns the ₹50 fee to the buyer; false keeps it.
-  Suggest: full refund returns the fee when **we or the organizer** cancel, keeps it when the **user**
-  cancels late. Stripe's own processing fee is generally not returned on a refund (check the pricing
-  page), so every refund costs the platform that amount: say so in the policy.
+| Who cancels                   | Buyer gets back            | Organizer       | Platform keeps | Payment after it                                            |
+| ----------------------------- | -------------------------- | --------------- | -------------- | ----------------------------------------------------------- |
+| **Organizer** (event/session) | ₹1,550: ticket **and** fee | ₹1,500 reversed | nothing        | `refunded` (`refunded_amount` = total)                      |
+| **The registered user**       | ₹1,500: the ticket only    | ₹1,500 reversed | the ₹50 fee    | stays `succeeded`, `refunded_amount` = `item_amount` ₹1,500 |
+| Payment arrived, seat is gone | to confirm in Slice 4      |                 |                | the user did nothing wrong, so probably ₹1,550              |
+
+A paid **session seat** has no fee, so both cases give back the whole price. After a user cancel
+the screens must read "refunded" from `refunded_amount >= item_amount`, because the status stays
+`succeeded` (the schema only allows `refunded` for a full refund; this was foreseen in
+[payments-schema.md](payments-schema.md)).
+
+How a refund is made with destination charges (**both calls below were run in Stripe test mode on
+2026-11-26 and the ledgers read back; both are ONE call, in `stripe-payment.gateway.ts`**):
+
+- **Organizer cancels = full refund:** `refunds.create({ payment_intent, reverse_transfer: true,
+refund_application_fee: true, metadata }, { idempotencyKey })` (`refundFullPayment`). Result for a
+  ₹1,550 charge ($16.77): buyer gets $16.77 back, the organizer ends at exactly $0.00, the platform
+  fee ($0.54) is refunded too.
+- **User cancels = ticket only:** `refunds.create({ payment_intent, amount: item_amount,
+reverse_transfer: true, metadata }, { idempotencyKey })` with **no** `refund_application_fee`
+  (`refundTicketOnly`). Result for a ₹1,500 refund: buyer gets ₹1,500 ($16.23) back, the organizer
+  ends at exactly $0.00, the platform keeps its $0.54 fee.
+- **Why one call is exact (a correction):** I first read Stripe's docs as "a partial refund
+  reverses only a proportional share, so the organizer keeps part". That is true, but in this API
+  version the transfer to the organizer is the **whole charge** ($16.77) and the platform fee is
+  collected back from the organizer as a separate `application_fee` ($0.54). Reversing 96.77% of
+  $16.77 is $16.23, which is exactly what the organizer netted ($16.77 − $0.54). The proportional
+  rule and your policy agree. This holds while the fee is part of `amount` and `application_fee_amount`
+  is used; repeat the test (a ₹1,550 test charge with a ₹50 fee, then the refund, then read the
+  platform and organizer balance lines) if the charge structure or the Stripe API version changes.
+- A reversal can fail when the organizer's balance is short; the platform carries that loss (it is
+  the `losses_collector`), so report it to Sentry and show it to the admin.
+- **Stripe's own processing fee is not returned on any refund.** Seen in the test: the $16.77 charge
+  cost $0.96 in Stripe fees, so even a normal paid ticket nets the platform $0.54 − $0.96 = **−$0.42**,
+  and an organizer-cancel refund costs it the full $0.96. The ₹50 fee does not cover Stripe's cost:
+  raise the fee row, or accept the loss in the POC.
 - Webhook `charge.refunded` (and `refund.updated`/`refund.failed`) is the confirmation: update
   `refunded_amount` and, when fully refunded, status `refunded`. The schema checks keep
   `refunded_amount ≤ total_amount` and status consistent.
@@ -340,8 +473,9 @@ forgetting the notification to the attendee.
 **Done when:** each row of the table above has a test, including a duplicate `charge.refunded`
 delivery and a failed refund.
 
-**Decisions before building:** refund window (until when can a user cancel) · is the fee returned ·
-who may refund partially (organizer, admin, both) · user paid then became a speaker of that event
+**Decided:** the fee is returned only when the organizer (or we) cancel, never when the user cancels
+(table above). **Still to decide before building:** refund window (until when can a user cancel) ·
+the fee on a payment that arrived after the seat was gone · who may refund partially (organizer, admin, both) · user paid then became a speaker of that event
 (refund the ticket or keep it).
 
 ---
@@ -413,45 +547,72 @@ payment) and a refunded ticket shows as refunded with the amount.
 
 ## What exists today
 
-| Piece                                                 | State                                    |
-| ----------------------------------------------------- | ---------------------------------------- |
-| Payment schema (tables, enums, migrations 0011, 0012) | Done, applied on Neon                    |
-| Platform fee: GET/POST/DELETE API and admin page      | Done, not yet tried by hand against Neon |
-| Payout accounts admin page                            | UI only, sample data (Static badge)      |
-| `stripe` package, env vars, client, webhook route     | **Not started** (Phase 1)                |
-| Everything from Phase 2 on                            | Not started                              |
+This table was last brought up to date on 2026-11-27 (see "Start here" above for the whole picture).
+
+| Piece                                                          | State                                                    |
+| -------------------------------------------------------------- | -------------------------------------------------------- |
+| Payment schema (tables, enums, migrations 0011 to 0015)        | Done, applied on Neon                                    |
+| Platform fee: GET/POST/DELETE API and admin page               | Done, not yet tried by hand against Neon                 |
+| Payout accounts (Connect onboarding, sync, webhook, pages)     | Done and tested; replace flow not seen on real Stripe    |
+| `stripe` package, env vars, client, gateway, webhook routes    | Done                                                     |
+| Customer and saved cards (2B, 2C): API, page, tests            | Done, not tried in a browser                             |
+| Phase 3 to 4: hold, intent, webhook, checkout page, return     | Done and unit-tested, **not run on real Stripe yet**     |
+| Phase 6: hold expiry, daily sweep (also settles lost payments) | Done and unit-tested                                     |
+| "Ask Stripe" sync, duplicate and stray refunds, delivery logs  | Done and unit-tested                                     |
+| Phase 5 (session seats), 7 (refunds), 8 (history), 9, 10       | Not started (9 partly covered by the sync and the sweep) |
 
 ## Status tracking
 
 Update this table as phases are verified (same habit as the requirements catalog).
 
-| Phase | Status      | Note |
-| ----- | ----------- | ---- |
-| 0     | Not started |      |
-| 1     | Not started |      |
-| 2A    | Not started |      |
-| 2B    | Not started |      |
-| 2C    | Not started |      |
-| 3     | Not started |      |
-| 4     | Not started |      |
-| 5     | Not started |      |
-| 6     | Not started |      |
-| 7     | Not started |      |
-| 8     | Not started |      |
-| 9     | Not started |      |
-| 10    | Not started |      |
+| Phase | Status      | Note                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | Done        | 2026-11-26. Decisions filled in above (US test accounts, INR charges, no `on_behalf_of`); refund calls proven on Stripe test mode                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 1     | Done        | 2026-11-26. Gateway `stripe-payment.gateway.ts`, payment repository, transaction-aware event log. Payment webhook secret not set yet                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 2A    | Done        | Built earlier as Part A in stripe-integration-topics.md ("Connect payout accounts")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 2B    | Done        | 2026-11-26. `stripeCustomerService`, `POST /api/me/stripe-customer`, race tested. Details in stripe-integration-topics.md "Part A2"                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 2C    | Done        | 2026-11-26. List, add, remove, same-card check, `/saved-cards` page, 3-D Secure return. Not tried against real Stripe yet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 3     | Server done | 2026-11-26. Seat hold in `register`, `POST /api/me/payments/:id/intent`, `GET`, `POST …/cancel`. Checkout UI: 6a done (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 4     | Server done | 2026-11-26. `POST /api/webhooks/stripe-payment` confirms, refunds a late payment with no seat. Return page still to do (Slice 6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 5     | Not started | Session seats (same flow, no fee)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 6     | Server done | 2026-11-26. Lazy release, `GET /api/cron/payments/expire-holds` (daily on Hobby), late-payment refund. Not tried on real Stripe yet                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 6a    | Done        | 2026-11-27. Checkout screens: countdown, card picker, summary, every state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 6b    | Done        | 2026-11-27. `/events/[slug]/checkout/[paymentId]` wired: API, Stripe.js, webhook polling, 3-D Secure return. Not tried on real Stripe                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 6c    | Done        | 2026-11-27. Register goes to checkout; "Payment pending" + "Complete payment" on the event card and My tickets. Session seats still say `PAYMENT_NOT_AVAILABLE_YET` (phase 5)                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 6e    | Done        | 2026-11-27. A lost webhook can no longer leave a paid buyer without a ticket: shared `settleSucceeded` (webhook + sync + daily sweep), `POST /api/me/payments/:id/sync` ("ask Stripe", auto after 30 s and on "Check again", and once when an ended payment is opened), the sweep SETTLES a succeeded intent instead of skipping it, "hold ended" never replaces a payment in flight. Duplicate payments (a second payment for a ticket that exists, or a stray old intent) are refunded in full. Webhook deliveries are logged; webhook paths are exempt from the global rate limit; `pnpm stripe:listen` |
+| 6d    | Done        | 2026-11-27. Public event pages count held seats: `seatsLeft` excludes them, `seatsHeld` says how many; "All seats taken or held" instead of "Sold out"; same hold rule as registering (`event-seats.repository.ts`). Public pages are CDN-cached up to 90 s, so the number is approximate; the click is exact (`EVENT_FULL`)                                                                                                                                                                                                                                                                               |
+| 7     | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 8     | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 9     | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 10    | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Decisions made in Phase 0
 
-_Fill in when done:_ connected account type · connected account country for organizers · whether
-`on_behalf_of` is needed · cards only or more · INR charge confirmed on a test connected account.
+Filled 2026-11-26, after a manual destination charge in Stripe test mode.
+
+| Question                    | Decision                                                                                                                                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connected account type      | Accounts v2, recipient configuration only, Express dashboard (see "Part A" in [stripe-integration-topics.md](stripe-integration-topics.md))                                                                                                                                                 |
+| Connected account country   | **US for every organizer** (`identity.country: "us"` in `stripe-connect.gateway.ts`). Creating an account with country `in` was tried and Stripe refused it: a US platform cannot create India accounts, and Stripe India is invite-only. In test mode an organizer uses Stripe's test data |
+| `on_behalf_of`              | **Not used.** Cross-border payouts do not support it, and the platform and organizer accounts are in the same country                                                                                                                                                                       |
+| Charge type                 | Destination charge: `currency: "inr"`, `application_fee_amount`, `transfer_data.destination`                                                                                                                                                                                                |
+| INR charge on a US platform | **Works.** Test charge of ₹1,550 (ticket ₹1,500 + fee ₹50): the platform dashboard showed $16.77, the organizer's $16.23, the difference of $0.54 is the ₹50 fee                                                                                                                            |
+| Payment methods             | Cards only (`payment_method_types: ["card"]`)                                                                                                                                                                                                                                               |
+| What stays INR              | Prices, fee, `payments` rows, refunds, the PaymentIntent and every screen. Only the organizer's balance **inside Stripe** is USD (Stripe converts)                                                                                                                                          |
+| Where to read real earnings | Dashboard → Balances → Transactions: charge, transfer and Stripe fee for the same payment. Earning = application fee − Stripe's processing fee, and it can be **negative** per ticket on a small fee. "Connect → Collected fees" shows only the fee before Stripe's cost                    |
+
+### Known limitation (write this in the README too)
+
+Real payouts to organizers in India are **out of scope**: Stripe accounts in India are invite-only,
+and a US platform cannot create India connected accounts. The POC runs in test mode with a US
+platform and US test organizer accounts, charging in INR. A real India launch would need a Stripe
+India platform account (invite from Stripe) or Stripe's Global Payouts, both outside this project.
 
 ## Open decisions that block a phase
 
 | Decision                                           | Blocks             |
 | -------------------------------------------------- | ------------------ |
 | Connected account type and country, `on_behalf_of` | 0, 2A, 3           |
-| Default card rule and saved-card limit             | 2C                 |
 | Hold length and release method                     | 3, 6               |
 | Refund window, fee on refund, partial refunds      | 7                  |
 | Poll or SSE on the return page                     | 4                  |
