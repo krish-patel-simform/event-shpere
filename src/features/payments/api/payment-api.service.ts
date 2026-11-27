@@ -26,9 +26,16 @@ import {
   type SavedCardDto,
   type SetupIntentResponse,
 } from "../schemas/payment-method.schema";
+import {
+  paymentIntentResponseSchema,
+  paymentStatusResponseSchema,
+  type PaymentIntentDto,
+  type PaymentStatusDto,
+} from "../schemas/payment-checkout.schemas";
 
 const MY_PAYOUT_ACCOUNT_URL = "/me/payout-account";
 const PAYMENT_METHODS_URL = "/me/payment-methods";
+const MY_PAYMENTS_URL = "/me/payments";
 
 /** null = the organizer has no open Stripe account. */
 export type MyPayoutAccount = PayoutAccountDto | null;
@@ -181,5 +188,43 @@ export const paymentApiService = {
       method: "DELETE",
       url: `${PAYMENT_METHODS_URL}/${cardId}`,
     });
+  },
+
+  /**
+   * The buyer's own payment as OUR database has it: amounts, status, when the hold ends, why the
+   * last card failed. The checkout page reads it, and polls it until the webhook has confirmed.
+   * 404 for a payment that is not this user's.
+   */
+  getMyPayment(paymentId: string): Promise<PaymentStatusDto> {
+    return apiRequest(
+      { method: "GET", url: `${MY_PAYMENTS_URL}/${paymentId}` },
+      paymentStatusResponseSchema,
+    );
+  },
+
+  /**
+   * Starts or resumes paying: answers the one-time key Stripe.js needs for THIS payment. A payment
+   * that already has an intent gets the same one back, so calling it again is safe. 409
+   * HOLD_EXPIRED / PAYMENT_ALREADY_PAID / ORGANIZER_PAYOUT_UNAVAILABLE / EVENT_CANCELLED /
+   * EVENT_ENDED, 503 when Stripe is down. The key is never stored by the server.
+   */
+  createPaymentIntent(paymentId: string): Promise<PaymentIntentDto> {
+    return apiRequest(
+      { method: "POST", url: `${MY_PAYMENTS_URL}/${paymentId}/intent` },
+      paymentIntentResponseSchema,
+    );
+  },
+
+  /**
+   * "Ask Stripe", for a webhook that is late or lost: the server reads the payment's intent from
+   * Stripe and, only if Stripe says it succeeded, applies it as the webhook would. Answers the
+   * payment as it stands afterwards. Safe to repeat. 404 for a payment that is not this user's,
+   * 503 when Stripe or the database is down.
+   */
+  syncMyPayment(paymentId: string): Promise<PaymentStatusDto> {
+    return apiRequest(
+      { method: "POST", url: `${MY_PAYMENTS_URL}/${paymentId}/sync` },
+      paymentStatusResponseSchema,
+    );
   },
 };

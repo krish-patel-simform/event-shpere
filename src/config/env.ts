@@ -68,6 +68,30 @@ const envSchema = z.object({
       "STRIPE_CONNECT_WEBHOOK_SECRET must start with whsec_",
     )
     .optional(),
+  // Signing secret of the Stripe event destination that sends the PAYMENT events to
+  // /api/webhooks/stripe-payment: payment_intent.*, and later the refund events (charge.refunded, ...),
+  // which are ordinary platform events and need no secret of their own. Locally it is the whsec_
+  // that `stripe listen --forward-to localhost:3000/api/webhooks/stripe-payment` prints. Optional so the
+  // app boots without it; the route answers 503 until it is set. It is NOT the Connect secret
+  // above: each destination (or `stripe listen` process) has its own.
+  // The shared secret of the scheduled jobs (Vercel Cron). Vercel sends it as
+  // `Authorization: Bearer <CRON_SECRET>` on every cron call when a variable of this name exists
+  // in the project; a cron route refuses any call without it. At least 16 random characters
+  // (Generate with: openssl rand -base64 32). Optional so the app boots without it; the cron
+  // routes answer 503 until it is set.
+  CRON_SECRET: z
+    .string()
+    .trim()
+    .min(16, "CRON_SECRET must be at least 16 characters")
+    .optional(),
+  STRIPE_PAYMENT_WEBHOOK_SECRET: z
+    .string()
+    .trim()
+    .startsWith(
+      "whsec_",
+      "STRIPE_PAYMENT_WEBHOOK_SECRET must start with whsec_",
+    )
+    .optional(),
 });
 
 const envSchemaParse = envSchema.safeParse(process.env);

@@ -59,6 +59,12 @@ export function HowYouGetPaidCard() {
         reversed. The platform fee can change; the amount shown at checkout is
         the one that applies to that ticket.
       </p>
+      <p className="mt-3 max-w-2xl text-sm text-muted">
+        Test mode: payments here use Stripe&apos;s test environment, and payout
+        accounts are set up for the United States. When Stripe asks for your
+        details, use its test data (a US address and a test bank account).
+        Accounts in other countries, including India, cannot be connected.
+      </p>
     </Card>
   );
 }

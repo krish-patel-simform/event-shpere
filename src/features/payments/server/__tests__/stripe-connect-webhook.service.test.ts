@@ -42,6 +42,12 @@ function setup(options: { secret?: string | undefined } = {}) {
   return { service, webhookEventRepository, payoutAccountService, gateway };
 }
 
+beforeEach(() => {
+  jest.spyOn(console, "info").mockImplementation(() => undefined);
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+afterEach(() => jest.restoreAllMocks());
+
 describe("stripe connect webhook: handle", () => {
   it("syncs the account named by the event, then records the event", async () => {
     const { service, webhookEventRepository, payoutAccountService, gateway } =
@@ -159,5 +165,80 @@ describe("stripe connect webhook: handle", () => {
       code: "WEBHOOK_NOT_CONFIGURED",
     });
     expect(gateway.verifyNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe("stripe connect webhook: what is logged for each delivery", () => {
+  it("logs the type, the event id and the outcome, and nothing personal", async () => {
+    const { service } = setup();
+
+    await service.handle(RAW, SIGNATURE);
+
+    expect(console.info).toHaveBeenCalledWith(
+      "[payments] connect webhook delivery",
+      {
+        type: "v2.core.account[requirements].updated",
+        eventId: "evt_1",
+        outcome: "processed",
+      },
+    );
+  });
+
+  it("logs a delivery it ignored, so it is not invisible", async () => {
+    const { service, gateway } = setup();
+    gateway.verifyNotification.mockReturnValue({
+      id: "evt_9",
+      type: "v2.something.else",
+      relatedObjectId: "acct_123",
+    });
+
+    await service.handle(RAW, SIGNATURE);
+
+    expect(console.info).toHaveBeenCalledWith(
+      "[payments] connect webhook delivery",
+      expect.objectContaining({ eventId: "evt_9", outcome: "ignored" }),
+    );
+  });
+
+  it("logs a repeated event as a duplicate", async () => {
+    const { service, webhookEventRepository } = setup();
+    webhookEventRepository.hasProcessed.mockResolvedValue(true);
+
+    await service.handle(RAW, SIGNATURE);
+
+    expect(console.info).toHaveBeenCalledWith(
+      "[payments] connect webhook delivery",
+      expect.objectContaining({ outcome: "duplicate" }),
+    );
+  });
+
+  it("warns, without the body or the reason, when a delivery fails verification", async () => {
+    const { service, gateway } = setup();
+    gateway.verifyNotification.mockImplementation(() => {
+      throw new Error("bad signature");
+    });
+
+    await expect(service.handle(RAW, SIGNATURE)).rejects.toMatchObject({
+      status: 400,
+    });
+
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("failed verification"),
+    );
+    expect(JSON.stringify(jest.mocked(console.warn).mock.calls)).not.toContain(
+      RAW,
+    );
+    expect(console.info).not.toHaveBeenCalled();
+  });
+
+  it("logs nothing when the delivery fails after verification (the failure itself is the signal)", async () => {
+    const { service, payoutAccountService } = setup();
+    payoutAccountService.syncByStripeAccountId.mockRejectedValue(
+      new Error("db down"),
+    );
+
+    await expect(service.handle(RAW, SIGNATURE)).rejects.toThrow("db down");
+
+    expect(console.info).not.toHaveBeenCalled();
   });
 });

@@ -9,3 +9,8 @@ export const PAYMENT_ROUTES = {
   /** The attendee's own saved cards: list, add, remove. */
   savedCards: "/saved-cards",
 } as const;
+
+/** Where a buyer pays for one registration: /events/[slug]/checkout/[paymentId]. */
+export function checkoutPath(slug: string, paymentId: string): string {
+  return `/events/${slug}/checkout/${paymentId}`;
+}

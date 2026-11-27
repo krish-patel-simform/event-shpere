@@ -1,0 +1,322 @@
+import "server-only";
+// Direct file import: the core/http barrel also pulls in the route wrapper and cookies.
+import { describeError } from "../../../core/http/safe-error";
+import {
+  eventSeatsRepository,
+  type EventSeatsRepository,
+} from "./event-seats.repository";
+import {
+  paymentCheckoutRepository,
+  type PaymentCheckoutRepository,
+} from "./payment-checkout.repository";
+import { decideSucceeded } from "./payment-confirmation";
+import * as stripePaymentGateway from "./stripe-payment.gateway";
+import type { PaymentIntentView } from "./stripe-payment.gateway";
+import {
+  stripeWebhookEventRepository,
+  type StripeWebhookEventRepository,
+} from "./stripe-webhook-event.repository";
+
+/**
+ * Who is telling us the intent succeeded:
+ * - `webhook`: Stripe's own event. Its id is recorded in the same transaction as the change, so a
+ *   repeated delivery is skipped, and a failed refund takes the id out again so Stripe retries.
+ * - `sync`: our own question to Stripe ("did it succeed?") when the webhook is late or lost. It has
+ *   no event id: every rule below is a check of the CURRENT state, so asking twice, or at the same
+ *   time as the webhook, changes nothing the second time.
+ */
+export type SettleSource =
+  { kind: "webhook"; eventId: string; eventType: string } | { kind: "sync" };
+
+/**
+ * What happened:
+ * - `processed`: something changed (a ticket was issued) or the intent needed nothing.
+ * - `refunded`: money was given back (no seat, a duplicate, or an intent with no ticket).
+ * - `duplicate`: this webhook event id was already handled.
+ * - `ignored`: not ours (an unknown payment, or a payment that lost its registration).
+ */
+export type SettleOutcome = "processed" | "refunded" | "duplicate" | "ignored";
+
+export type PaymentSettlementDeps = {
+  checkoutRepository: Pick<
+    PaymentCheckoutRepository,
+    | "transaction"
+    | "findForWebhook"
+    | "lockEvent"
+    | "lockById"
+    | "findRegistrationStatus"
+    | "markSucceeded"
+    | "registerAfterPayment"
+    | "cancelPendingRegistration"
+    | "hasEarlierSucceededPayment"
+  >;
+  seats: Pick<EventSeatsRepository, "countSeatsTaken">;
+  webhookEventRepository: Pick<
+    StripeWebhookEventRepository,
+    "recordInTransaction" | "forget"
+  >;
+  gateway: Pick<typeof stripePaymentGateway, "refundFullPayment">;
+  now?: () => Date;
+};
+
+/** What the transaction decided, so the Stripe call (if any) can happen AFTER it committed. */
+type Applied =
+  | { kind: "duplicate" }
+  | { kind: "ignored" }
+  | { kind: "done" }
+  | {
+      kind: "refund";
+      hasPlatformFee: boolean;
+      /** Same key on a retry = one refund, however often this runs. */
+      idempotencyKey: string;
+    };
+
+export function createPaymentSettlementService({
+  checkoutRepository,
+  seats,
+  webhookEventRepository,
+  gateway,
+  now = () => new Date(),
+}: PaymentSettlementDeps) {
+  /** For the logs: the event id when there is one, never anything personal. */
+  const sourceOf = (source: SettleSource) =>
+    source.kind === "webhook" ? { eventId: source.eventId } : { sync: true };
+
+  return {
+    /**
+     * An intent of ours succeeded. In ONE transaction: lock the event, then the payment (the order
+     * `register` uses, so they never deadlock), read the facts, decide (`decideSucceeded`) and
+     * write. A refund is the only thing that needs Stripe, and that happens after the commit:
+     * Stripe is never called inside a database transaction.
+     *
+     * `paymentId` is OUR id (from the metadata of a webhook, or from our own row for a sync); the
+     * row is read again under the locks and the intent id and amounts are checked against it.
+     * A refund that fails is thrown, after the webhook's event id was taken out of the log, so the
+     * retry (Stripe's, or the buyer's next "Check again") repeats only the refund.
+     */
+    async settleSucceeded(input: {
+      intent: PaymentIntentView;
+      paymentId: string;
+      source: SettleSource;
+    }): Promise<SettleOutcome> {
+      const { intent, paymentId, source } = input;
+
+      // Which event to lock first. Read again under the locks below.
+      const found = await checkoutRepository.findForWebhook(paymentId);
+      if (!found) {
+        console.error("[payments] settle: payment for an intent is unknown", {
+          ...sourceOf(source),
+        });
+        return "ignored";
+      }
+      const at = now();
+
+      const applied = await checkoutRepository.transaction(
+        async (tx): Promise<Applied> => {
+          // The idempotency gate (webhook only). In this transaction, so a failure below rolls it
+          // back too and Stripe's retry is processed instead of skipped.
+          if (
+            source.kind === "webhook" &&
+            !(await webhookEventRepository.recordInTransaction(
+              tx,
+              source.eventId,
+              source.eventType,
+            ))
+          ) {
+            return { kind: "duplicate" };
+          }
+
+          const eventRow = await checkoutRepository.lockEvent(
+            tx,
+            found.eventId,
+          );
+          const payment = await checkoutRepository.lockById(tx, paymentId);
+          const registrationStatus = payment?.eventRegistrationId
+            ? await checkoutRepository.findRegistrationStatus(
+                tx,
+                payment.eventRegistrationId,
+              )
+            : null;
+          if (
+            !eventRow ||
+            !payment ||
+            !payment.eventRegistrationId ||
+            !registrationStatus
+          ) {
+            console.error("[payments] settle: payment lost its registration", {
+              paymentId,
+            });
+            return { kind: "ignored" };
+          }
+          const registrationId = payment.eventRegistrationId;
+
+          const eventOpen =
+            eventRow.status === "published" && eventRow.endAt > at;
+          // No limit means a seat is always free. Otherwise count the others, never this one.
+          const seatFree =
+            eventRow.capacity === null ||
+            (await seats.countSeatsTaken(tx, eventRow.id, at, {
+              excludeRegistrationId: registrationId,
+            })) < eventRow.capacity;
+          // Only a payment that is ALREADY succeeded on a registered ticket needs to know whether
+          // it is the real one or a duplicate whose refund is being retried.
+          const earlierPaymentSucceeded =
+            payment.status === "succeeded" &&
+            registrationStatus === "registered"
+              ? await checkoutRepository.hasEarlierSucceededPayment(
+                  tx,
+                  registrationId,
+                  payment,
+                )
+              : false;
+
+          const decision = decideSucceeded({
+            payment,
+            intent,
+            registrationStatus,
+            earlierPaymentSucceeded,
+            eventOpen,
+            seatFree,
+            at,
+          });
+
+          switch (decision.kind) {
+            case "nothing_to_do":
+              return { kind: "done" };
+
+            case "stray_intent":
+              // An intent that is not the payment's own, and it collected nothing.
+              console.error("[payments] settle: a stray intent succeeded", {
+                paymentId,
+                ...sourceOf(source),
+              });
+              return { kind: "done" };
+
+            case "amount_mismatch":
+              // Never turned into a ticket, never refunded by itself. Left for an admin: the
+              // numbers are in the log.
+              console.error("[payments] settle: amount does not match", {
+                paymentId,
+                ...sourceOf(source),
+                expected: payment.totalAmount,
+                received: intent.amountReceived,
+                expectedFee: payment.platformFeeAmount,
+                receivedFee: intent.applicationFeeAmount,
+              });
+              return { kind: "done" };
+
+            case "confirm":
+              // From pending (normal) or cancelled (a late payment that takes the seat back).
+              await checkoutRepository.markSucceeded(tx, paymentId, at, [
+                "pending",
+                "cancelled",
+              ]);
+              await checkoutRepository.registerAfterPayment(
+                tx,
+                registrationId,
+                at,
+              );
+              return { kind: "done" };
+
+            case "refund":
+              // The money is ours to give back: record that it arrived, keep the seat OFF the
+              // registration, and refund after the commit. A retry of an earlier failed refund
+              // finds the payment already marked and skips straight to the refund.
+              if (payment.status !== "succeeded") {
+                await checkoutRepository.markSucceeded(tx, paymentId, at, [
+                  "pending",
+                  "cancelled",
+                ]);
+              }
+              await checkoutRepository.cancelPendingRegistration(
+                tx,
+                registrationId,
+                at,
+              );
+              return {
+                kind: "refund",
+                hasPlatformFee: payment.platformFeeAmount > 0,
+                idempotencyKey: `refund:${paymentId}:no-seat`,
+              };
+
+            case "refund_extra":
+              if (decision.reason === "duplicate") {
+                // A second payment for a ticket that is already there. Record that the money
+                // arrived on THIS payment, and leave the registration exactly as it is.
+                console.error("[payments] settle: a duplicate payment", {
+                  paymentId,
+                  ...sourceOf(source),
+                });
+                if (payment.status !== "succeeded") {
+                  await checkoutRepository.markSucceeded(tx, paymentId, at, [
+                    "pending",
+                    "cancelled",
+                  ]);
+                }
+                return {
+                  kind: "refund",
+                  hasPlatformFee: payment.platformFeeAmount > 0,
+                  idempotencyKey: `refund:${paymentId}:duplicate`,
+                };
+              }
+              // An old or replaced intent of the payment got paid. The row belongs to ANOTHER
+              // intent, so it is not touched: only this intent's money goes back, keyed by it.
+              console.error("[payments] settle: a stray intent was paid", {
+                paymentId,
+                ...sourceOf(source),
+              });
+              return {
+                kind: "refund",
+                hasPlatformFee: (intent.applicationFeeAmount ?? 0) > 0,
+                idempotencyKey: `refund:${intent.id}:stray`,
+              };
+          }
+        },
+      );
+
+      if (applied.kind === "duplicate") return "duplicate";
+      if (applied.kind === "ignored") return "ignored";
+      if (applied.kind === "done") return "processed";
+
+      // After the commit: give the whole payment back (the buyer did nothing wrong). The key is
+      // built from our own ids, so it can never be refunded twice, however often this runs.
+      try {
+        await gateway.refundFullPayment({
+          paymentIntentId: intent.id,
+          paymentId,
+          hasPlatformFee: applied.hasPlatformFee,
+          idempotencyKey: applied.idempotencyKey,
+        });
+      } catch (error) {
+        console.error(
+          "[payments] settle: a refund failed:",
+          describeError(error),
+        );
+        if (source.kind === "webhook") {
+          // Take the event out of the log so Stripe's retry runs and repeats only the refund.
+          try {
+            await webhookEventRepository.forget(source.eventId);
+          } catch (forgetError) {
+            console.error(
+              "[payments] settle: could not allow a retry:",
+              describeError(forgetError),
+            );
+          }
+        }
+        throw error;
+      }
+      return "refunded";
+    },
+  };
+}
+
+export type PaymentSettlementService = ReturnType<
+  typeof createPaymentSettlementService
+>;
+
+export const paymentSettlementService = createPaymentSettlementService({
+  checkoutRepository: paymentCheckoutRepository,
+  seats: eventSeatsRepository,
+  webhookEventRepository: stripeWebhookEventRepository,
+  gateway: stripePaymentGateway,
+});

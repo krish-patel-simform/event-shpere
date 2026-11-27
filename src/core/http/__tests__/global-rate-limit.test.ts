@@ -54,6 +54,23 @@ describe("globalRateLimit", () => {
     expect(mockConsume).not.toHaveBeenCalled();
   });
 
+  it.each(["/api/webhooks/stripe-payment", "/api/webhooks/stripe-connect"])(
+    "never counts %s: a dropped Stripe webhook is a lost payment, and its signature is the guard",
+    async (path) => {
+      mockConsume.mockResolvedValue(refused);
+
+      expect(await globalRateLimit(api(path))).toBeUndefined();
+      expect(mockConsume).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still counts every other webhook-looking path", async () => {
+    await globalRateLimit(api("/api/webhooks/stripe-payment/extra"));
+    await globalRateLimit(api("/api/webhooks/other"));
+
+    expect(mockConsume).toHaveBeenCalledTimes(2);
+  });
+
   it("only skips the exact health path, not one that merely starts like it", async () => {
     await globalRateLimit(api("/api/health-report"));
 

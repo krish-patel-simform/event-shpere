@@ -1,5 +1,9 @@
 import { apiRequest } from "../../../../core/api-client/base-api.service";
 import {
+  paymentIntentResponseSchema,
+  paymentStatusResponseSchema,
+} from "../../schemas/payment-checkout.schemas";
+import {
   createPlatformFeeResponseSchema,
   currentPlatformFeeResponseSchema,
   platformFeeListResponseSchema,
@@ -160,5 +164,36 @@ describe("paymentApiService: saved cards", () => {
       method: "DELETE",
       url: "/me/payment-methods/pm_abc123",
     });
+  });
+});
+
+describe("paymentApiService: paying for a registration", () => {
+  const PAYMENT_ID = "00000000-0000-4000-8000-0000000000b1";
+
+  it("getMyPayment reads that payment and parses its status", () => {
+    paymentApiService.getMyPayment(PAYMENT_ID);
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "GET", url: `/me/payments/${PAYMENT_ID}` },
+      paymentStatusResponseSchema,
+    );
+  });
+
+  it("createPaymentIntent asks for the key of that payment, with no body, and parses it", () => {
+    paymentApiService.createPaymentIntent(PAYMENT_ID);
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "POST", url: `/me/payments/${PAYMENT_ID}/intent` },
+      paymentIntentResponseSchema,
+    );
+  });
+
+  it("syncMyPayment asks the server to ask Stripe, with no body, and parses the payment's status", () => {
+    paymentApiService.syncMyPayment(PAYMENT_ID);
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "POST", url: `/me/payments/${PAYMENT_ID}/sync` },
+      paymentStatusResponseSchema,
+    );
   });
 });

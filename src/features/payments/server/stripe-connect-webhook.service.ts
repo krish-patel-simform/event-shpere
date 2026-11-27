@@ -66,25 +66,40 @@ export function createStripeConnectWebhookService({
         event = gateway.verifyNotification(rawBody, signature, secret);
       } catch {
         // Wrong secret, edited body or a replay that is too old. Never say which.
+        console.warn(
+          "[payments] connect webhook: a delivery failed verification",
+        );
         throw new ValidationError("Invalid webhook signature");
       }
 
-      // Stripe delivers at least once: the same event can arrive twice.
+      let outcome: WebhookOutcome;
       if (await webhookEventRepository.hasProcessed(event.id)) {
-        return "duplicate";
+        // Stripe delivers at least once: the same event can arrive twice.
+        outcome = "duplicate";
+      } else if (
+        !ACCOUNT_EVENT_TYPES.has(event.type) ||
+        !event.relatedObjectId
+      ) {
+        outcome = "ignored";
+      } else {
+        // Safe to repeat (it only copies Stripe's current state), so no transaction is held open
+        // across the Stripe call. An account we do not know is not an error: a retry would not
+        // help.
+        await payoutAccountService.syncByStripeAccountId(event.relatedObjectId);
+
+        // Recorded AFTER success: a failure above means no record, so the retry is processed.
+        await webhookEventRepository.record(event.id, event.type);
+        outcome = "processed";
       }
 
-      if (!ACCOUNT_EVENT_TYPES.has(event.type) || !event.relatedObjectId) {
-        return "ignored";
-      }
-
-      // Safe to repeat (it only copies Stripe's current state), so no transaction is held open
-      // across the Stripe call. An account we do not know is not an error: a retry would not help.
-      await payoutAccountService.syncByStripeAccountId(event.relatedObjectId);
-
-      // Recorded AFTER success: a failure above means no record, so the retry is processed.
-      await webhookEventRepository.record(event.id, event.type);
-      return "processed";
+      // One line per verified delivery (type, event id, what happened; nothing personal), so a
+      // delivery that arrives and is ignored shows in the server's own terminal.
+      console.info("[payments] connect webhook delivery", {
+        type: event.type,
+        eventId: event.id,
+        outcome,
+      });
+      return outcome;
     },
   };
 }
