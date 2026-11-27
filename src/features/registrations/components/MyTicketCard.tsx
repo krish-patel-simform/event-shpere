@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { formatEventDates, thumbDate } from "@/src/core/format/format-zoned";
+import {
+  formatEventDates,
+  formatZonedDateTime,
+  thumbDate,
+} from "@/src/core/format/format-zoned";
 import { Badge, Button, buttonStyles, cn } from "@/src/core/ui";
+import { checkoutPath } from "@/src/features/payments";
 import { publicEventPath } from "../routes";
 import type { MyTicketDto } from "../schemas/registrations.schemas";
 import { bookedSessionsLabel, myTicketState } from "../utils/my-ticket-state";
@@ -62,12 +67,25 @@ export function MyTicketCard({
           · {place}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          {live ? (
+          {state.kind === "registered" && (
             <>
               <Badge tone="success">{dot}Registered</Badge>
               <span className="text-sm text-muted">{state.when}</span>
             </>
-          ) : (
+          )}
+          {state.kind === "payment_pending" && (
+            <>
+              <Badge tone="warning">{dot}Payment pending</Badge>
+              <span className="text-sm text-muted">
+                Seat held until{" "}
+                {formatZonedDateTime(state.payment.expiresAt, event.timezone)}
+              </span>
+            </>
+          )}
+          {state.kind === "hold_ended" && (
+            <Badge tone="neutral">{dot}Seat hold ended</Badge>
+          )}
+          {(state.kind === "cancelled" || state.kind === "event_cancelled") && (
             <Badge tone="danger">{dot}Registration cancelled</Badge>
           )}
           {state.kind === "event_cancelled" && (
@@ -86,24 +104,43 @@ export function MyTicketCard({
             register again.
           </p>
         )}
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted">
-            Ticket code
-          </span>
-          <span
-            className={cn(
-              "font-mono font-semibold tracking-wider",
-              !live && "text-muted line-through",
-            )}
-          >
-            {registration.ticketCode}
-          </span>
-          {live && (
-            <span className="text-muted">
-              {bookedSessionsLabel(ticket.bookedSessionCount)}
+        {state.kind === "payment_pending" && (
+          <p className="text-sm text-muted">
+            Your ticket code is issued as soon as the payment is confirmed. If
+            you do not pay in time, the seat is released and nothing is charged.
+          </p>
+        )}
+        {state.kind === "hold_ended" && (
+          <p className="text-sm text-muted">
+            Nothing was charged. The seat went back to the pool.
+          </p>
+        )}
+        {registration.ticketCode && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+              Ticket code
             </span>
-          )}
-        </p>
+            <span
+              className={cn(
+                "font-mono font-semibold tracking-wider",
+                !live && "text-muted line-through",
+              )}
+            >
+              {registration.ticketCode}
+            </span>
+            {live && (
+              <span className="text-muted">
+                {bookedSessionsLabel(ticket.bookedSessionCount)}
+              </span>
+            )}
+          </p>
+        )}
+        {state.kind === "registered" && state.paidTicket && (
+          <p className="text-sm text-muted">
+            Paid tickets cannot be cancelled yet. Contact the organiser if you
+            cannot attend.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -112,20 +149,29 @@ export function MyTicketCard({
             Show ticket
           </Button>
         )}
+        {state.kind === "payment_pending" && (
+          <Link
+            href={checkoutPath(event.slug, state.payment.id)}
+            className={buttonStyles({ variant: "primary" })}
+          >
+            Complete payment
+          </Link>
+        )}
         <Link
           href={eventHref}
           className={buttonStyles({ variant: "secondary" })}
         >
           View event
         </Link>
-        {state.kind === "cancelled" && state.canRegisterAgain && (
-          <Link
-            href={eventHref}
-            className={buttonStyles({ variant: "secondary" })}
-          >
-            Register again
-          </Link>
-        )}
+        {(state.kind === "cancelled" || state.kind === "hold_ended") &&
+          state.canRegisterAgain && (
+            <Link
+              href={eventHref}
+              className={buttonStyles({ variant: "secondary" })}
+            >
+              Register again
+            </Link>
+          )}
         {live && state.canCancel && (
           <button
             type="button"

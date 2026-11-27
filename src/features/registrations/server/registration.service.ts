@@ -9,12 +9,16 @@ import {
   NotFoundError,
 } from "../../../core/http/errors";
 import type { PageMeta } from "../../../core/http/response";
-import type { EventRecord } from "../../../db/schemas";
+import type { EventRecord, EventRegistration } from "../../../db/schemas";
 import {
   eventAccess,
   type EventAccess,
   type EventActor,
 } from "../../events/server";
+import {
+  paymentHoldService,
+  type PaymentHoldService,
+} from "../../payments/server";
 import type {
   AttendeeCounts,
   AttendeeDto,
@@ -67,6 +71,11 @@ export type RegistrationServiceDeps = {
   registrationRepository: RegistrationRepository;
   /** Who may touch which event (the same rule the events feature uses). */
   eventAccess: Pick<EventAccess, "getEventIfOrgOwns">;
+  /** The seat hold of a paid ticket (the payments feature): runs inside `register`'s transaction. */
+  paymentHolds: Pick<
+    PaymentHoldService,
+    "findLiveHold" | "holdSeat" | "releaseHold"
+  >;
   now?: () => Date;
   newTicketCode?: () => string;
   /** How many hours before the start check-in opens. Default 6. */
@@ -86,9 +95,8 @@ const alreadyRegistered = () =>
 const alreadyBooked = () =>
   new ConflictError("ALREADY_BOOKED", "You have already booked a seat here");
 
-/** What a ticket would cost this user. "paid" is known but cannot be sold yet. */
-type TicketPrice =
-  RegistrationPrice | { amount: number; currency: string; reason: "paid" };
+/** What a ticket would cost this user: free, complimentary for a speaker, or paid for. */
+type TicketPrice = RegistrationPrice;
 
 // A clash of two random codes is about one in a billion; three tries is far more than enough.
 const MAX_TICKET_CODE_ATTEMPTS = 3;
@@ -109,6 +117,7 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 export function createRegistrationService(deps: RegistrationServiceDeps) {
   const repo = deps.registrationRepository;
+  const paymentHolds = deps.paymentHolds;
   const now = deps.now ?? (() => new Date());
   const newTicketCode = deps.newTicketCode ?? generateTicketCode;
   const checkInOpensHoursBefore =
@@ -154,6 +163,20 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     const closesAt = event.registrationClosesAt ?? event.startAt;
     if (at >= closesAt) {
       throw new ConflictError("REGISTRATION_CLOSED", "Registration is closed");
+    }
+  }
+
+  /**
+   * A seat the person is already paying for stays theirs even if registration closed after the
+   * hold started, but never for a draft, a cancelled event, or one that is over.
+   */
+  function assertHoldStillValid(event: EventRecord, at: Date): void {
+    if (event.status === "draft") throw new NotFoundError("Event not found");
+    if (event.status === "cancelled") {
+      throw new ConflictError("EVENT_CANCELLED", "This event was cancelled");
+    }
+    if (event.endAt <= at) {
+      throw new ConflictError("EVENT_ENDED", "This event is over");
     }
   }
 
@@ -281,7 +304,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       return {
         registration: toRegistrationDto(
           found.registration,
-          heldTicketPrice(found.event),
+          heldTicketPrice(found.event, found.payment),
+          found.payment,
         ),
         bookedSessionIds,
       };
@@ -668,6 +692,14 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
      * ALREADY_REGISTERED that says so (their ticket is one `getMyRegistration` away). One
      * transaction: the event row is locked first, so two people cannot both take the last seat,
      * and the seat count, the price and the insert all see the same event.
+     *
+     * A FREE ticket (free event, or a speaker's complimentary one) is `registered` at once. A
+     * PAID ticket only HOLDS the seat: the registration is `pending_payment` with a pending
+     * payment (price and platform fee copied, 15 minutes), and the buyer pays on the checkout page.
+     * It becomes `registered` only when the verified payment webhook says the money arrived. No
+     * ticket code is shown and no check-in works while it is pending. Asking again while the hold
+     * is open hands back the same hold. No Stripe call happens here: the PaymentIntent is created
+     * afterwards, outside this transaction.
      */
     async register(
       eventId: string,
@@ -683,39 +715,87 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         const existing = await repo.findRegistration(tx, eventId, actor.id);
         if (existing?.status === "registered") throw alreadyRegistered();
 
+        // A seat the person is already paying for: hand the same hold back. The hold is honoured
+        // even when registration closed after it started, but never for an event that was
+        // cancelled or is over.
+        if (existing?.status === "pending_payment") {
+          const live = await paymentHolds.findLiveHold(tx, existing.id, at);
+          if (live) {
+            assertHoldStillValid(event, at);
+            return toRegistrationDto(
+              existing,
+              heldTicketPrice(event, live),
+              live,
+            );
+          }
+        }
+
         assertOpenForRegistration(event, at);
 
         const price = await priceFor(tx, event, actor.id);
-        if (price.reason === "paid") {
-          throw new ConflictError(
-            "PAYMENT_NOT_AVAILABLE_YET",
-            "Paid tickets are not available yet",
-          );
+
+        // The person was paying, but no longer has to (they became a speaker of the event, or the
+        // ticket became free): let go of the old hold so the normal free path can run.
+        if (existing?.status === "pending_payment" && price.reason !== "paid") {
+          await paymentHolds.releaseHold(tx, existing.id);
+          await repo.cancelPendingRegistration(tx, existing.id, at);
         }
 
-        // No capacity means no limit.
+        // No capacity means no limit. Unexpired holds count as taken seats; the person's own
+        // ended hold does not, so they can take a free seat back.
         if (event.capacity !== null) {
-          const seatsTaken = await repo.countSeatsTaken(tx, eventId);
+          const seatsTaken = await repo.countSeatsTaken(tx, eventId, at);
           if (seatsTaken >= event.capacity) {
             throw new ConflictError("EVENT_FULL", "This event is full");
           }
         }
 
-        for (let attempt = 0; attempt < MAX_TICKET_CODE_ATTEMPTS; attempt++) {
-          const result = await repo.upsertRegistration(tx, {
-            eventId,
-            userId: actor.id,
-            ticketCode: newTicketCode(),
-            at,
-          });
-          if (result.kind === "saved") {
-            return toRegistrationDto(result.registration, price);
+        const paid = price.reason === "paid";
+        let registration: EventRegistration | null = null;
+        if (paid && existing?.status === "pending_payment") {
+          // Their earlier hold ran out but is still on the row: hold the seat again on it.
+          registration = existing;
+        } else {
+          for (
+            let attempt = 0;
+            attempt < MAX_TICKET_CODE_ATTEMPTS && !registration;
+            attempt++
+          ) {
+            const result = await repo.upsertRegistration(tx, {
+              eventId,
+              userId: actor.id,
+              ticketCode: newTicketCode(),
+              at,
+              status: paid ? "pending_payment" : "registered",
+            });
+            if (result.kind === "saved") registration = result.registration;
+            // The event row is locked, so this does not happen today; if another code path that
+            // skips the lock ever registers the user in between, the answer is the same.
+            if (result.kind === "already_registered") throw alreadyRegistered();
           }
-          // The event row is locked, so this does not happen today; if another code path that
-          // skips the lock ever registers the user in between, the answer is the same.
-          if (result.kind === "already_registered") throw alreadyRegistered();
         }
-        throw new Error("Could not generate a unique ticket code");
+        if (!registration) {
+          throw new Error("Could not generate a unique ticket code");
+        }
+
+        if (!paid) return toRegistrationDto(registration, price);
+
+        // A paid ticket: hold the seat. If anything is refused here (no fee set, the organizer
+        // cannot be paid, too many open holds) the whole transaction rolls back, so no
+        // pending registration is left behind.
+        const hold = await paymentHolds.holdSeat(tx, {
+          userId: actor.id,
+          organizerId: event.organizerId,
+          eventRegistrationId: registration.id,
+          itemAmount: price.amount,
+          currency: price.currency,
+          at,
+        });
+        return toRegistrationDto(
+          registration,
+          heldTicketPrice(event, hold),
+          hold,
+        );
       });
     },
 
@@ -913,12 +993,29 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         const existing = await repo.findRegistration(tx, eventId, actor.id);
         if (!existing) throw new NotFoundError("Registration not found");
 
-        const price = heldTicketPrice(event);
+        const payment = await repo.findLatestPayment(tx, existing.id);
+        const price = heldTicketPrice(event, payment);
         if (existing.status === "cancelled") {
           return {
-            registration: toRegistrationDto(existing, price),
+            registration: toRegistrationDto(existing, price, payment),
             bookedSessionIds: [],
           };
+        }
+        // A seat still being paid for is let go from the payment side (the PaymentIntent on
+        // Stripe has to be cancelled too, which only the payment code does).
+        if (existing.status === "pending_payment") {
+          throw new ConflictError(
+            "PAYMENT_PENDING",
+            "Your seat is held while you pay. Cancel the payment from the checkout page",
+          );
+        }
+        // A paid ticket needs a refund, which is not built yet: cancelling without one would keep
+        // the buyer's money. Refused until the refund flow exists.
+        if (payment?.status === "succeeded") {
+          throw new ConflictError(
+            "PAID_CANCELLATION_NOT_AVAILABLE_YET",
+            "Paid tickets cannot be cancelled yet. Contact the organiser",
+          );
         }
 
         // No closing time set means registration closes when the event starts.
@@ -948,7 +1045,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         await repo.cancelSessionBookings(tx, eventId, actor.id, at);
 
         return {
-          registration: toRegistrationDto(cancelled, price),
+          registration: toRegistrationDto(cancelled, price, payment),
           bookedSessionIds: [],
         };
       });
@@ -961,6 +1058,7 @@ export type RegistrationService = ReturnType<typeof createRegistrationService>;
 export const registrationService = createRegistrationService({
   registrationRepository,
   eventAccess,
+  paymentHolds: paymentHoldService,
   checkInOpensHoursBefore: env.CHECK_IN_OPENS_HOURS_BEFORE,
   sessionCheckInOpensHoursBefore: env.SESSION_CHECK_IN_OPENS_HOURS_BEFORE,
 });

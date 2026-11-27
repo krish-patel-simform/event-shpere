@@ -108,7 +108,9 @@ describe("MyTickets: the list", () => {
     expect(list.getByText(/Convention Centre, Pune/)).toBeInTheDocument();
     expect(list.getByText("Registered")).toBeInTheDocument();
     expect(list.getByText("In 13 days")).toBeInTheDocument();
-    expect(list.getByText(live.registration.ticketCode)).toBeInTheDocument();
+    expect(
+      list.getByText(live.registration.ticketCode as string),
+    ).toBeInTheDocument();
     expect(list.getByText("3 sessions booked")).toBeInTheDocument();
     expect(
       list.getByRole("button", { name: "Show ticket" }),
@@ -338,6 +340,121 @@ describe("MyTickets: cancelled tickets", () => {
     await screen.findByRole("link", { name: "Event 1" });
 
     expect(screen.queryByRole("link", { name: "Register again" })).toBeNull();
+  });
+});
+
+describe("MyTickets: seats held for a payment", () => {
+  const PAYMENT_ID = "9f8e7d6c-5b4a-4321-8abc-0123456789ab";
+  const inMinutes = (minutes: number) =>
+    new Date(Date.now() + minutes * 60 * 1000).toISOString();
+  /** A paid registration still waiting for its payment: no ticket code yet. */
+  const pending = (
+    expiresAt: string | null,
+    event: Partial<MyTicketDto["event"]> = {},
+  ) =>
+    ticket({
+      registration: {
+        status: "pending_payment",
+        ticketCode: null,
+        reason: "paid",
+        amount: 150000,
+        payment: expiresAt
+          ? {
+              id: PAYMENT_ID,
+              expiresAt,
+              itemAmount: 150000,
+              platformFeeAmount: 5000,
+              totalAmount: 155000,
+              currency: "INR",
+            }
+          : null,
+      },
+      bookedSessionCount: 0,
+      event,
+    });
+
+  it("shows 'Payment pending' with a link to finish paying, and no ticket", async () => {
+    api.listMyTickets.mockResolvedValue(page([pending(inMinutes(10))]));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    const list = rows();
+    expect(list.getByText("Payment pending")).toBeInTheDocument();
+    expect(list.getByText(/Seat held until/)).toBeInTheDocument();
+    expect(
+      list.getByRole("link", { name: "Complete payment" }),
+    ).toHaveAttribute("href", `/events/event-1/checkout/${PAYMENT_ID}`);
+    expect(
+      list.getByText(/ticket code is issued as soon as/),
+    ).toBeInTheDocument();
+    expect(list.queryByText("Ticket code")).toBeNull();
+    expect(list.queryByText("Registered")).toBeNull();
+    expect(list.queryByRole("button", { name: "Show ticket" })).toBeNull();
+    expect(
+      list.queryByRole("button", { name: /Cancel registration/ }),
+    ).toBeNull();
+  });
+
+  it("says the hold ended once it ran out, and offers to register again", async () => {
+    api.listMyTickets.mockResolvedValue(page([pending(inMinutes(-3))]));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    const list = rows();
+    expect(list.getByText("Seat hold ended")).toBeInTheDocument();
+    expect(list.getByText(/Nothing was charged/)).toBeInTheDocument();
+    expect(list.getByRole("link", { name: "Register again" })).toHaveAttribute(
+      "href",
+      "/events/event-1",
+    );
+    expect(list.queryByRole("link", { name: "Complete payment" })).toBeNull();
+  });
+
+  it("does not offer to pay for an event that has ended, even when the hold would still be running", async () => {
+    api.listMyTickets.mockResolvedValue(
+      page([
+        pending(inMinutes(5), {
+          startAt: fromNow(-3),
+          endAt: new Date(Date.now() - 60 * 1000).toISOString(),
+        }),
+      ]),
+    );
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    const list = rows();
+    expect(list.queryByRole("link", { name: "Complete payment" })).toBeNull();
+    expect(list.queryByRole("link", { name: "Register again" })).toBeNull();
+    expect(list.getByText("Seat hold ended")).toBeInTheDocument();
+  });
+
+  it("treats a pending registration with no payment as a hold that ended, never payable", async () => {
+    api.listMyTickets.mockResolvedValue(page([pending(null)]));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    expect(rows().getByText("Seat hold ended")).toBeInTheDocument();
+    expect(rows().queryByRole("link", { name: "Complete payment" })).toBeNull();
+  });
+
+  it("shows a paid ticket with its code but without a cancel button, and says why", async () => {
+    api.listMyTickets.mockResolvedValue(
+      page([ticket({ registration: { reason: "paid", amount: 150000 } })]),
+    );
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    const list = rows();
+    expect(list.getByText("Registered")).toBeInTheDocument();
+    expect(
+      list.getByRole("button", { name: "Show ticket" }),
+    ).toBeInTheDocument();
+    expect(
+      list.getByText(/Paid tickets cannot be cancelled yet/),
+    ).toBeInTheDocument();
+    expect(
+      list.queryByRole("button", { name: /Cancel registration/ }),
+    ).toBeNull();
   });
 });
 

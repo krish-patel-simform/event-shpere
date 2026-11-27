@@ -18,12 +18,14 @@ const event = (
   overrides: Partial<RegistrationCardEvent> = {},
 ): RegistrationCardEvent => ({
   id: EVENT_ID,
+  slug: "devfest-gujarat-2027",
   status: "published",
   startAt: "2026-12-03T03:30:00.000Z",
   endAt: "2026-12-05T12:30:00.000Z",
   timezone: "Asia/Kolkata",
   ticketPrice: 0,
   seatsLeft: 120,
+  seatsHeld: 0,
   registrationOpensAt: "2026-11-01T04:30:00.000Z",
   registrationClosesAt: "2026-12-02T12:30:00.000Z",
   ...overrides,
@@ -160,6 +162,16 @@ describe("registrationCardState", () => {
         bookedCount: 3,
         canCancel: true,
         cancelUntil: "2026-12-02T12:30:00.000Z",
+        paidTicket: false,
+      });
+    });
+
+    it("marks a paid ticket and does not offer to cancel it (a refund is needed, which is not built)", () => {
+      const reg = registration({ reason: "paid", amount: 150000 });
+      expect(stateOf({ standing: standing(reg) })).toMatchObject({
+        kind: "registered",
+        paidTicket: true,
+        canCancel: false,
       });
     });
 
@@ -240,6 +252,7 @@ describe("registrationCardState", () => {
         closesAt: "2026-12-02T12:30:00.000Z",
         paid: false,
         cancelledBefore: false,
+        holdEnded: false,
       });
     });
 
@@ -343,13 +356,13 @@ describe("registrationCardState", () => {
       });
     });
 
-    it("says paid tickets are not available when the server says so", () => {
+    it("no longer has a 'paid tickets are not available' state: a paid event is simply open", () => {
       expect(
         stateOf({
           event: event({ ticketPrice: 150000 }),
           registerError: conflict("PAYMENT_NOT_AVAILABLE_YET"),
         }),
-      ).toEqual({ kind: "paid_unavailable", cancelledBefore: false });
+      ).toMatchObject({ kind: "open", paid: true });
     });
 
     it("keeps 'you cancelled before' on the blocked states", () => {
@@ -359,6 +372,103 @@ describe("registrationCardState", () => {
           standing: standing(registration({ status: "cancelled" })),
         }),
       ).toEqual({ kind: "full", cancelledBefore: true });
+    });
+  });
+
+  describe("a seat held while the buyer pays", () => {
+    const payment = (expiresAt: string) => ({
+      id: "9f8e7d6c-5b4a-4321-8abc-0123456789ab",
+      expiresAt,
+      itemAmount: 150000,
+      platformFeeAmount: 5000,
+      totalAmount: 155000,
+      currency: "INR",
+    });
+    /** A paid registration still waiting for its payment; `null` = the payment is not known. */
+    const pending = (expiresAt: string | null) =>
+      registration({
+        status: "pending_payment",
+        ticketCode: null,
+        reason: "paid",
+        amount: 150000,
+        payment: expiresAt ? payment(expiresAt) : null,
+      });
+    const RUNNING = "2026-11-20T10:15:00.000Z"; // 15 minutes after NOW
+    const ENDED = "2026-11-20T09:45:00.000Z";
+
+    it("shows 'payment pending' with the payment to finish while the hold is running", () => {
+      expect(stateOf({ standing: standing(pending(RUNNING)) })).toEqual({
+        kind: "payment_pending",
+        payment: payment(RUNNING),
+      });
+    });
+
+    it("has no ticket to show, cancel or check in while the payment is pending", () => {
+      const state = stateOf({ standing: standing(pending(RUNNING)) });
+      expect(state.kind).not.toBe("registered");
+      expect(state).not.toHaveProperty("registration");
+    });
+
+    it("offers to register again once the hold has ended, saying so", () => {
+      expect(stateOf({ standing: standing(pending(ENDED)) })).toMatchObject({
+        kind: "open",
+        holdEnded: true,
+        cancelledBefore: false,
+      });
+    });
+
+    it("counts the very moment the hold ends as ended", () => {
+      expect(
+        stateOf({ standing: standing(pending("2026-11-20T10:00:00.000Z")) }),
+      ).toMatchObject({ kind: "open", holdEnded: true });
+    });
+
+    it("treats a pending registration with no payment as a hold that ended, never as payable", () => {
+      expect(stateOf({ standing: standing(pending(null)) })).toMatchObject({
+        kind: "open",
+        holdEnded: true,
+      });
+    });
+
+    it("does not say the hold ended for someone who never registered or who cancelled", () => {
+      expect(stateOf()).toMatchObject({ holdEnded: false });
+      expect(
+        stateOf({ standing: standing(registration({ status: "cancelled" })) }),
+      ).toMatchObject({ holdEnded: false, cancelledBefore: true });
+    });
+
+    it("an ended hold still obeys the other rules: closed, full, ended", () => {
+      const held = standing(pending(ENDED));
+      expect(
+        stateOf({ standing: held, event: event({ seatsLeft: 0 }) }),
+      ).toMatchObject({ kind: "full" });
+      expect(
+        stateOf({
+          standing: held,
+          event: event({ registrationClosesAt: "2026-11-20T09:00:00.000Z" }),
+        }),
+      ).toMatchObject({ kind: "closed" });
+      expect(
+        stateOf({ standing: held, now: new Date("2026-12-06T00:00:00.000Z") }),
+      ).toEqual({ kind: "event_ended" });
+    });
+
+    it("a cancelled event wins over a pending payment", () => {
+      expect(
+        stateOf({
+          standing: standing(pending(RUNNING)),
+          event: event({ status: "cancelled" }),
+        }),
+      ).toEqual({ kind: "event_cancelled" });
+    });
+
+    it("an ended event wins over a pending payment", () => {
+      expect(
+        stateOf({
+          standing: standing(pending("2027-01-01T00:00:00.000Z")),
+          now: new Date("2026-12-06T00:00:00.000Z"),
+        }),
+      ).toEqual({ kind: "event_ended" });
     });
   });
 
@@ -416,7 +526,6 @@ describe("registrationFailureMessage", () => {
     "EVENT_ENDED",
     "REGISTRATION_CLOSED",
     "REGISTRATION_NOT_OPEN",
-    "PAYMENT_NOT_AVAILABLE_YET",
     "EVENT_CANCELLED",
     "CANCELLATION_CLOSED",
     "ALREADY_CHECKED_IN",
@@ -429,6 +538,15 @@ describe("registrationFailureMessage", () => {
     [new ApiError(429, "RATE_LIMITED", ""), /too often/],
     [new ApiError(0, "NETWORK_ERROR", ""), /reach the server/],
     [conflict("REGISTRATION_CHANGED"), /changed while we were cancelling/],
+    [conflict("ORGANIZER_PAYOUT_UNAVAILABLE"), /cannot take payments/],
+    [conflict("PLATFORM_FEE_NOT_SET"), /not available yet/],
+    [conflict("CURRENCY_NOT_SUPPORTED"), /currency/],
+    [conflict("TOO_MANY_OPEN_HOLDS"), /several tickets/],
+    [conflict("PAYMENT_PENDING"), /held while you pay/],
+    [
+      conflict("PAID_CANCELLATION_NOT_AVAILABLE_YET"),
+      /cannot be cancelled yet/,
+    ],
     [new ApiError(401, "UNAUTHENTICATED", ""), /Sign in again/],
     [new ApiError(404, "NOT_FOUND", ""), /refreshed/],
     [new ApiError(503, "SERVICE_UNAVAILABLE", ""), /busy/],

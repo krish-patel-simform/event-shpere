@@ -38,6 +38,11 @@ jest.mock("../../api/registration-api.service", () => ({
     cancelSessionBooking: jest.fn(),
   },
 }));
+// The event card (rendered beside the booking card in one test) sends a paying buyer on to the
+// checkout page: the router is a stand-in.
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
 const getMe = jest.mocked(authApiService.getMe);
 const api = jest.mocked(registrationApiService);
 
@@ -500,12 +505,14 @@ describe("the event card and the booking card share one standing", () => {
         <EventRegistrationCard
           event={{
             id: EVENT_ID,
+            slug: "summit",
             status: "published",
             startAt: fromNow(11),
             endAt: fromNow(13),
             timezone: "Asia/Kolkata",
             ticketPrice: 0,
             seatsLeft: 100,
+            seatsHeld: 0,
             registrationOpensAt: fromNow(-10),
             registrationClosesAt: fromNow(10),
           }}

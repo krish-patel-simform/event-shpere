@@ -16,9 +16,14 @@ const sessionA = "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const sessionB = "7b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e";
 
 /** What the repository finds for a registration: the row plus the event's price fields. */
-const found = (registration = heldRegistration, ticketPrice = 0) => ({
+const found = (
+  registration = heldRegistration,
+  ticketPrice = 0,
+  payment: unknown = null,
+) => ({
   registration,
   event: { ticketPrice, currency: publishedEvent.currency },
+  payment,
 });
 
 describe("registrationService.getMyRegistration", () => {
@@ -37,6 +42,62 @@ describe("registrationService.getMyRegistration", () => {
     await service.getMyRegistration(eventId, actor);
 
     expect(repo.findOwnRegistration).toHaveBeenCalledWith(eventId, userId);
+  });
+
+  it("answers a seat held for a payment: no ticket code, the payment to finish, and no session seats", async () => {
+    const { service, repo } = setupRegistrationService();
+    const expiresAt = new Date("2026-11-02T10:15:00.000Z");
+    repo.findOwnRegistration.mockResolvedValue(
+      found({ ...heldRegistration, status: "pending_payment" }, 150_000, {
+        id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+        status: "pending",
+        itemAmount: 150_000,
+        platformFeeAmount: 5_000,
+        totalAmount: 155_000,
+        currency: "INR",
+        expiresAt,
+      }),
+    );
+
+    const result = await service.getMyRegistration(eventId, actor);
+
+    expect(result.registration).toMatchObject({
+      status: "pending_payment",
+      ticketCode: null,
+      reason: "paid",
+      amount: 150_000,
+      payment: {
+        totalAmount: 155_000,
+        expiresAt: "2026-11-02T10:15:00.000Z",
+      },
+    });
+    // The seats of a registration that is not confirmed are not looked up.
+    expect(repo.findBookedSessionIds).not.toHaveBeenCalled();
+    expect(() => myRegistrationResponseSchema.parse(result)).not.toThrow();
+  });
+
+  it("prices a paid, confirmed ticket as paid, with no payment object any more", async () => {
+    const { service, repo } = setupRegistrationService();
+    repo.findOwnRegistration.mockResolvedValue(
+      found(heldRegistration, 150_000, {
+        id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+        status: "succeeded",
+        itemAmount: 150_000,
+        platformFeeAmount: 5_000,
+        totalAmount: 155_000,
+        currency: "INR",
+        expiresAt: new Date("2026-11-02T10:15:00.000Z"),
+      }),
+    );
+
+    const result = await service.getMyRegistration(eventId, actor);
+
+    expect(result.registration).toMatchObject({
+      status: "registered",
+      reason: "paid",
+      amount: 150_000,
+      payment: null,
+    });
   });
 
   it("answers the user's ticket and the sessions they hold a seat in", async () => {

@@ -3,9 +3,13 @@ import {
   actor,
   cancelledRegistration,
   eventId,
+  heldPayment,
   heldRegistration,
   NOW,
+  paidEvent,
+  pendingRegistration,
   publishedEvent,
+  registrationId,
   setupRegistrationService,
   userId,
 } from "../../__fixtures__/registration-service";
@@ -28,6 +32,7 @@ describe("registrationService.register", () => {
         userId,
         ticketCode: "ESEVT7K3Q9P",
         at: NOW,
+        status: "registered",
       });
       expect(registration).toMatchObject({
         eventId,
@@ -325,22 +330,8 @@ describe("registrationService.register", () => {
   });
 
   describe("the price", () => {
-    const paidEvent = { ...publishedEvent, ticketPrice: 150_000 };
-
-    it("refuses a paid event for an ordinary user with PAYMENT_NOT_AVAILABLE_YET", async () => {
-      const { service, repo, tx } = setupRegistrationService();
-      repo.lockEvent.mockResolvedValue(paidEvent);
-
-      await expect(service.register(eventId, actor)).rejects.toMatchObject({
-        status: 409,
-        code: "PAYMENT_NOT_AVAILABLE_YET",
-      });
-      expect(repo.isSpeakerOfEvent).toHaveBeenCalledWith(tx, userId, eventId);
-      expect(repo.upsertRegistration).not.toHaveBeenCalled();
-    });
-
-    it("gives a speaker of the event a complimentary ticket on a paid event", async () => {
-      const { service, repo } = setupRegistrationService();
+    it("gives a speaker of the event a complimentary ticket on a paid event, with no payment", async () => {
+      const { service, repo, paymentHolds } = setupRegistrationService();
       repo.lockEvent.mockResolvedValue(paidEvent);
       repo.isSpeakerOfEvent.mockResolvedValue(true);
 
@@ -352,6 +343,7 @@ describe("registrationService.register", () => {
         currency: "INR",
         reason: "complimentary_speaker",
       });
+      expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
     });
 
     it("still applies the seat limit to a complimentary ticket", async () => {
@@ -374,6 +366,257 @@ describe("registrationService.register", () => {
         code: "ALREADY_REGISTERED",
       });
       expect(repo.isSpeakerOfEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a paid ticket: holding the seat", () => {
+    /** A paid event where the upsert answers the registration as the seat hold stores it. */
+    function setupPaid() {
+      const ctx = setupRegistrationService();
+      ctx.repo.lockEvent.mockResolvedValue(paidEvent);
+      ctx.repo.upsertRegistration.mockResolvedValue({
+        kind: "saved",
+        registration: pendingRegistration,
+      });
+      return ctx;
+    }
+
+    it("holds the seat: a pending_payment registration plus a pending payment, no ticket yet", async () => {
+      const { service, repo, tx, paymentHolds } = setupPaid();
+
+      const registration = await service.register(eventId, actor);
+
+      expect(repo.upsertRegistration).toHaveBeenCalledWith(tx, {
+        eventId,
+        userId,
+        ticketCode: "ESEVT7K3Q9P",
+        at: NOW,
+        status: "pending_payment",
+      });
+      expect(paymentHolds.holdSeat).toHaveBeenCalledWith(tx, {
+        userId,
+        organizerId: paidEvent.organizerId,
+        eventRegistrationId: registrationId,
+        itemAmount: 150_000,
+        currency: "INR",
+        at: NOW,
+      });
+      expect(registration).toMatchObject({
+        status: "pending_payment",
+        // No ticket until the webhook confirms the money: the code is withheld.
+        ticketCode: null,
+        reason: "paid",
+        amount: 150_000,
+        currency: "INR",
+        payment: {
+          id: heldPayment.id,
+          expiresAt: heldPayment.expiresAt.toISOString(),
+          itemAmount: 150_000,
+          platformFeeAmount: 5_000,
+          totalAmount: 155_000,
+          currency: "INR",
+        },
+      });
+      expect(() =>
+        registrationResponseSchema.parse(registration),
+      ).not.toThrow();
+    });
+
+    it("never takes the price from the client: it is the event's ticket price", async () => {
+      const { service, paymentHolds } = setupPaid();
+
+      await service.register(eventId, actor);
+
+      expect(paymentHolds.holdSeat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ itemAmount: paidEvent.ticketPrice }),
+      );
+    });
+
+    it("counts the seats at this moment, so an unexpired hold counts and an ended one does not", async () => {
+      const { service, repo, tx } = setupPaid();
+
+      await service.register(eventId, actor);
+
+      expect(repo.countSeatsTaken).toHaveBeenCalledWith(tx, eventId, NOW);
+    });
+
+    it("answers EVENT_FULL when every seat is taken or held, holding nothing", async () => {
+      const { service, repo, paymentHolds } = setupPaid();
+      repo.lockEvent.mockResolvedValue({ ...paidEvent, capacity: 5 });
+      repo.countSeatsTaken.mockResolvedValue(5);
+
+      await expect(service.register(eventId, actor)).rejects.toMatchObject({
+        code: "EVENT_FULL",
+      });
+      expect(repo.upsertRegistration).not.toHaveBeenCalled();
+      expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
+    });
+
+    it("lets the refusal of the hold through (the transaction rolls the registration back)", async () => {
+      const { service, paymentHolds } = setupPaid();
+      paymentHolds.holdSeat.mockRejectedValue(
+        new ConflictError(
+          "PLATFORM_FEE_NOT_SET",
+          "Paid tickets are not available yet",
+        ),
+      );
+
+      await expect(service.register(eventId, actor)).rejects.toMatchObject({
+        status: 409,
+        code: "PLATFORM_FEE_NOT_SET",
+      });
+    });
+
+    it("refuses a closed registration before holding anything", async () => {
+      const { service, repo, paymentHolds } = setupPaid();
+      repo.lockEvent.mockResolvedValue({
+        ...paidEvent,
+        registrationClosesAt: new Date(NOW.getTime() - HOUR),
+      });
+
+      await expect(service.register(eventId, actor)).rejects.toMatchObject({
+        code: "REGISTRATION_CLOSED",
+      });
+      expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
+    });
+
+    it("holds the seat again for someone who cancelled before, on the same row", async () => {
+      const { service, repo } = setupPaid();
+      repo.findRegistration.mockResolvedValue(cancelledRegistration);
+
+      const registration = await service.register(eventId, actor);
+
+      expect(repo.upsertRegistration).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ status: "pending_payment" }),
+      );
+      expect(registration.status).toBe("pending_payment");
+    });
+
+    describe("when the person already holds a seat", () => {
+      it("hands back the same hold, without a new registration, seat count or payment", async () => {
+        const { service, repo, paymentHolds } = setupPaid();
+        repo.findRegistration.mockResolvedValue(pendingRegistration);
+        paymentHolds.findLiveHold.mockResolvedValue(heldPayment);
+
+        const registration = await service.register(eventId, actor);
+
+        expect(registration).toMatchObject({
+          status: "pending_payment",
+          ticketCode: null,
+          payment: { id: heldPayment.id },
+        });
+        expect(repo.upsertRegistration).not.toHaveBeenCalled();
+        expect(repo.countSeatsTaken).not.toHaveBeenCalled();
+        expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
+      });
+
+      it("hands it back even if their own hold takes the last seat", async () => {
+        const { service, repo, paymentHolds } = setupPaid();
+        repo.lockEvent.mockResolvedValue({ ...paidEvent, capacity: 1 });
+        repo.countSeatsTaken.mockResolvedValue(1); // their own hold
+        repo.findRegistration.mockResolvedValue(pendingRegistration);
+        paymentHolds.findLiveHold.mockResolvedValue(heldPayment);
+
+        await expect(service.register(eventId, actor)).resolves.toMatchObject({
+          status: "pending_payment",
+        });
+      });
+
+      it("honours the hold after registration closed, because it started earlier", async () => {
+        const { service, repo, paymentHolds } = setupPaid();
+        repo.lockEvent.mockResolvedValue({
+          ...paidEvent,
+          registrationClosesAt: new Date(NOW.getTime() - HOUR),
+        });
+        repo.findRegistration.mockResolvedValue(pendingRegistration);
+        paymentHolds.findLiveHold.mockResolvedValue(heldPayment);
+
+        await expect(service.register(eventId, actor)).resolves.toMatchObject({
+          status: "pending_payment",
+        });
+      });
+
+      it("does not honour it for a cancelled event or one that is over", async () => {
+        const { service, repo, paymentHolds } = setupPaid();
+        repo.findRegistration.mockResolvedValue(pendingRegistration);
+        paymentHolds.findLiveHold.mockResolvedValue(heldPayment);
+
+        repo.lockEvent.mockResolvedValue({ ...paidEvent, status: "cancelled" });
+        await expect(service.register(eventId, actor)).rejects.toMatchObject({
+          code: "EVENT_CANCELLED",
+        });
+
+        repo.lockEvent.mockResolvedValue({
+          ...paidEvent,
+          endAt: new Date(NOW.getTime() - HOUR),
+        });
+        await expect(service.register(eventId, actor)).rejects.toMatchObject({
+          code: "EVENT_ENDED",
+        });
+      });
+
+      it("holds the seat again on the same row when their earlier hold ran out", async () => {
+        const { service, repo, tx, paymentHolds } = setupPaid();
+        repo.findRegistration.mockResolvedValue(pendingRegistration);
+        paymentHolds.findLiveHold.mockResolvedValue(null);
+
+        const registration = await service.register(eventId, actor);
+
+        // The row is still there as pending_payment: no upsert (it would find nothing to update).
+        expect(repo.upsertRegistration).not.toHaveBeenCalled();
+        expect(paymentHolds.holdSeat).toHaveBeenCalledWith(
+          tx,
+          expect.objectContaining({ eventRegistrationId: registrationId }),
+        );
+        expect(registration.status).toBe("pending_payment");
+      });
+
+      it("applies the seat limit to a hold that ran out, so it cannot take a seat that was filled", async () => {
+        const { service, repo, paymentHolds } = setupPaid();
+        repo.lockEvent.mockResolvedValue({ ...paidEvent, capacity: 5 });
+        repo.countSeatsTaken.mockResolvedValue(5);
+        repo.findRegistration.mockResolvedValue(pendingRegistration);
+        paymentHolds.findLiveHold.mockResolvedValue(null);
+
+        await expect(service.register(eventId, actor)).rejects.toMatchObject({
+          code: "EVENT_FULL",
+        });
+        expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
+      });
+
+      it("lets go of the hold and registers them for free when they became a speaker meanwhile", async () => {
+        const { service, repo, tx, paymentHolds } = setupPaid();
+        repo.findRegistration.mockResolvedValue(pendingRegistration);
+        paymentHolds.findLiveHold.mockResolvedValue(null);
+        repo.isSpeakerOfEvent.mockResolvedValue(true);
+        repo.upsertRegistration.mockResolvedValue({
+          kind: "saved",
+          registration: heldRegistration,
+        });
+
+        const registration = await service.register(eventId, actor);
+
+        expect(paymentHolds.releaseHold).toHaveBeenCalledWith(
+          tx,
+          registrationId,
+        );
+        expect(repo.cancelPendingRegistration).toHaveBeenCalledWith(
+          tx,
+          registrationId,
+          NOW,
+        );
+        expect(repo.upsertRegistration).toHaveBeenCalledWith(
+          tx,
+          expect.objectContaining({ status: "registered" }),
+        );
+        expect(registration).toMatchObject({
+          status: "registered",
+          reason: "complimentary_speaker",
+        });
+        expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
+      });
     });
   });
 });

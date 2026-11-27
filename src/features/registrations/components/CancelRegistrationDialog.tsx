@@ -31,7 +31,8 @@ export function CancelRegistrationDialog({
   /** The failure cannot be fixed by trying again (closed, checked in): only "Close" is offered. */
   final?: boolean;
   eventTitle: string;
-  ticketCode: string;
+  /** null when there is no ticket to name (a seat held for a payment). */
+  ticketCode: string | null;
   bookedCount: number;
 }) {
   return (
@@ -49,8 +50,15 @@ export function CancelRegistrationDialog({
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li>{seatsLine(bookedCount)}</li>
           <li>
-            Ticket <span className="font-mono font-semibold">{ticketCode}</span>{" "}
-            stops working.
+            {ticketCode ? (
+              <>
+                Ticket{" "}
+                <span className="font-mono font-semibold">{ticketCode}</span>{" "}
+                stops working.
+              </>
+            ) : (
+              "Your ticket stops working."
+            )}
           </li>
           <li>
             You can register again while registration is open and seats are

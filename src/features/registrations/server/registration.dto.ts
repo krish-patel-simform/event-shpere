@@ -26,6 +26,7 @@ import type {
   AttendeeRow,
   CheckInLogRow,
   MyRegistrationRow,
+  RegistrationPayment,
   SessionAttendeeRow,
 } from "./registration.repository";
 
@@ -38,14 +39,22 @@ export type RegistrationPrice = {
 };
 
 /**
- * What a ticket the user already holds cost. Every ticket so far cost nothing: free on a free
- * event, complimentary on a paid one (only a speaker of the event gets in without paying). Once
- * tickets are paid this reads the payment instead. One rule, so registering and reading the
- * status always agree.
+ * What a ticket the user already holds cost. With a payment behind it (pending, paid or
+ * refunded) it is that payment's ticket price, "paid"; without one it cost nothing: free on a
+ * free event, complimentary on a paid one (only a speaker of the event gets in without paying).
+ * One rule, so registering and reading the status always agree.
  */
 export function heldTicketPrice(
   event: Pick<EventRecord, "ticketPrice" | "currency">,
+  payment?: RegistrationPayment | null,
 ): RegistrationPrice {
+  if (payment) {
+    return {
+      amount: payment.itemAmount,
+      currency: payment.currency,
+      reason: "paid",
+    };
+  }
   return {
     amount: 0,
     currency: event.currency,
@@ -55,21 +64,35 @@ export function heldTicketPrice(
 
 /**
  * The user's own ticket, field by field: never the user id, `updatedAt` or `cancelledAt`, and
- * the dates as ISO strings.
+ * the dates as ISO strings. While the seat is only HELD for a payment there is no ticket yet: the
+ * code is withheld (null) and the payment to finish is sent instead (never a Stripe id).
  */
 export function toRegistrationDto(
   row: EventRegistration,
   price: RegistrationPrice,
+  payment?: RegistrationPayment | null,
 ): RegistrationDto {
+  const waitingForPayment = row.status === "pending_payment";
   return {
     id: row.id,
     eventId: row.eventId,
     status: row.status,
-    ticketCode: row.ticketCode,
+    ticketCode: waitingForPayment ? null : row.ticketCode,
     amount: price.amount,
     currency: price.currency,
     reason: price.reason,
     registeredAt: row.registeredAt.toISOString(),
+    payment:
+      waitingForPayment && payment
+        ? {
+            id: payment.id,
+            expiresAt: payment.expiresAt.toISOString(),
+            itemAmount: payment.itemAmount,
+            platformFeeAmount: payment.platformFeeAmount,
+            totalAmount: payment.totalAmount,
+            currency: payment.currency,
+          }
+        : null,
   };
 }
 
@@ -220,7 +243,8 @@ export function toMyTicketDto(row: MyRegistrationRow): MyTicketDto {
   return {
     registration: toRegistrationDto(
       row.registration,
-      heldTicketPrice(row.event),
+      heldTicketPrice(row.event, row.payment),
+      row.payment,
     ),
     event: {
       id: row.event.id,

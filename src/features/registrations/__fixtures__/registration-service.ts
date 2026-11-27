@@ -21,6 +21,8 @@ import { createRegistrationService } from "../server/registration.service";
 // The service imports the events feature's server entry for the real ownership rule, which pulls
 // in the database client. Tests inject a fake `eventAccess`, so the entry is never loaded.
 jest.mock("../../events/server", () => ({}));
+// Same for the payments feature's server entry (the seat hold): tests inject a fake `paymentHolds`.
+jest.mock("../../payments/server", () => ({}));
 
 // The service file builds its real instance on import, which reads the env settings. Tests build
 // their own service and pass the values in, so the real env is never loaded or validated.
@@ -82,6 +84,26 @@ export const cancelledRegistration: EventRegistration = {
   ...heldRegistration,
   status: "cancelled",
   cancelledAt: new Date("2026-11-01T09:00:00.000Z"),
+};
+
+/** A paid event: the ticket costs ₹1,500 (150000 paise). */
+export const paidEvent: EventRecord = { ...publishedEvent, ticketPrice: 150_000 };
+
+/** The seat hold of a paid ticket: ₹1,500 + ₹50 fee, held until 10:15 (15 minutes after NOW). */
+export const heldPayment = {
+  id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+  status: "pending" as const,
+  itemAmount: 150_000,
+  platformFeeAmount: 5_000,
+  totalAmount: 155_000,
+  currency: "INR",
+  expiresAt: new Date(NOW.getTime() + 15 * 60 * 1000),
+};
+
+/** The registration row of a seat that is held while the person pays. */
+export const pendingRegistration: EventRegistration = {
+  ...heldRegistration,
+  status: "pending_payment",
 };
 
 export const sessionId = "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a";
@@ -226,6 +248,7 @@ export const ticketRow: MyRegistrationRow = {
   venueName: "Grand Hall",
   venueCity: "Pune",
   bookedSessionCount: 2,
+  payment: null,
 };
 
 /**
@@ -276,6 +299,8 @@ export function setupRegistrationService(
     cancelRegistration: jest.fn().mockResolvedValue(cancelledRegistration),
     cancelSessionBookings: jest.fn().mockResolvedValue(0),
     countSeatsTaken: jest.fn().mockResolvedValue(0),
+    findLatestPayment: jest.fn().mockResolvedValue(null),
+    cancelPendingRegistration: jest.fn().mockResolvedValue(cancelledRegistration),
     isSpeakerOfEvent: jest.fn().mockResolvedValue(false),
     findSessionForBooking: jest.fn().mockResolvedValue(bookableSession),
     findSessionBooking: jest.fn().mockResolvedValue(null),
@@ -298,14 +323,23 @@ export function setupRegistrationService(
     getEventIfOrgOwns: jest.fn().mockResolvedValue(publishedEvent),
   };
 
+  // The seat hold of a paid ticket (payments feature). A test makes these answer to play a paid
+  // purchase; by default nobody has a hold and a hold would be a pending payment.
+  const paymentHolds = {
+    findLiveHold: jest.fn().mockResolvedValue(null),
+    holdSeat: jest.fn().mockResolvedValue(heldPayment),
+    releaseHold: jest.fn().mockResolvedValue(undefined),
+  };
+
   const service = createRegistrationService({
     registrationRepository: repo as unknown as RegistrationRepository,
     eventAccess,
+    paymentHolds,
     now: () => now,
     newTicketCode,
     checkInOpensHoursBefore: options.checkInOpensHoursBefore,
     sessionCheckInOpensHoursBefore: options.sessionCheckInOpensHoursBefore,
   });
 
-  return { service, repo, tx, newTicketCode, eventAccess };
+  return { service, repo, tx, newTicketCode, eventAccess, paymentHolds };
 }

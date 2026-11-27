@@ -7,12 +7,27 @@ export const registrationEventParam = z.object({
   eventId: z.uuid("Event id must be a valid id"),
 });
 
-// Why the ticket costs what it costs. "paid" joins this list when Stripe is added.
+// Why the ticket costs what it costs: free event, a speaker's complimentary ticket, or paid for.
 export const registrationReasonSchema = z.enum([
   "free",
   "complimentary_speaker",
+  "paid",
 ]);
 export type RegistrationReason = z.infer<typeof registrationReasonSchema>;
+
+// The payment a seat is being held for (only while the registration is `pending_payment`): what
+// the checkout page shows and until when. Paise. Never a Stripe id.
+export const registrationPaymentSchema = z.object({
+  id: z.uuid(),
+  // The end of the seat hold: after it the seat is released and the buyer has to start again.
+  expiresAt: z.iso.datetime(),
+  // The ticket price, the platform fee on top, and what the buyer pays.
+  itemAmount: z.number().int().positive(),
+  platformFeeAmount: z.number().int().nonnegative(),
+  totalAmount: z.number().int().positive(),
+  currency: z.string().length(3),
+});
+export type RegistrationPaymentDto = z.infer<typeof registrationPaymentSchema>;
 
 //* POST /api/events/[eventId]/registrations: the signed-in user registers for the event.
 // There is NO request body: the event comes from the URL and the user from the session, so the
@@ -23,14 +38,19 @@ export const registrationResponseSchema = z.object({
   eventId: z.uuid(),
   // Taken from the table's enum, so a status added later (pending_payment) is accepted for free.
   status: z.enum(registrationStatusEnum.enumValues),
-  ticketCode: z.string().min(1),
-  // Paise: 150000 = ₹1,500. 0 until paid tickets exist.
+  // null while the seat is held for a payment: there is no ticket (and no QR) until it is paid.
+  ticketCode: z.string().min(1).nullable(),
+  // Paise: 150000 = ₹1,500. The ticket price, without the platform fee; 0 for free tickets.
   amount: z.number().int().nonnegative(),
   currency: z.string().length(3),
   reason: registrationReasonSchema,
   registeredAt: z.iso.datetime(),
+  // Set only while `status` is "pending_payment": the payment to finish. Absent or null otherwise.
+  payment: registrationPaymentSchema.nullish(),
 });
 export type RegistrationDto = z.infer<typeof registrationResponseSchema>;
+// A registration that has a ticket: its code is a string (status "registered").
+export type TicketedRegistrationDto = RegistrationDto & { ticketCode: string };
 
 //* GET /api/events/[eventId]/registrations/me: the signed-in user's own standing in ONE event.
 // `registration` is null when they never registered (a normal answer, not a 404), and a

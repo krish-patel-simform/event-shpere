@@ -249,6 +249,67 @@ describe("registrationService.cancelMyRegistration", () => {
     });
   });
 
+  describe("a paid ticket", () => {
+    const payment = {
+      id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+      status: "pending" as const,
+      itemAmount: 150_000,
+      platformFeeAmount: 5_000,
+      totalAmount: 155_000,
+      currency: "INR",
+      expiresAt: new Date(NOW.getTime() + 15 * 60 * 1000),
+    };
+
+    it("refuses to cancel a seat that is held for a payment (that is done from the payment side, so Stripe is told too)", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.findRegistration.mockResolvedValue({
+        ...heldRegistration,
+        status: "pending_payment",
+      });
+      repo.findLatestPayment.mockResolvedValue(payment);
+
+      await expect(
+        service.cancelMyRegistration(eventId, actor),
+      ).rejects.toMatchObject({ status: 409, code: "PAYMENT_PENDING" });
+      expect(repo.cancelRegistration).not.toHaveBeenCalled();
+      expect(repo.cancelPendingRegistration).not.toHaveBeenCalled();
+    });
+
+    it("refuses to cancel a ticket that was paid for until refunds exist, so the buyer's money is never kept", async () => {
+      const { service, repo } = setupHolder();
+      repo.findLatestPayment.mockResolvedValue({
+        ...payment,
+        status: "succeeded",
+      });
+
+      await expect(
+        service.cancelMyRegistration(eventId, actor),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "PAID_CANCELLATION_NOT_AVAILABLE_YET",
+      });
+      expect(repo.cancelRegistration).not.toHaveBeenCalled();
+      expect(repo.cancelSessionBookings).not.toHaveBeenCalled();
+    });
+
+    it("answers an already cancelled registration again, whatever its old payment", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.findRegistration.mockResolvedValue(cancelledRegistration);
+      repo.findLatestPayment.mockResolvedValue({
+        ...payment,
+        status: "refunded" as never,
+      });
+
+      const result = await service.cancelMyRegistration(eventId, actor);
+
+      expect(result.registration).toMatchObject({
+        status: "cancelled",
+        reason: "paid",
+        payment: null,
+      });
+    });
+  });
+
   describe("when the registration changed under it", () => {
     it("answers 409 REGISTRATION_CHANGED and does not touch the session seats", async () => {
       const { service, repo } = setupHolder();

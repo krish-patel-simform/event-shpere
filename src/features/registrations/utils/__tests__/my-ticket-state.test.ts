@@ -94,6 +94,21 @@ describe("myTicketState", () => {
       kind: "registered",
       when: "In 13 days",
       canCancel: true,
+      paidTicket: false,
+    });
+  });
+
+  it("a paid ticket cannot be cancelled (a refund is needed, which is not built), and says so", () => {
+    expect(
+      myTicketState(
+        ticket({ registration: { reason: "paid", amount: 150000 } }),
+        NOW,
+      ),
+    ).toEqual({
+      kind: "registered",
+      when: "In 13 days",
+      canCancel: false,
+      paidTicket: true,
     });
   });
 
@@ -118,6 +133,72 @@ describe("myTicketState", () => {
       kind: "registered",
       when: "Ended",
       canCancel: false,
+      paidTicket: false,
+    });
+  });
+
+  describe("a seat held while the buyer pays", () => {
+    const payment = (expiresAt: string) => ({
+      id: "9f8e7d6c-5b4a-4321-8abc-0123456789ab",
+      expiresAt,
+      itemAmount: 150000,
+      platformFeeAmount: 5000,
+      totalAmount: 155000,
+      currency: "INR",
+    });
+    const pending = (expiresAt: string | null) =>
+      ticket({
+        registration: {
+          status: "pending_payment",
+          ticketCode: null,
+          reason: "paid",
+          amount: 150000,
+          payment: expiresAt ? payment(expiresAt) : null,
+        },
+        bookedSessionCount: 0,
+      });
+    const RUNNING = "2026-11-20T10:15:00.000Z";
+
+    it("is 'payment pending' with the payment to finish while the hold is running", () => {
+      expect(myTicketState(pending(RUNNING), NOW)).toEqual({
+        kind: "payment_pending",
+        payment: payment(RUNNING),
+      });
+    });
+
+    it("is 'hold ended' once the hold ran out, and may register again until the event ends", () => {
+      expect(
+        myTicketState(pending(RUNNING), at("2026-11-20T10:15:00.000Z")),
+      ).toEqual({ kind: "hold_ended", canRegisterAgain: true });
+      expect(
+        myTicketState(pending(RUNNING), at("2026-12-06T00:00:00.000Z")),
+      ).toEqual({ kind: "hold_ended", canRegisterAgain: false });
+    });
+
+    it("is 'hold ended', never payable, when the payment is not known", () => {
+      expect(myTicketState(pending(null), NOW)).toEqual({
+        kind: "hold_ended",
+        canRegisterAgain: true,
+      });
+    });
+
+    it("is not payable once the event has ended, even if the hold would still be running", () => {
+      expect(
+        myTicketState(
+          pending("2027-01-01T00:00:00.000Z"),
+          at("2026-12-06T00:00:00.000Z"),
+        ),
+      ).toEqual({ kind: "hold_ended", canRegisterAgain: false });
+    });
+
+    it("a cancelled event wins over a pending payment", () => {
+      const held = pending(RUNNING);
+      expect(
+        myTicketState(
+          { ...held, event: { ...held.event, status: "cancelled" } },
+          NOW,
+        ),
+      ).toEqual({ kind: "event_cancelled" });
     });
   });
 

@@ -2,10 +2,16 @@
 
 import { CircleCheck, Lock } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { formatZonedDateTime } from "@/src/core/format/format-zoned";
 import { Alert, Button, buttonStyles, Spinner } from "@/src/core/ui";
 import { AUTH_ROUTES } from "@/src/features/auth";
+import {
+  checkoutPath,
+  formatRupees,
+  SEAT_HOLD_MINUTES,
+} from "@/src/features/payments";
 import { SCHEDULE_ROUTES } from "@/src/features/schedule";
 import { useCancelRegistration } from "../hooks/useCancelRegistration";
 import { useGetMyRegistration } from "../hooks/useGetMyRegistration";
@@ -63,6 +69,7 @@ export function EventRegistrationCard({
   const standing = useGetMyRegistration(event.id, {
     enabled: viewer === "attendee",
   });
+  const router = useRouter();
   const register = useRegisterForEvent(event.id);
   const cancel = useCancelRegistration(event.id);
   const [dialog, setDialog] = useState<"ticket" | "cancel" | null>(null);
@@ -83,7 +90,14 @@ export function EventRegistrationCard({
   function startRegister() {
     // A new attempt starts clean: an old "cancel failed" must not decide the new state.
     cancel.reset();
-    register.mutate();
+    register.mutate(undefined, {
+      onSuccess: (registration) => {
+        // A paid event holds the seat and does not issue a ticket yet: the buyer goes on to pay.
+        if (registration.status === "pending_payment" && registration.payment) {
+          router.push(checkoutPath(event.slug, registration.payment.id));
+        }
+      },
+    });
   }
 
   function confirmCancel() {
@@ -198,7 +212,13 @@ export function EventRegistrationCard({
             >
               View ticket
             </Button>
-            {current.canCancel ? (
+            {current.paidTicket ? (
+              <p className="flex gap-2 text-sm text-muted">
+                <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                Paid tickets cannot be cancelled yet. Contact the organiser if
+                you cannot attend.
+              </p>
+            ) : current.canCancel ? (
               <div className="space-y-1">
                 <button
                   type="button"
@@ -275,38 +295,68 @@ export function EventRegistrationCard({
             />
           </>
         );
-      case "paid_unavailable":
+      case "payment_pending": {
+        const { payment } = current;
         return (
           <>
-            <Status title="Paid tickets are not available yet">
-              Only free events can be registered for right now.
+            <Status title="Payment pending">
+              Your seat is held until {at(payment.expiresAt)}. After that it is
+              released and no money is taken.
             </Status>
-            <DisabledRegister paid note="We will open paid tickets soon." />
+            <Link
+              href={checkoutPath(event.slug, payment.id)}
+              className={buttonStyles({ fullWidth: true })}
+            >
+              Complete payment · {formatRupees(payment.totalAmount)}
+            </Link>
+            <p className="text-sm text-muted">
+              One pending payment per registration. Coming back here reuses it,
+              so you are never charged twice.
+            </p>
           </>
         );
-      case "full":
+      }
+      case "full": {
+        // Seats held by people who are paying are not gone for good: say so, and when to look again.
+        const held = event.seatsHeld > 0;
         return (
           <>
-            <Status title="This event is full">All seats are taken.</Status>
+            <Status
+              title={held ? "No seats left right now" : "This event is full"}
+            >
+              {held
+                ? `All seats are taken or held by people who are paying. A held seat is released if they do not pay within ${SEAT_HOLD_MINUTES} minutes.`
+                : "All seats are taken."}
+            </Status>
             <DisabledRegister
               paid={event.ticketPrice > 0}
-              note="If someone cancels, a seat may open up. Check back later."
+              note={
+                held
+                  ? "Check back in a few minutes: a seat may open up."
+                  : "If someone cancels, a seat may open up. Check back later."
+              }
             />
           </>
         );
+      }
       case "open":
         return (
           <>
+            {current.holdEnded && (
+              <Status title="Your seat hold ended">
+                Nothing was charged. Register again to hold a seat.
+              </Status>
+            )}
             {current.cancelledBefore && (
               <Status title="You cancelled your registration">
                 Your old ticket code no longer works.
               </Status>
             )}
             {registerButton(
-              current.cancelledBefore
+              current.cancelledBefore || current.holdEnded
                 ? "Register again"
                 : current.paid
-                  ? "Register"
+                  ? "Register and pay"
                   : "Register for free",
             )}
             <p className="text-sm text-muted">
@@ -315,7 +365,7 @@ export function EventRegistrationCard({
                 : current.cancelledBefore
                   ? "You will get a new ticket code. Your session seats are not restored."
                   : current.paid
-                    ? "Paid tickets are not on sale yet. Speakers of this event can register for free."
+                    ? `You pay on the next screen. Your seat is held for ${SEAT_HOLD_MINUTES} minutes while you pay. Speakers of this event get a complimentary ticket.`
                     : `Registration closes ${at(current.closesAt)}. Book sessions after you register.`}
             </p>
           </>
