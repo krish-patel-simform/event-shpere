@@ -327,7 +327,9 @@ describe("SavedCards: adding a card", () => {
     await addCardUntilConfirmed();
 
     expect(
-      await screen.findByText(/Card updated\. The new expiry replaced the old one\./),
+      await screen.findByText(
+        /Card updated\. The new expiry replaced the old one\./,
+      ),
     ).toBeInTheDocument();
   });
 
@@ -362,6 +364,30 @@ describe("SavedCards: adding a card", () => {
       await screen.findByText("Your card was declined."),
     ).toBeInTheDocument();
     expect(screen.getByTestId("payment-element")).toBeInTheDocument();
+  });
+
+  it("does not leave the button spinning when Stripe.js throws: the generic message shows and the form can be used again", async () => {
+    api.listSavedCards.mockResolvedValue([]);
+    api.startAddingCard.mockResolvedValue({ clientSecret: "seti_secret_1" });
+    confirmSetup.mockRejectedValue(
+      new Error("Stripe.js broke: internal detail"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getAllByRole("button", { name: "Add card" })[0]);
+    await user.click(await screen.findByRole("button", { name: "Save card" }));
+
+    expect(
+      await screen.findByText(/could not save this card/i),
+    ).toBeInTheDocument();
+    // Not stuck: Save is usable again and the panel can be cancelled.
+    expect(screen.getByRole("button", { name: "Save card" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(screen.queryByText(/Saving card/)).not.toBeInTheDocument();
+    // The form stays open, and nothing of Stripe's own text reaches the person.
+    expect(screen.getByTestId("payment-element")).toBeInTheDocument();
+    expect(screen.queryByText(/internal detail/)).not.toBeInTheDocument();
   });
 
   it("hides a non-card Stripe error behind a generic message", async () => {
@@ -438,7 +464,9 @@ describe("SavedCards: 3-D Secure", () => {
     await user.click(await screen.findByRole("button", { name: "Save card" }));
 
     expect(
-      await screen.findByText("We are unable to authenticate your payment method."),
+      await screen.findByText(
+        "We are unable to authenticate your payment method.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByTestId("payment-element")).toBeInTheDocument();
     expect(api.completeAddingCard).not.toHaveBeenCalled();

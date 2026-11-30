@@ -6,6 +6,7 @@ import {
   useElements,
   useStripe,
 } from "@stripe/react-stripe-js";
+import type { SetupIntentResult } from "@stripe/stripe-js";
 import { Lock, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
@@ -127,12 +128,23 @@ function AddCardForm({
 
     setPending(true);
     setError(null);
-    const result = await stripe.confirmSetup({
-      elements,
-      // Only used if the card's bank sends the person to its own page: they come back here.
-      confirmParams: { return_url: `${window.location.origin}${pathname}` },
-      redirect: "if_required",
-    });
+    let result: SetupIntentResult;
+    try {
+      result = await stripe.confirmSetup({
+        elements,
+        // Only used if the card's bank sends the person to its own page: they come back here.
+        confirmParams: { return_url: `${window.location.origin}${pathname}` },
+        redirect: "if_required",
+      });
+    } catch {
+      // Stripe.js normally answers with `result.error`; it only throws when something is broken
+      // (the library failed, the form was torn down). Without this the button would spin for good
+      // and Cancel would stay disabled. Trying again is safe: a card saved twice is caught by the
+      // server (CARD_ALREADY_SAVED).
+      setError(GENERIC_ERROR);
+      setPending(false);
+      return;
+    }
 
     if (result.error) {
       // A card or validation message is written for the person; anything else stays generic.
