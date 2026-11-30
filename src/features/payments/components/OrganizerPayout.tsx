@@ -27,6 +27,8 @@ function actionErrorText(error: ApiError): string {
       return "There is no Stripe account to do that with. Reload the page.";
     case "PAYOUT_ACCOUNT_DISCONNECTED":
       return "Your Stripe account is disconnected. Connect it again first.";
+    case "PAYMENTS_IN_FLIGHT":
+      return "Someone is paying for one of your events right now. Try again in a few minutes.";
     case "ORGANIZER_NOT_VERIFIED":
       return "Your organizer account has not been verified yet.";
     default:

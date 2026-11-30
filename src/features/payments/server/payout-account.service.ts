@@ -29,6 +29,7 @@ export type PayoutAccountServiceDeps = {
   payoutAccountRepository: Pick<
     PayoutAccountRepository,
     | "findOrganizerForOnboarding"
+    | "hasPaymentsInFlight"
     | "findByOrganizerId"
     | "countByOrganizerId"
     | "findByStripeAccountId"
@@ -48,12 +49,14 @@ export type PayoutAccountServiceDeps = {
   >;
   /** Base URL of this app, used to build the links Stripe sends the organizer back to. */
   appUrl: string;
+  now?: () => Date;
 };
 
 export function createPayoutAccountService({
   payoutAccountRepository: repository,
   gateway,
   appUrl,
+  now = () => new Date(),
 }: PayoutAccountServiceDeps) {
   const payoutPageUrl = (query: string) =>
     `${appUrl.replace(/\/$/, "")}${PAYMENT_ROUTES.organizerPayout}?stripe=${query}`;
@@ -76,6 +79,22 @@ export function createPayoutAccountService({
       throw new ServiceUnavailableError(
         "STRIPE_UNAVAILABLE",
         "Stripe is not available right now. Please try again.",
+      );
+    }
+  }
+
+  /**
+   * A buyer who is paying right now may already hold a PaymentIntent whose money goes to the
+   * current account. Closing or pausing it under them would make that payment fail or get stuck,
+   * so both are refused until the open holds are over (at most one hold length).
+   */
+  async function refuseWhilePaymentsInFlight(
+    organizerId: string,
+  ): Promise<void> {
+    if (await repository.hasPaymentsInFlight(organizerId, now())) {
+      throw new ConflictError(
+        "PAYMENTS_IN_FLIGHT",
+        "Someone is paying for one of your events right now. Try again in a few minutes",
       );
     }
   }
@@ -188,10 +207,9 @@ export function createPayoutAccountService({
 
     /**
      * Pauses the account: it stays on Stripe untouched, but paid events stop taking payments until
-     * the organizer connects it again. Pausing twice is harmless.
+     * the organizer connects it again. Pausing twice is harmless. Refused with 409
+     * PAYMENTS_IN_FLIGHT while a buyer is paying (an unexpired pending payment).
      */
-    // TODO(payments): refuse with 409 while payments are waiting (PaymentIntents not finished),
-    // once the checkout service exists.
     async disconnect(
       currentUser: Pick<CurrentUser, "id">,
     ): Promise<PayoutAccountDto> {
@@ -205,6 +223,7 @@ export function createPayoutAccountService({
       }
       if (row.disconnectedAt) return toPayoutAccountDto(row);
 
+      await refuseWhilePaymentsInFlight(organizer.organizerId);
       const paused = await repository.setPaused(row.id, true);
       return toPayoutAccountDto(paused ?? row);
     },
@@ -240,9 +259,9 @@ export function createPayoutAccountService({
 
     /**
      * Replaces the account: closes the current one on Stripe (permanent), keeps its row as history
-     * and creates a new account with a new row. Returns the new account's onboarding URL.
+     * and creates a new account with a new row. Returns the new account's onboarding URL. Refused
+     * with 409 PAYMENTS_IN_FLIGHT while a buyer is paying, like disconnect.
      */
-    // TODO(payments): refuse while payments are waiting, like disconnect.
     async replace(
       currentUser: Pick<CurrentUser, "id">,
     ): Promise<{ url: string }> {
@@ -255,6 +274,8 @@ export function createPayoutAccountService({
           "You have no Stripe account to replace",
         );
       }
+
+      await refuseWhilePaymentsInFlight(organizer.organizerId);
 
       // Stripe first: if closing fails nothing changed. If the row update fails afterwards, the
       // account.closed webhook sets closed_at, so the two still agree.

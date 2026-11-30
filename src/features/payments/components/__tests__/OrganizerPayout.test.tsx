@@ -319,6 +319,36 @@ describe("OrganizerPayout: the buttons", () => {
 });
 
 describe("OrganizerPayout: when something fails", () => {
+  it("tells the organizer to wait when a buyer is paying, and keeps the account as it is", async () => {
+    api.getMyPayoutAccount.mockResolvedValue(account());
+    api.replaceMyPayoutAccount.mockRejectedValue(
+      new ApiError(409, "PAYMENTS_IN_FLIGHT", "raw server text"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Replace account" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByLabelText(
+        "I understand the old account will be closed for good.",
+      ),
+    );
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Close it and set up a new one",
+      }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Someone is paying for one of your events right now",
+    );
+    expect(go).not.toHaveBeenCalled();
+    expect(screen.queryByText(/raw server text/)).not.toBeInTheDocument();
+  });
+
   it("says Stripe is unavailable, in our words, and lets the organizer try again", async () => {
     api.getMyPayoutAccount.mockResolvedValue(null);
     api.startPayoutOnboarding.mockRejectedValue(

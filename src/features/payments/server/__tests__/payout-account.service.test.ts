@@ -64,9 +64,12 @@ const stripeAccount = (over: Record<string, unknown> = {}) =>
     ...over,
   }) as unknown as StripeAccount;
 
+const NOW = new Date("2026-11-30T10:00:00.000Z");
+
 function setup() {
   const repository = {
     findOrganizerForOnboarding: jest.fn().mockResolvedValue(verifiedOrganizer),
+    hasPaymentsInFlight: jest.fn().mockResolvedValue(false),
     findByOrganizerId: jest.fn().mockResolvedValue(null),
     countByOrganizerId: jest.fn().mockResolvedValue(0),
     findByStripeAccountId: jest.fn().mockResolvedValue(null),
@@ -92,6 +95,7 @@ function setup() {
       repository as unknown as PayoutAccountServiceDeps["payoutAccountRepository"],
     gateway: gateway as unknown as PayoutAccountServiceDeps["gateway"],
     appUrl: "http://localhost:3000/",
+    now: () => NOW,
   });
   return { service, repository, gateway };
 }
@@ -233,6 +237,24 @@ describe("disconnect", () => {
     await service.disconnect(USER);
 
     expect(repository.setPaused).not.toHaveBeenCalled();
+    // Nothing is paused, so there is nothing a buyer could be hurt by: no lookup needed.
+    expect(repository.hasPaymentsInFlight).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 409 while a buyer is paying, and pauses nothing", async () => {
+    const { service, repository } = setup();
+    repository.findByOrganizerId.mockResolvedValue(row());
+    repository.hasPaymentsInFlight.mockResolvedValue(true);
+
+    await expect(service.disconnect(USER)).rejects.toMatchObject({
+      code: "PAYMENTS_IN_FLIGHT",
+    });
+
+    expect(repository.hasPaymentsInFlight).toHaveBeenCalledWith(
+      ORGANIZER_ID,
+      NOW,
+    );
+    expect(repository.setPaused).not.toHaveBeenCalled();
   });
 
   it("refuses when there is no account to disconnect", async () => {
@@ -329,6 +351,42 @@ describe("replace", () => {
       expect.anything(),
     );
     expect(result).toEqual({ url: "https://connect.stripe.test/setup/abc" });
+  });
+
+  it("refuses with 409 while a buyer is paying, and does not close anything on Stripe", async () => {
+    const { service, repository, gateway } = setup();
+    repository.findByOrganizerId.mockResolvedValue(row());
+    repository.hasPaymentsInFlight.mockResolvedValue(true);
+
+    await expect(service.replace(USER)).rejects.toMatchObject({
+      code: "PAYMENTS_IN_FLIGHT",
+    });
+
+    expect(repository.hasPaymentsInFlight).toHaveBeenCalledWith(
+      ORGANIZER_ID,
+      NOW,
+    );
+    expect(gateway.closeAccount).not.toHaveBeenCalled();
+    expect(repository.markClosed).not.toHaveBeenCalled();
+    expect(gateway.createRecipientAccount).not.toHaveBeenCalled();
+  });
+
+  it("asks about payments before it touches Stripe", async () => {
+    const { service, repository, gateway } = setup();
+    repository.findByOrganizerId.mockResolvedValue(row());
+    repository.countByOrganizerId.mockResolvedValue(1);
+    repository.insertIfAbsent.mockResolvedValue(
+      row({ id: "row-2", stripeAccountId: "acct_NEW" }),
+    );
+    gateway.createRecipientAccount.mockResolvedValue(
+      stripeAccount({ id: "acct_NEW" }),
+    );
+
+    await service.replace(USER);
+
+    expect(
+      repository.hasPaymentsInFlight.mock.invocationCallOrder[0],
+    ).toBeLessThan(gateway.closeAccount.mock.invocationCallOrder[0]);
   });
 
   it("changes nothing when Stripe refuses to close the old account", async () => {

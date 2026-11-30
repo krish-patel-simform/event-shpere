@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../../../db/dbClient";
 import {
   organizerPayoutAccountsTable,
   organizerProfilesTable,
+  paymentsTable,
   usersTable,
   type OrganizerPayoutAccount,
 } from "../../../db/schemas";
@@ -51,6 +52,30 @@ async function findOrganizerForOnboarding(
     .where(eq(organizerProfilesTable.userId, userId))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Whether a buyer is paying this organizer right now: a `pending` payment whose hold has not run
+ * out. Such a buyer may already hold a PaymentIntent whose money goes to the organizer's current
+ * account, so that account must not be closed or paused under them. Uses the
+ * `(organizer_id, status)` index of `payments`.
+ */
+async function hasPaymentsInFlight(
+  organizerId: string,
+  at: Date,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: paymentsTable.id })
+    .from(paymentsTable)
+    .where(
+      and(
+        eq(paymentsTable.organizerId, organizerId),
+        eq(paymentsTable.status, "pending"),
+        gt(paymentsTable.expiresAt, at),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
 }
 
 /**
@@ -210,6 +235,7 @@ async function listForAdmin(): Promise<PayoutAccountListRow[]> {
 
 export const payoutAccountRepository = {
   findOrganizerForOnboarding,
+  hasPaymentsInFlight,
   findByOrganizerId,
   countByOrganizerId,
   findByStripeAccountId,
