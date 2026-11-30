@@ -29,6 +29,15 @@ export const registrationPaymentSchema = z.object({
 });
 export type RegistrationPaymentDto = z.infer<typeof registrationPaymentSchema>;
 
+// The money going back for a CANCELLED ticket or seat that was paid for: the amount (paise: the
+// price only when the user cancelled, price and fee when the organizer did) and whether Stripe has
+// confirmed it yet. Only shown on a cancelled ticket or seat. Never a Stripe id.
+export const registrationRefundSchema = z.object({
+  amount: z.number().int().positive(),
+  status: z.enum(["pending", "succeeded"]),
+});
+export type RegistrationRefundDto = z.infer<typeof registrationRefundSchema>;
+
 //* POST /api/events/[eventId]/registrations: the signed-in user registers for the event.
 // There is NO request body: the event comes from the URL and the user from the session, so the
 // client can never register somebody else. No userId, status, ticketCode or price in the request.
@@ -47,6 +56,8 @@ export const registrationResponseSchema = z.object({
   registeredAt: z.iso.datetime(),
   // Set only while `status` is "pending_payment": the payment to finish. Absent or null otherwise.
   payment: registrationPaymentSchema.nullish(),
+  // Set only on a CANCELLED ticket that was paid for: the refund and where it stands.
+  refund: registrationRefundSchema.nullish(),
 });
 export type RegistrationDto = z.infer<typeof registrationResponseSchema>;
 // A registration that has a ticket: its code is a string (status "registered").
@@ -60,6 +71,13 @@ export type TicketedRegistrationDto = RegistrationDto & { ticketCode: string };
 export const myRegistrationResponseSchema = z.object({
   registration: registrationResponseSchema.nullable(),
   bookedSessionIds: z.array(z.uuid()),
+  // The sessions whose paid seat the user is paying for right now (held, not booked yet), each
+  // with the payment to finish. Absent means none.
+  pendingSessionBookings: z
+    .array(
+      z.object({ sessionId: z.uuid(), payment: registrationPaymentSchema }),
+    )
+    .optional(),
 });
 export type MyRegistrationDto = z.infer<typeof myRegistrationResponseSchema>;
 
@@ -130,5 +148,10 @@ export const sessionBookingResponseSchema = z.object({
   // Taken from the table's enum, like the event registration.
   status: z.enum(registrationStatusEnum.enumValues),
   registeredAt: z.iso.datetime(),
+  // Set only while `status` is "pending_payment": the payment to finish (a paid session seat is
+  // held, not booked, until the verified webhook confirms the money). Absent or null otherwise.
+  payment: registrationPaymentSchema.nullish(),
+  // Set only on a CANCELLED seat that was paid for: the refund and where it stands.
+  refund: registrationRefundSchema.nullish(),
 });
 export type SessionBookingDto = z.infer<typeof sessionBookingResponseSchema>;

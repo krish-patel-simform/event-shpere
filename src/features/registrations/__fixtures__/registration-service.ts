@@ -74,6 +74,7 @@ export const heldRegistration: EventRegistration = {
   eventId,
   userId,
   status: "registered",
+  ticketKind: "standard",
   ticketCode: "ESEVT7K3Q9P",
   registeredAt: new Date("2026-11-01T08:00:00.000Z"),
   cancelledAt: null,
@@ -87,7 +88,10 @@ export const cancelledRegistration: EventRegistration = {
 };
 
 /** A paid event: the ticket costs ₹1,500 (150000 paise). */
-export const paidEvent: EventRecord = { ...publishedEvent, ticketPrice: 150_000 };
+export const paidEvent: EventRecord = {
+  ...publishedEvent,
+  ticketPrice: 150_000,
+};
 
 /** The seat hold of a paid ticket: ₹1,500 + ₹50 fee, held until 10:15 (15 minutes after NOW). */
 export const heldPayment = {
@@ -130,6 +134,12 @@ export const heldBooking: SessionRegistration = {
   registeredAt: NOW,
   cancelledAt: null,
   updatedAt: NOW,
+};
+
+/** A session seat that is held while the person pays for it (the paid-session fixture). */
+export const pendingBooking: SessionRegistration = {
+  ...heldBooking,
+  status: "pending_payment",
 };
 
 /** The session check-in row the repository answers after writing one. */
@@ -300,7 +310,9 @@ export function setupRegistrationService(
     cancelSessionBookings: jest.fn().mockResolvedValue(0),
     countSeatsTaken: jest.fn().mockResolvedValue(0),
     findLatestPayment: jest.fn().mockResolvedValue(null),
-    cancelPendingRegistration: jest.fn().mockResolvedValue(cancelledRegistration),
+    cancelPendingRegistration: jest
+      .fn()
+      .mockResolvedValue(cancelledRegistration),
     isSpeakerOfEvent: jest.fn().mockResolvedValue(false),
     findSessionForBooking: jest.fn().mockResolvedValue(bookableSession),
     findSessionBooking: jest.fn().mockResolvedValue(null),
@@ -309,6 +321,12 @@ export function setupRegistrationService(
     upsertSessionBooking: jest.fn().mockResolvedValue(heldBooking),
     hasSessionCheckIn: jest.fn().mockResolvedValue(false),
     cancelSessionBooking: jest.fn().mockResolvedValue(cancelledBooking),
+    // Paid session seats: by default the person has none and holds none.
+    findLatestSessionPayment: jest.fn().mockResolvedValue(null),
+    findHeldSessionSeats: jest.fn().mockResolvedValue([]),
+    findPaymentsEndedByTicketCancel: jest.fn().mockResolvedValue([]),
+    releaseSessionHolds: jest.fn().mockResolvedValue(0),
+    cancelPendingSessionBooking: jest.fn().mockResolvedValue(cancelledBooking),
     upsertRegistration: jest.fn().mockResolvedValue({
       kind: "saved",
       registration: heldRegistration,
@@ -329,17 +347,44 @@ export function setupRegistrationService(
     findLiveHold: jest.fn().mockResolvedValue(null),
     holdSeat: jest.fn().mockResolvedValue(heldPayment),
     releaseHold: jest.fn().mockResolvedValue(undefined),
+    // The same for a seat in a paid session.
+    findLiveSessionHold: jest.fn().mockResolvedValue(null),
+    holdSessionSeat: jest.fn().mockResolvedValue(heldPayment),
+    releaseSessionHold: jest.fn().mockResolvedValue(undefined),
+  };
+
+  // The money going back after a paid cancel (payments feature). By default nothing is owed (a free
+  // ticket); a test makes `queueUserCancel` answer refund rows to play a paid cancel.
+  const paymentRefunds = {
+    queueUserCancel: jest.fn().mockResolvedValue([]),
+    sendRefunds: jest.fn().mockResolvedValue({
+      found: 0,
+      requested: 0,
+      confirmed: 0,
+      failed: 0,
+      waiting: 0,
+      errors: 0,
+    }),
   };
 
   const service = createRegistrationService({
     registrationRepository: repo as unknown as RegistrationRepository,
     eventAccess,
     paymentHolds,
+    paymentRefunds,
     now: () => now,
     newTicketCode,
     checkInOpensHoursBefore: options.checkInOpensHoursBefore,
     sessionCheckInOpensHoursBefore: options.sessionCheckInOpensHoursBefore,
   });
 
-  return { service, repo, tx, newTicketCode, eventAccess, paymentHolds };
+  return {
+    service,
+    repo,
+    tx,
+    newTicketCode,
+    eventAccess,
+    paymentHolds,
+    paymentRefunds,
+  };
 }

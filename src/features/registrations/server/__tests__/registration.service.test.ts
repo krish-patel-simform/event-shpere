@@ -33,6 +33,8 @@ describe("registrationService.register", () => {
         ticketCode: "ESEVT7K3Q9P",
         at: NOW,
         status: "registered",
+        // An ordinary guest: the ticket takes a seat.
+        ticketKind: "standard",
       });
       expect(registration).toMatchObject({
         eventId,
@@ -101,12 +103,89 @@ describe("registrationService.register", () => {
       expect(repo.upsertRegistration).not.toHaveBeenCalled();
     });
 
-    it("does not ask who the speakers are on a free event", async () => {
+    it("asks whether the person is a speaker on a free event too, because speakers take no seat there either", async () => {
       const { service, repo } = setupRegistrationService();
 
       await service.register(eventId, actor);
 
-      expect(repo.isSpeakerOfEvent).not.toHaveBeenCalled();
+      expect(repo.isSpeakerOfEvent).toHaveBeenCalledWith(
+        expect.anything(),
+        userId,
+        eventId,
+      );
+    });
+  });
+
+  describe("speakers take no seat (ticket kind complimentary)", () => {
+    it("lets a speaker into a FULL paid event: no seat count, saved as complimentary", async () => {
+      const { service, repo, tx } = setupRegistrationService();
+      repo.lockEvent.mockResolvedValue({ ...paidEvent, capacity: 5 });
+      repo.isSpeakerOfEvent.mockResolvedValue(true);
+      repo.countSeatsTaken.mockResolvedValue(5);
+
+      const registration = await service.register(eventId, actor);
+
+      expect(registration).toMatchObject({
+        status: "registered",
+        reason: "complimentary_speaker",
+        amount: 0,
+      });
+      expect(repo.countSeatsTaken).not.toHaveBeenCalled();
+      expect(repo.upsertRegistration).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          status: "registered",
+          ticketKind: "complimentary",
+        }),
+      );
+    });
+
+    it("lets a speaker into a FULL free event too", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.lockEvent.mockResolvedValue({ ...publishedEvent, capacity: 5 });
+      repo.isSpeakerOfEvent.mockResolvedValue(true);
+      repo.countSeatsTaken.mockResolvedValue(5);
+
+      await expect(service.register(eventId, actor)).resolves.toMatchObject({
+        status: "registered",
+      });
+      expect(repo.countSeatsTaken).not.toHaveBeenCalled();
+      expect(repo.upsertRegistration).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ticketKind: "complimentary" }),
+      );
+    });
+
+    it("still turns an ordinary guest away from a full event (409 EVENT_FULL), whoever is speaking", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.lockEvent.mockResolvedValue({ ...publishedEvent, capacity: 5 });
+      repo.isSpeakerOfEvent.mockResolvedValue(false);
+      repo.countSeatsTaken.mockResolvedValue(5);
+
+      await expect(service.register(eventId, actor)).rejects.toMatchObject({
+        code: "EVENT_FULL",
+      });
+      expect(repo.upsertRegistration).not.toHaveBeenCalled();
+    });
+
+    it("saves a paid guest's ticket as standard, so it takes a seat", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.lockEvent.mockResolvedValue(paidEvent);
+      repo.isSpeakerOfEvent.mockResolvedValue(false);
+      repo.upsertRegistration.mockResolvedValue({
+        kind: "saved",
+        registration: pendingRegistration,
+      });
+
+      await service.register(eventId, actor);
+
+      expect(repo.upsertRegistration).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: "pending_payment",
+          ticketKind: "standard",
+        }),
+      );
     });
   });
 
@@ -346,14 +425,14 @@ describe("registrationService.register", () => {
       expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
     });
 
-    it("still applies the seat limit to a complimentary ticket", async () => {
+    it("does not apply the seat limit to a complimentary ticket: a speaker is never turned away", async () => {
       const { service, repo } = setupRegistrationService();
       repo.lockEvent.mockResolvedValue({ ...paidEvent, capacity: 5 });
       repo.isSpeakerOfEvent.mockResolvedValue(true);
       repo.countSeatsTaken.mockResolvedValue(5);
 
-      await expect(service.register(eventId, actor)).rejects.toMatchObject({
-        code: "EVENT_FULL",
+      await expect(service.register(eventId, actor)).resolves.toMatchObject({
+        status: "registered",
       });
     });
 
@@ -392,6 +471,7 @@ describe("registrationService.register", () => {
         ticketCode: "ESEVT7K3Q9P",
         at: NOW,
         status: "pending_payment",
+        ticketKind: "standard",
       });
       expect(paymentHolds.holdSeat).toHaveBeenCalledWith(tx, {
         userId,

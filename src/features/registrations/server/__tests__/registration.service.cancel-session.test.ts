@@ -5,7 +5,9 @@ import {
   cancelledBooking,
   eventId,
   heldBooking,
+  heldPayment,
   NOW,
+  pendingBooking,
   publishedEvent,
   sessionId,
   setupRegistrationService,
@@ -63,6 +65,8 @@ describe("registrationService.cancelSessionBooking", () => {
         sessionId,
         status: "cancelled",
         registeredAt: heldBooking.registeredAt.toISOString(),
+        payment: null,
+        refund: null,
       });
     });
 
@@ -91,10 +95,107 @@ describe("registrationService.cancelSessionBooking", () => {
       expect(() => sessionBookingResponseSchema.parse(booking)).not.toThrow();
       expect(Object.keys(booking).sort()).toEqual([
         "id",
+        "payment",
+        "refund",
         "registeredAt",
         "sessionId",
         "status",
       ]);
+    });
+
+    it("refuses to cancel a seat that is held for a payment (that is done from the payment side, so Stripe is told too)", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+
+      await expectRefused(
+        service.cancelSessionBooking(eventId, sessionId, actor),
+        "PAYMENT_PENDING",
+        repo.cancelSessionBooking,
+      );
+    });
+
+    describe("a seat that was paid for", () => {
+      const paidSeat = {
+        ...heldPayment,
+        status: "succeeded" as const,
+        refundedAmount: 0,
+        pendingRefundAmount: null,
+      };
+      const refundRow = {
+        id: "refund-9",
+        paymentId: heldPayment.id,
+        amount: 150_000,
+      };
+
+      function setupPaidSeat() {
+        const ctx = setupBooked();
+        ctx.repo.findLatestSessionPayment
+          .mockResolvedValueOnce(paidSeat)
+          .mockResolvedValueOnce({ ...paidSeat, pendingRefundAmount: 150_000 });
+        ctx.paymentRefunds.queueUserCancel.mockResolvedValue([refundRow]);
+        return ctx;
+      }
+
+      it("owes the seat's PRICE back, written in the same transaction, and shows the refund on its way", async () => {
+        const { service, tx, paymentRefunds } = setupPaidSeat();
+
+        const booking = await service.cancelSessionBooking(
+          eventId,
+          sessionId,
+          actor,
+        );
+
+        expect(paymentRefunds.queueUserCancel).toHaveBeenCalledWith(tx, [
+          paidSeat,
+        ]);
+        expect(booking).toMatchObject({
+          status: "cancelled",
+          refund: { amount: 150_000, status: "pending" },
+        });
+        expect(() => sessionBookingResponseSchema.parse(booking)).not.toThrow();
+      });
+
+      it("sends the refund to Stripe after the cancel, with the id of the refund row", async () => {
+        const { service, paymentRefunds } = setupPaidSeat();
+
+        await service.cancelSessionBooking(eventId, sessionId, actor);
+
+        expect(paymentRefunds.sendRefunds).toHaveBeenCalledWith(["refund-9"]);
+      });
+
+      it("is no longer refused: the old PAID_CANCELLATION_NOT_AVAILABLE_YET is gone", async () => {
+        const { service } = setupPaidSeat();
+
+        await expect(
+          service.cancelSessionBooking(eventId, sessionId, actor),
+        ).resolves.toMatchObject({ status: "cancelled" });
+      });
+
+      it("shows a confirmed refund when a cancelled seat is asked about again", async () => {
+        const { service, repo } = setupRegistrationService();
+        repo.findSessionBooking.mockResolvedValue(cancelledBooking);
+        repo.findLatestSessionPayment.mockResolvedValue({
+          ...paidSeat,
+          status: "partially_refunded",
+          refundedAmount: 150_000,
+        });
+
+        await expect(
+          service.cancelSessionBooking(eventId, sessionId, actor),
+        ).resolves.toMatchObject({
+          status: "cancelled",
+          refund: { amount: 150_000, status: "succeeded" },
+        });
+      });
+    });
+
+    it("cancels a free seat without asking Stripe or the payments", async () => {
+      const { service, repo } = setupBooked();
+      repo.findLatestSessionPayment.mockResolvedValue(null);
+
+      await expect(
+        service.cancelSessionBooking(eventId, sessionId, actor),
+      ).resolves.toMatchObject({ status: "cancelled" });
     });
 
     it("lets the user cancel a seat in a cancelled session", async () => {

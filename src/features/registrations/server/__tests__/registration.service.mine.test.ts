@@ -2,7 +2,9 @@ import {
   actor,
   cancelledRegistration,
   eventId,
+  heldPayment,
   heldRegistration,
+  NOW,
   publishedEvent,
   setupRegistrationService,
   userId,
@@ -144,6 +146,50 @@ describe("registrationService.getMyRegistration", () => {
       amount: 0,
       reason: "complimentary_speaker",
     });
+  });
+
+  it("lists the paid seats the person is still paying for, with the payment to finish", async () => {
+    const { service, repo } = setupRegistrationService();
+    repo.findOwnRegistration.mockResolvedValue(found());
+    repo.findBookedSessionIds.mockResolvedValue([sessionA]);
+    repo.findHeldSessionSeats.mockResolvedValue([
+      { sessionId: sessionB, payment: heldPayment },
+    ]);
+
+    const result = await service.getMyRegistration(eventId, actor);
+
+    // Held, not booked: the seat is NOT in bookedSessionIds.
+    expect(result.bookedSessionIds).toEqual([sessionA]);
+    expect(result.pendingSessionBookings).toEqual([
+      {
+        sessionId: sessionB,
+        payment: {
+          id: heldPayment.id,
+          expiresAt: heldPayment.expiresAt.toISOString(),
+          itemAmount: heldPayment.itemAmount,
+          platformFeeAmount: heldPayment.platformFeeAmount,
+          totalAmount: heldPayment.totalAmount,
+          currency: heldPayment.currency,
+        },
+      },
+    ]);
+    expect(() => myRegistrationResponseSchema.parse(result)).not.toThrow();
+    // Only the signed-in user's seats, at the server's clock.
+    expect(repo.findHeldSessionSeats).toHaveBeenCalledWith(
+      eventId,
+      userId,
+      NOW,
+    );
+  });
+
+  it("answers no held seats for a cancelled registration, without looking them up", async () => {
+    const { service, repo } = setupRegistrationService();
+    repo.findOwnRegistration.mockResolvedValue(found(cancelledRegistration));
+
+    const result = await service.getMyRegistration(eventId, actor);
+
+    expect(result.pendingSessionBookings).toEqual([]);
+    expect(repo.findHeldSessionSeats).not.toHaveBeenCalled();
   });
 
   it("answers a cancelled registration as cancelled, without looking up sessions", async () => {

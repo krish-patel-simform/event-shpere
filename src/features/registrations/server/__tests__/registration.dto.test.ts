@@ -45,6 +45,56 @@ describe("toRegistrationDto", () => {
       reason: "free",
       registeredAt: "2026-11-01T08:00:00.000Z",
       payment: null,
+      refund: null,
+    });
+  });
+
+  describe("the refund of a cancelled ticket", () => {
+    const cancelled = { ...heldRegistration, status: "cancelled" as const };
+    const paid = {
+      id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+      status: "succeeded" as const,
+      itemAmount: 150_000,
+      platformFeeAmount: 5_000,
+      totalAmount: 155_000,
+      currency: "INR",
+      expiresAt: new Date("2026-11-02T10:15:00.000Z"),
+    };
+    const price = { amount: 150_000, currency: "INR", reason: "paid" as const };
+
+    it("shows a refund that is owed and not confirmed yet as pending", () => {
+      expect(
+        toRegistrationDto(cancelled, price, {
+          ...paid,
+          refundedAmount: 0,
+          pendingRefundAmount: 150_000,
+        }).refund,
+      ).toEqual({ amount: 150_000, status: "pending" });
+    });
+
+    it("shows money that went back as succeeded, with the amount refunded", () => {
+      expect(
+        toRegistrationDto(cancelled, price, {
+          ...paid,
+          status: "partially_refunded",
+          refundedAmount: 150_000,
+          pendingRefundAmount: null,
+        }).refund,
+      ).toEqual({ amount: 150_000, status: "succeeded" });
+    });
+
+    it("shows no refund when nothing was paid back or is owed", () => {
+      expect(toRegistrationDto(cancelled, price, paid).refund).toBeNull();
+      expect(toRegistrationDto(cancelled, price, null).refund).toBeNull();
+    });
+
+    it("never shows a refund on a ticket that still stands", () => {
+      expect(
+        toRegistrationDto(heldRegistration, price, {
+          ...paid,
+          refundedAmount: 150_000,
+        }).refund,
+      ).toBeNull();
     });
   });
 
