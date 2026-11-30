@@ -357,7 +357,7 @@ export function EventForm({
               {...register("capacity")}
             />
             <TextField
-              label="Ticket price (₹)"
+              label="Ticket price ($)"
               inputMode="decimal"
               placeholder="0"
               readOnly={isPending}

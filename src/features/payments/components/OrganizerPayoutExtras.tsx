@@ -2,9 +2,9 @@
 
 import { Card } from "@/src/core/ui";
 import { useGetCurrentPlatformFee } from "../hooks/useGetCurrentPlatformFee";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 
-/** An illustration, not data: ₹1,500 in paise. The fee beside it is the real one. */
+/** An illustration, not data: $1,500 in cents. The fee beside it is the real one. */
 const EXAMPLE_TICKET_PRICE = 150_000;
 
 /** The fee's cell: a skeleton while loading, then the amount, "Not set yet" or an error note. */
@@ -24,7 +24,7 @@ function FeeValue() {
   }
   if (fee.isError) return <span className="text-muted">Could not load</span>;
   if (fee.data === null) return <span className="text-muted">Not set yet</span>;
-  return <>{formatRupees(fee.data.feeAmount)}</>;
+  return <>{formatMoney(fee.data.feeAmount)}</>;
 }
 
 /**
@@ -36,14 +36,14 @@ export function HowYouGetPaidCard() {
   return (
     <Card
       title="How you get paid"
-      description="Example for a ticket of ₹1,500. The platform fee is the one in force today."
+      description="Example for a ticket of $1,500. The platform fee is the one in force today."
     >
       <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-2">
         <dt className="text-muted">Ticket price you set</dt>
-        <dd className="text-right">{formatRupees(EXAMPLE_TICKET_PRICE)}</dd>
+        <dd className="text-right">{formatMoney(EXAMPLE_TICKET_PRICE)}</dd>
         <dt className="text-muted">You receive in your account</dt>
         <dd className="text-right font-semibold">
-          {formatRupees(EXAMPLE_TICKET_PRICE)}
+          {formatMoney(EXAMPLE_TICKET_PRICE)}
         </dd>
         <dt className="text-muted">
           Platform fee, paid by the attendee on top

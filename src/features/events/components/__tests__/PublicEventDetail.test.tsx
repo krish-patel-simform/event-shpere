@@ -150,7 +150,7 @@ describe("PublicEventDetail", () => {
     const box = within(
       screen.getByRole("complementary", { name: "Registration" }),
     );
-    expect(box.getByText("₹1,500")).toBeInTheDocument();
+    expect(box.getByText("$1,500")).toBeInTheDocument();
     expect(box.getByText("120 seats left")).toBeInTheDocument();
   });
 
@@ -280,7 +280,7 @@ describe("PublicEventDetail", () => {
       await screen.findByText("More details are coming"),
     ).toBeInTheDocument();
     expect(screen.getByText("Convention Centre, Pune")).toBeInTheDocument();
-    expect(screen.getByText("₹1,500")).toBeInTheDocument();
+    expect(screen.getByText("$1,500")).toBeInTheDocument();
   });
 
   it("shows no venue or schedule section for an event without them", async () => {
@@ -325,7 +325,7 @@ describe("the schedule and speakers", () => {
     ).toBeInTheDocument();
     const next = within(screen.getByRole("tabpanel"));
     expect(next.getByText("Hands-on Workshop")).toBeInTheDocument();
-    expect(next.getByText("+ ₹500")).toBeInTheDocument();
+    expect(next.getByText("+ $500")).toBeInTheDocument();
     expect(next.queryByText("Opening Keynote")).not.toBeInTheDocument();
   });
 

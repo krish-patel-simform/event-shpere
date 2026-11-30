@@ -74,7 +74,7 @@ const savedEvent = (overrides: Partial<EventDto> = {}): EventDto => ({
   venueId: null,
   capacity: null,
   ticketPrice: 0,
-  currency: "INR",
+  currency: "USD",
   registrationOpensAt: null,
   registrationClosesAt: null,
   publishedAt: null,
@@ -124,7 +124,7 @@ describe("EventFormPage: creating", () => {
     await setValue("Start date", start);
     await setValue("End date", start);
     await user.type(screen.getByLabelText(/Event capacity/), "250");
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "0");
+    await user.type(screen.getByLabelText("Ticket price ($)"), "0");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     // Replaced, not pushed: Back must not return to an empty "new event" form.
@@ -144,7 +144,7 @@ describe("EventFormPage: creating", () => {
     });
   });
 
-  it("sends the chosen venue and a price in paise", async () => {
+  it("sends the chosen venue and a price in cents", async () => {
     const user = userEvent.setup();
     const start = dayFromNow(30);
     api.create.mockResolvedValue(savedEvent());
@@ -163,8 +163,8 @@ describe("EventFormPage: creating", () => {
     await user.click(
       await screen.findByRole("option", { name: /^Hotel Orchid/ }),
     );
-    await user.clear(screen.getByLabelText("Ticket price (₹)"));
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "499.50");
+    await user.clear(screen.getByLabelText("Ticket price ($)"));
+    await user.type(screen.getByLabelText("Ticket price ($)"), "499.50");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
@@ -201,7 +201,7 @@ describe("EventFormPage: creating", () => {
     await user.type(screen.getByLabelText("Event title"), "Tech Conf");
     await setValue("Start date", start);
     await setValue("End date", start);
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "0");
+    await user.type(screen.getByLabelText("Ticket price ($)"), "0");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     expect(
@@ -227,7 +227,7 @@ describe("EventFormPage: creating", () => {
     await user.type(screen.getByLabelText("Event title"), "Tech Conf");
     await setValue("Start date", start);
     await setValue("End date", start);
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "0");
+    await user.type(screen.getByLabelText("Ticket price ($)"), "0");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -255,7 +255,7 @@ describe("EventFormPage: creating", () => {
     await user.type(screen.getByLabelText("Event title"), "Tech Conf");
     await setValue("Start date", start);
     await setValue("End date", start);
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "0");
+    await user.type(screen.getByLabelText("Ticket price ($)"), "0");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(

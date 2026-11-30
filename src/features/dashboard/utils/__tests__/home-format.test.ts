@@ -43,7 +43,7 @@ describe("date text (India time, whatever the machine's zone)", () => {
 
   it("writes the price", () => {
     expect(formatPrice(0)).toBe("Free");
-    expect(formatPrice(1500)).toBe("₹1,500");
+    expect(formatPrice(1500)).toBe("$1,500");
   });
 });
 

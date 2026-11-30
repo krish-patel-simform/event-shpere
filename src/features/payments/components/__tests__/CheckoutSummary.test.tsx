@@ -7,7 +7,7 @@ const payment = {
   itemAmount: 150000,
   platformFeeAmount: 5000,
   totalAmount: 155000,
-  currency: "INR",
+  currency: "USD",
   event: {
     id: "00000000-0000-4000-8000-0000000000e1",
     slug: "devfest",
@@ -39,13 +39,13 @@ describe("CheckoutSummary", () => {
     expect(screen.queryByText("Event ticket")).not.toBeInTheDocument();
     // The SAME platform fee as a ticket carries.
     expect(screen.getByText("Platform fee")).toBeInTheDocument();
-    expect(screen.getByText("₹499")).toBeInTheDocument();
-    expect(screen.getByText("₹549")).toBeInTheDocument();
+    expect(screen.getByText("$499")).toBeInTheDocument();
+    expect(screen.getByText("$549")).toBeInTheDocument();
     expect(
       screen.getByText(/seat is booked as soon as the payment is confirmed/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/cancels the session, you get all ₹549 back\./),
+      screen.getByText(/cancels the session, you get all \$549 back\./),
     ).toBeInTheDocument();
   });
 
@@ -55,13 +55,13 @@ describe("CheckoutSummary", () => {
     expect(screen.getByText("DevFest Gujarat 2027")).toBeInTheDocument();
     expect(screen.getByText("Event ticket")).toBeInTheDocument();
     expect(screen.getByText("Goes to the organiser")).toBeInTheDocument();
-    expect(screen.getByText("₹1,500")).toBeInTheDocument();
+    expect(screen.getByText("$1,500")).toBeInTheDocument();
     expect(screen.getByText("Platform fee")).toBeInTheDocument();
     expect(screen.getByText("Kept by EventSphere")).toBeInTheDocument();
-    expect(screen.getByText("₹50")).toBeInTheDocument();
+    expect(screen.getByText("$50")).toBeInTheDocument();
     expect(screen.getByText("Total")).toBeInTheDocument();
-    expect(screen.getByText("Charged in INR")).toBeInTheDocument();
-    expect(screen.getByText("₹1,550")).toBeInTheDocument();
+    expect(screen.getByText("Charged in USD")).toBeInTheDocument();
+    expect(screen.getByText("$1,550")).toBeInTheDocument();
   });
 
   it("has no fee line when there is no platform fee", () => {
@@ -75,7 +75,7 @@ describe("CheckoutSummary", () => {
     expect(screen.getByText("Total")).toBeInTheDocument();
   });
 
-  it("writes rupees and paise for an amount that is not whole", () => {
+  it("writes dollars and cents for an amount that is not whole", () => {
     render(
       <CheckoutSummary
         payment={{
@@ -87,8 +87,8 @@ describe("CheckoutSummary", () => {
       />,
     );
 
-    expect(screen.getByText("₹499.50")).toBeInTheDocument();
-    expect(screen.getByText("₹549.50")).toBeInTheDocument();
+    expect(screen.getByText("$499.50")).toBeInTheDocument();
+    expect(screen.getByText("$549.50")).toBeInTheDocument();
   });
 
   it("tells the buyer the total comes back if the organiser cancels, and that the code comes after payment", () => {
@@ -96,7 +96,7 @@ describe("CheckoutSummary", () => {
 
     expect(
       screen.getByText(
-        "If the organiser cancels the event, you get all ₹1,550 back.",
+        "If the organiser cancels the event, you get all $1,550 back.",
       ),
     ).toBeInTheDocument();
     expect(

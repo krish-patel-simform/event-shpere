@@ -134,6 +134,13 @@
       "when": 1795781606174,
       "tag": "0018_condemned_red_ghost",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796031202903,
+      "tag": "0019_hesitant_charles_xavier",
+      "breakpoints": true
     }
   ]
 }

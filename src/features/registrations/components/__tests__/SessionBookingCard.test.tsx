@@ -85,7 +85,7 @@ const ticket: RegistrationDto = {
   status: "registered",
   ticketCode: "ESEVT7K3Q9P",
   amount: 0,
-  currency: "INR",
+  currency: "USD",
   reason: "free",
   registeredAt: fromNow(-2),
 };
@@ -390,7 +390,7 @@ describe("SessionBookingCard: booking a seat (route 8)", () => {
       itemAmount: 49900,
       platformFeeAmount: 5000,
       totalAmount: 54900,
-      currency: "INR",
+      currency: "USD",
     };
 
     it("offers Book and pay, with the price and the fee note, and does not call the server yet", async () => {
@@ -399,7 +399,7 @@ describe("SessionBookingCard: booking a seat (route 8)", () => {
       expect(
         await screen.findByRole("button", { name: "Book and pay" }),
       ).toBeEnabled();
-      expect(screen.getByText(/₹499 plus a platform fee/)).toBeInTheDocument();
+      expect(screen.getByText(/\$499 plus a platform fee/)).toBeInTheDocument();
       expect(api.bookSession).not.toHaveBeenCalled();
     });
 
@@ -447,7 +447,7 @@ describe("SessionBookingCard: booking a seat (route 8)", () => {
 
       expect(await screen.findByText("Payment pending")).toBeInTheDocument();
       expect(
-        screen.getByRole("link", { name: /Complete payment · ₹549/ }),
+        screen.getByRole("link", { name: /Complete payment · \$549/ }),
       ).toHaveAttribute(
         "href",
         `/events/devfest-gujarat-2027/checkout/${PAYMENT_ID}`,
@@ -480,7 +480,7 @@ describe("SessionBookingCard: booking a seat (route 8)", () => {
       await confirmCancelSeat();
 
       expect(
-        await screen.findByText(/Refund of ₹499 is on its way/),
+        await screen.findByText(/Refund of \$499 is on its way/),
       ).toBeInTheDocument();
     });
 

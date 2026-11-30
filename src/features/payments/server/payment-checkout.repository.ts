@@ -54,9 +54,9 @@ export type NewHold = HoldTarget & {
   userId: string;
   /** The organizer PROFILE that is owed the price. */
   organizerId: string;
-  /** Price in paise, copied now so a later price change does not rewrite this payment. */
+  /** Price in cents, copied now so a later price change does not rewrite this payment. */
   itemAmount: number;
-  /** The fee row in force and its amount in paise (the composite foreign key keeps them equal). */
+  /** The fee row in force and its amount in cents (the composite foreign key keeps them equal). */
   platformFeeSettingId: string;
   platformFeeAmount: number;
   /** Three capital letters, from the event. */

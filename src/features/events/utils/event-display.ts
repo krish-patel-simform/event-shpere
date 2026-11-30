@@ -90,15 +90,15 @@ export function toFormDateTime(
 
 //* Other text
 
-/** "Free" or "₹1,500" (the price is in paise). */
-export function formatTicketPrice(paise: number): string {
-  if (paise === 0) return "Free";
-  const rupees = paise / 100;
-  return new Intl.NumberFormat("en-IN", {
+/** "Free" or "$1,500" (the price is in cents). */
+export function formatTicketPrice(cents: number): string {
+  if (cents === 0) return "Free";
+  const dollars = cents / 100;
+  return new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: "INR",
-    maximumFractionDigits: Number.isInteger(rupees) ? 0 : 2,
-  }).format(rupees);
+    currency: "USD",
+    maximumFractionDigits: Number.isInteger(dollars) ? 0 : 2,
+  }).format(dollars);
 }
 
 /** 0–100, for a progress bar. No capacity (no limit) is 0. */

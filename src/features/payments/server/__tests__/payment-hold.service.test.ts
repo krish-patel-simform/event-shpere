@@ -23,7 +23,7 @@ const input: HoldSeatInput = {
   organizerId: "org-1",
   eventRegistrationId: "reg-1",
   itemAmount: 150_000,
-  currency: "INR",
+  currency: "USD",
   at: NOW,
 };
 
@@ -48,7 +48,7 @@ const payment = (overrides: Partial<Payment> = {}): Payment =>
     platformFeeSettingId: "fee-1",
     platformFeeAmount: 5_000,
     totalAmount: 155_000,
-    currency: "INR",
+    currency: "USD",
     stripePaymentIntentId: null,
     status: "pending",
     failureReason: null,
@@ -98,7 +98,7 @@ describe("holdSeat: a new hold", () => {
 
     await service.holdSeat(tx, input);
 
-    expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("INR", NOW);
+    expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("USD", NOW);
     expect(checkoutRepository.insertHold).toHaveBeenCalledWith(tx, {
       kind: "event_ticket",
       userId: "user-1",
@@ -107,7 +107,7 @@ describe("holdSeat: a new hold", () => {
       itemAmount: 150_000,
       platformFeeSettingId: "fee-1",
       platformFeeAmount: 5_000,
-      currency: "INR",
+      currency: "USD",
       expiresAt: new Date(NOW.getTime() + 15 * MINUTE),
     });
   });
@@ -143,7 +143,7 @@ describe("holdSeat: refusals (409, nothing written)", () => {
   it("refuses a currency other than the fee's", () =>
     expectRefused(() => undefined, "CURRENCY_NOT_SUPPORTED", {
       ...input,
-      currency: "USD",
+      currency: "EUR",
     }));
 
   it("refuses when the organizer has no open payout account", () =>
@@ -333,7 +333,7 @@ describe("holdSessionSeat: a seat in a paid session", () => {
     organizerId: "org-1",
     sessionRegistrationId: "seat-1",
     itemAmount: 49_900,
-    currency: "INR",
+    currency: "USD",
     at: NOW,
   };
   const seatPayment = (overrides: Partial<Payment> = {}) =>
@@ -351,7 +351,7 @@ describe("holdSessionSeat: a seat in a paid session", () => {
 
     await service.holdSessionSeat(tx, seatInput);
 
-    expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("INR", NOW);
+    expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("USD", NOW);
     expect(checkoutRepository.insertHold).toHaveBeenCalledWith(tx, {
       kind: "session_seat",
       userId: "user-1",
@@ -360,7 +360,7 @@ describe("holdSessionSeat: a seat in a paid session", () => {
       itemAmount: 49_900,
       platformFeeSettingId: "fee-1",
       platformFeeAmount: 5_000,
-      currency: "INR",
+      currency: "USD",
       expiresAt: new Date(NOW.getTime() + 15 * MINUTE),
     });
   });
@@ -422,7 +422,7 @@ describe("holdSessionSeat: a seat in a paid session", () => {
     const { service, checkoutRepository } = setup();
 
     await expect(
-      service.holdSessionSeat(tx, { ...seatInput, currency: "USD" }),
+      service.holdSessionSeat(tx, { ...seatInput, currency: "EUR" }),
     ).rejects.toMatchObject({ status: 409, code: "CURRENCY_NOT_SUPPORTED" });
     expect(checkoutRepository.insertHold).not.toHaveBeenCalled();
   });

@@ -1,31 +1,31 @@
-// Money on this screen. The API speaks paise (whole numbers); the admin types and reads rupees.
-// Conversions use text and whole numbers only, never floating point, so ₹49.99 is exactly 4999.
+// Money on this screen. The API speaks cents (whole numbers); the admin types and reads dollars.
+// Conversions use text and whole numbers only, never floating point, so $49.99 is exactly 4999.
 
-const RUPEE_FORMAT = new Intl.NumberFormat("en-IN");
+const DOLLAR_FORMAT = new Intl.NumberFormat("en-US");
 
 /**
- * Rupees typed as text ("60", "60.5", "60.50") to paise (6000, 6050). null when the text is not
+ * Dollars typed as text ("60", "60.5", "60.50") to cents (6000, 6050). null when the text is not
  * a plain amount with at most 2 decimals.
  */
-export function rupeesToPaise(text: string): number | null {
+export function dollarsToCents(text: string): number | null {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
   if (!match) return null;
-  const rupees = Number(match[1]);
-  const paise = match[2] ? Number(match[2].padEnd(2, "0")) : 0;
-  return rupees * 100 + paise;
+  const dollars = Number(match[1]);
+  const cents = match[2] ? Number(match[2].padEnd(2, "0")) : 0;
+  return dollars * 100 + cents;
 }
 
 /**
- * Paise as rupees: "₹60", "₹60.50", "₹1,500". `fixed` always shows two decimals ("₹60.00"), for
+ * Cents as dollars: "$60", "$60.50", "$1,500". `fixed` always shows two decimals ("$60.00"), for
  * the history table where the rows line up.
  */
-export function formatRupees(
-  paise: number,
+export function formatMoney(
+  cents: number,
   { fixed = false }: { fixed?: boolean } = {},
 ): string {
-  const rupees = Math.floor(paise / 100);
-  const rest = paise % 100;
-  const whole = RUPEE_FORMAT.format(rupees);
-  if (rest === 0 && !fixed) return `₹${whole}`;
-  return `₹${whole}.${String(rest).padStart(2, "0")}`;
+  const dollars = Math.floor(cents / 100);
+  const rest = cents % 100;
+  const whole = DOLLAR_FORMAT.format(dollars);
+  if (rest === 0 && !fixed) return `$${whole}`;
+  return `$${whole}.${String(rest).padStart(2, "0")}`;
 }

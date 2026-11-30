@@ -9,7 +9,7 @@ import { Alert, Button, buttonStyles, Spinner } from "@/src/core/ui";
 import { AUTH_ROUTES } from "@/src/features/auth";
 import {
   checkoutPath,
-  formatRupees,
+  formatMoney,
   SEAT_HOLD_MINUTES,
 } from "@/src/features/payments";
 import { useBookSession } from "../hooks/useBookSession";
@@ -239,7 +239,7 @@ export function SessionBookingCard({
               href={checkoutPath(event.slug, payment.id)}
               className={buttonStyles({ fullWidth: true })}
             >
-              Complete payment · {formatRupees(payment.totalAmount)}
+              Complete payment · {formatMoney(payment.totalAmount)}
             </Link>
             <p className="text-sm text-muted">
               One pending payment per seat. Coming back here reuses it, so you
@@ -340,7 +340,7 @@ export function SessionBookingCard({
             </Button>
             {current.paid && (
               <p className="text-sm text-muted">
-                {formatRupees(current.price)} plus a platform fee, shown at
+                {formatMoney(current.price)} plus a platform fee, shown at
                 checkout. Your seat is held for {SEAT_HOLD_MINUTES} minutes
                 while you pay. Speakers of this event book for free.
               </p>

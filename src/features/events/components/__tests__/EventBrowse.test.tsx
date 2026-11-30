@@ -111,7 +111,7 @@ describe("EventBrowse", () => {
     expect(summit.getByText("120 seats left")).toBeInTheDocument();
 
     const design = within(cards[1]);
-    expect(design.getByText("₹1,500")).toBeInTheDocument();
+    expect(design.getByText("$1,500")).toBeInTheDocument();
     expect(design.getByText("12 seats left")).toBeInTheDocument();
     expect(
       design.getByText("A day on tokens and components"),

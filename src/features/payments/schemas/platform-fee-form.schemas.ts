@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formatRupees, rupeesToPaise } from "../utils/platform-fee-money";
+import { dollarsToCents, formatMoney } from "../utils/platform-fee-money";
 import {
   createPlatformFeeBodySchema,
   PLATFORM_FEE_MAX_AMOUNT,
@@ -20,13 +20,13 @@ export function istLocalToIso(local: string): string {
 }
 
 function amountIssue(value: string): string | null {
-  if (value === "") return "Enter the fee in rupees";
+  if (value === "") return "Enter the fee in dollars";
   if (value.startsWith("-")) return "The fee cannot be negative";
   if (!/^\d+(\.\d*)?$/.test(value)) return "Enter a number, like 50 or 49.50";
-  const paise = rupeesToPaise(value);
-  if (paise === null) return "Use at most 2 decimals (paise)";
-  if (paise > PLATFORM_FEE_MAX_AMOUNT) {
-    return `The fee cannot be above ${formatRupees(PLATFORM_FEE_MAX_AMOUNT)}`;
+  const cents = dollarsToCents(value);
+  if (cents === null) return "Use at most 2 decimals (cents)";
+  if (cents > PLATFORM_FEE_MAX_AMOUNT) {
+    return `The fee cannot be above ${formatMoney(PLATFORM_FEE_MAX_AMOUNT)}`;
   }
   return null;
 }
@@ -80,7 +80,7 @@ export const emptyFeeForm: FeeFormValues = {
 export function toCreatePlatformFeeBody(
   values: FeeFormValues,
 ): CreatePlatformFeeBody {
-  const feeAmount = rupeesToPaise(values.amount);
+  const feeAmount = dollarsToCents(values.amount);
   if (feeAmount === null) throw new Error("The fee amount was not validated");
   return createPlatformFeeBodySchema.parse({
     feeAmount,

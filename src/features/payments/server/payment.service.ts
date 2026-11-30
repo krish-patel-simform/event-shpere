@@ -77,7 +77,7 @@ export function createPaymentService({
     /**
      * An admin sets a new fee, now or later. Rows are only ever added, so the history stays and
      * each payment can point at the row it used. The creator comes from the access token and
-     * the currency is fixed (INR): neither is read from the body.
+     * the currency is fixed (USD): neither is read from the body.
      */
     async createPlatformFee(
       body: CreatePlatformFeeBody,

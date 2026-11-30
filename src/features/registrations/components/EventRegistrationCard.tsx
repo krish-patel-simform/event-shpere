@@ -9,7 +9,7 @@ import { Alert, Button, buttonStyles, Spinner } from "@/src/core/ui";
 import { AUTH_ROUTES } from "@/src/features/auth";
 import {
   checkoutPath,
-  formatRupees,
+  formatMoney,
   SEAT_HOLD_MINUTES,
 } from "@/src/features/payments";
 import { SCHEDULE_ROUTES } from "@/src/features/schedule";
@@ -304,7 +304,7 @@ export function EventRegistrationCard({
               href={checkoutPath(event.slug, payment.id)}
               className={buttonStyles({ fullWidth: true })}
             >
-              Complete payment · {formatRupees(payment.totalAmount)}
+              Complete payment · {formatMoney(payment.totalAmount)}
             </Link>
             <p className="text-sm text-muted">
               One pending payment per registration. Coming back here reuses it,

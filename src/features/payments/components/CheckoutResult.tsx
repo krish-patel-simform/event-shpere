@@ -11,7 +11,7 @@ import Link from "next/link";
 import { Button, buttonStyles, Card, Spinner } from "@/src/core/ui";
 import type { PaymentStatusDto } from "../schemas/payment-checkout.schemas";
 import type { FinishedCheckoutKind } from "../utils/checkout-state";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 
 /** The screens that replace the card form. `confirming` is the browser's own: Stripe said yes. */
 export type CheckoutResultKind = "confirming" | FinishedCheckoutKind;
@@ -120,9 +120,9 @@ export function CheckoutResult({
   const isSeat = payment.kind === "session_seat";
   const copy = copyFor(
     kind,
-    formatRupees(payment.totalAmount),
+    formatMoney(payment.totalAmount),
     isSeat,
-    formatRupees(payment.refundedAmount),
+    formatMoney(payment.refundedAmount),
   );
   const Icon = copy.icon;
   const showSlow = kind === "confirming" && slow;

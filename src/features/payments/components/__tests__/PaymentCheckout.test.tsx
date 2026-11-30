@@ -61,7 +61,7 @@ const status = (over: Partial<PaymentStatusDto> = {}): PaymentStatusDto => ({
   itemAmount: 150000,
   platformFeeAmount: 5000,
   totalAmount: 155000,
-  currency: "INR",
+  currency: "USD",
   status: "pending",
   expired: false,
   expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
@@ -86,7 +86,7 @@ const intent = (): PaymentIntentDto => ({
   itemAmount: 150000,
   platformFeeAmount: 5000,
   totalAmount: 155000,
-  currency: "INR",
+  currency: "USD",
   expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
 });
 
@@ -150,7 +150,7 @@ describe("PaymentCheckout: opening the page", () => {
     ).toBeChecked();
     expect(screen.getByText("Rahul Sharma")).toBeInTheDocument();
     expect(screen.getByText("rahul.sharma@example.com")).toBeInTheDocument();
-    expect(payButton()).toHaveTextContent("Pay ₹1,550");
+    expect(payButton()).toHaveTextContent("Pay $1,550");
   });
 
   it("says the payment cannot be found for a 404, with a way back to My tickets", async () => {

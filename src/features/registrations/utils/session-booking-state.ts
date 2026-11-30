@@ -21,7 +21,7 @@ export type SessionBookingTarget = {
   hallName: string | null;
   /** false = no booking: anyone with an event ticket walks in. */
   requiresRegistration: boolean;
-  /** Paise on top of the event ticket; 0 = included. A paid seat adds the platform fee at checkout. */
+  /** Cents on top of the event ticket; 0 = included. A paid seat adds the platform fee at checkout. */
   price: number;
   /** null = no seat limit (online) or no booking. */
   seatsLeft: number | null;
@@ -73,7 +73,7 @@ export type SessionBookingState =
       unlimited: boolean;
       /** A paid seat: booking holds it and goes on to the checkout page. */
       paid: boolean;
-      /** Paise; the platform fee is added at checkout. 0 for a free seat. */
+      /** Cents; the platform fee is added at checkout. 0 for a free seat. */
       price: number;
     };
 

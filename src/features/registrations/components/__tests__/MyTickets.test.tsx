@@ -36,7 +36,7 @@ const ticket = (
       status: "registered",
       ticketCode: `ESEVT${nextId}K3Q9P`,
       amount: 0,
-      currency: "INR",
+      currency: "USD",
       reason: "free",
       registeredAt: fromNow(-5),
       ...overrides.registration,
@@ -365,7 +365,7 @@ describe("MyTickets: seats held for a payment", () => {
               itemAmount: 150000,
               platformFeeAmount: 5000,
               totalAmount: 155000,
-              currency: "INR",
+              currency: "USD",
             }
           : null,
       },
@@ -468,7 +468,7 @@ describe("MyTickets: seats held for a payment", () => {
     );
 
     const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.getByText("₹1,500")).toBeInTheDocument();
+    expect(dialog.getByText("$1,500")).toBeInTheDocument();
     expect(
       dialog.getByText(/platform fee is not refunded/),
     ).toBeInTheDocument();
@@ -490,7 +490,7 @@ describe("MyTickets: seats held for a payment", () => {
     const { rerender } = renderPage();
 
     expect(
-      await screen.findByText(/Refund of ₹1,500 is on its way/),
+      await screen.findByText(/Refund of \$1,500 is on its way/),
     ).toBeInTheDocument();
     void rerender;
   });

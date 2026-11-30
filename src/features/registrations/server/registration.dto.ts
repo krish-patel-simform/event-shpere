@@ -34,7 +34,7 @@ import type {
 
 /** What the ticket costs this user, worked out by the service (the table does not store it). */
 export type RegistrationPrice = {
-  /** Paise. */
+  /** Cents. */
   amount: number;
   currency: string;
   reason: RegistrationReason;

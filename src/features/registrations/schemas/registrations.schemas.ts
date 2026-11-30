@@ -16,7 +16,7 @@ export const registrationReasonSchema = z.enum([
 export type RegistrationReason = z.infer<typeof registrationReasonSchema>;
 
 // The payment a seat is being held for (only while the registration is `pending_payment`): what
-// the checkout page shows and until when. Paise. Never a Stripe id.
+// the checkout page shows and until when. Cents. Never a Stripe id.
 export const registrationPaymentSchema = z.object({
   id: z.uuid(),
   // The end of the seat hold: after it the seat is released and the buyer has to start again.
@@ -29,7 +29,7 @@ export const registrationPaymentSchema = z.object({
 });
 export type RegistrationPaymentDto = z.infer<typeof registrationPaymentSchema>;
 
-// The money going back for a CANCELLED ticket or seat that was paid for: the amount (paise: the
+// The money going back for a CANCELLED ticket or seat that was paid for: the amount (cents: the
 // price only when the user cancelled, price and fee when the organizer did) and whether Stripe has
 // confirmed it yet. Only shown on a cancelled ticket or seat. Never a Stripe id.
 export const registrationRefundSchema = z.object({
@@ -49,7 +49,7 @@ export const registrationResponseSchema = z.object({
   status: z.enum(registrationStatusEnum.enumValues),
   // null while the seat is held for a payment: there is no ticket (and no QR) until it is paid.
   ticketCode: z.string().min(1).nullable(),
-  // Paise: 150000 = ₹1,500. The ticket price, without the platform fee; 0 for free tickets.
+  // Cents: 150000 = $1,500. The ticket price, without the platform fee; 0 for free tickets.
   amount: z.number().int().nonnegative(),
   currency: z.string().length(3),
   reason: registrationReasonSchema,

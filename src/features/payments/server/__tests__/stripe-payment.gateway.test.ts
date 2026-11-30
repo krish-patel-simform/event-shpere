@@ -41,7 +41,7 @@ const intent = (overrides: Record<string, unknown> = {}) => ({
   status: "requires_payment_method",
   amount: 155000,
   amount_received: 0,
-  currency: "inr",
+  currency: "usd",
   customer: "cus_1",
   application_fee_amount: 5000,
   transfer_data: { destination: "acct_1" },
@@ -56,7 +56,7 @@ const input = {
   userId: "user_1",
   eventId: "event_1",
   amount: 155000,
-  currency: "INR",
+  currency: "USD",
   customerId: "cus_1",
   platformFeeAmount: 5000,
   destinationAccountId: "acct_1",
@@ -74,7 +74,7 @@ describe("createPaymentIntent", () => {
     const [params, options] = create.mock.calls[0];
     expect(params).toEqual({
       amount: 155000,
-      currency: "inr",
+      currency: "usd",
       customer: "cus_1",
       allowed_payment_method_types: ["card"],
       transfer_data: { destination: "acct_1" },

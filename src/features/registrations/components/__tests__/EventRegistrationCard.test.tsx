@@ -68,7 +68,7 @@ const ticket: RegistrationDto = {
   status: "registered",
   ticketCode: "ESEVT7K3Q9P",
   amount: 0,
-  currency: "INR",
+  currency: "USD",
   reason: "free",
   registeredAt: fromNow(-2),
 };
@@ -581,7 +581,7 @@ describe("EventRegistrationCard: paying for a ticket", () => {
     itemAmount: 150000,
     platformFeeAmount: 5000,
     totalAmount: 155000,
-    currency: "INR",
+    currency: "USD",
   });
   /** A paid registration still waiting for its payment: there is no ticket code yet. */
   const pending = (expiresAt: string): RegistrationDto => ({
@@ -648,7 +648,7 @@ describe("EventRegistrationCard: paying for a ticket", () => {
     expect(
       screen.getByRole("link", { name: /Complete payment/ }),
     ).toHaveAttribute("href", `/events/product-summit/checkout/${PAYMENT_ID}`);
-    expect(screen.getByRole("link", { name: /₹1,550/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /\$1,550/ })).toBeInTheDocument();
     expect(screen.getByText(/never charged twice/)).toBeInTheDocument();
   });
 
@@ -711,7 +711,7 @@ describe("EventRegistrationCard: paying for a ticket", () => {
     );
 
     const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.getByText("₹1,500")).toBeInTheDocument();
+    expect(dialog.getByText("$1,500")).toBeInTheDocument();
     expect(
       dialog.getByText(/platform fee is not refunded/),
     ).toBeInTheDocument();
@@ -731,7 +731,7 @@ describe("EventRegistrationCard: paying for a ticket", () => {
     renderCard({ ticketPrice: 150000 });
 
     expect(
-      await screen.findByText(/₹1,500 was refunded to your card/),
+      await screen.findByText(/\$1,500 was refunded to your card/),
     ).toBeInTheDocument();
   });
 

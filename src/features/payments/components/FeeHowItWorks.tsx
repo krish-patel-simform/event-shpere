@@ -1,5 +1,5 @@
 import { Card } from "@/src/core/ui";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 
 const TICKET = 150_000;
 const FEE = 5_000;
@@ -14,20 +14,20 @@ export function FeeHowItWorks() {
       <div className="space-y-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-            Example · {formatRupees(TICKET)} ticket, {formatRupees(FEE)} fee
+            Example · {formatMoney(TICKET)} ticket, {formatMoney(FEE)} fee
           </p>
           <dl className="mt-2 space-y-1.5 text-sm">
             <div className="flex justify-between gap-3">
               <dt>Ticket price</dt>
-              <dd>{formatRupees(TICKET)}</dd>
+              <dd>{formatMoney(TICKET)}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt>Platform fee</dt>
-              <dd>{formatRupees(FEE)}</dd>
+              <dd>{formatMoney(FEE)}</dd>
             </div>
             <div className="flex justify-between gap-3 border-t border-line pt-2 font-semibold">
               <dt>Attendee pays</dt>
-              <dd>{formatRupees(TICKET + FEE)}</dd>
+              <dd>{formatMoney(TICKET + FEE)}</dd>
             </div>
           </dl>
         </div>
@@ -44,7 +44,7 @@ export function FeeHowItWorks() {
             It is copied onto each payment when it is created. A change never
             touches earlier payments.
           </li>
-          <li>A fee of ₹0 is allowed. It switches the fee off.</li>
+          <li>A fee of $0 is allowed. It switches the fee off.</li>
         </ul>
       </div>
     </Card>

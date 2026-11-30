@@ -112,7 +112,7 @@ describe("eventMeta", () => {
 
   it("says Online for an event with no venue, and shows a paid price", () => {
     expect(eventMeta({ ...event, venue: null, ticketPrice: 150000 })).toBe(
-      "Sat 14 Nov 2026 · Online · ₹1,500",
+      "Sat 14 Nov 2026 · Online · $1,500",
     );
   });
 });
@@ -140,7 +140,7 @@ describe("sessionDetails", () => {
         type: "workshop",
         price: 50000,
       }),
-    ).toBe("Online · Workshop · Online · ₹500 extra");
+    ).toBe("Online · Workshop · Online · $500 extra");
     expect(sessionDetails({ ...session, mode: "hybrid" })).toBe(
       "Hall A · Talk · Hybrid",
     );

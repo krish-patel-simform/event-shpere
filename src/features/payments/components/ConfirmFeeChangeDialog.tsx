@@ -6,11 +6,11 @@ import type {
   PlatformFeeDto,
 } from "../schemas/platform-fee.schemas";
 import { FEE_ZONE_LABEL, formatFeeStart } from "../utils/platform-fee-display";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 
 /**
  * The last look before a fee is saved: the old fee, the new fee and when it starts. Setting the
- * fee to ₹0 gets its own warning, because EventSphere then earns nothing on a ticket and still
+ * fee to $0 gets its own warning, because EventSphere then earns nothing on a ticket and still
  * pays Stripe's processing fee. `change` is the validated request; null = closed.
  */
 export function ConfirmFeeChangeDialog({
@@ -60,13 +60,13 @@ export function ConfirmFeeChangeDialog({
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted">Current fee</dt>
                   <dd className="font-semibold">
-                    {current ? formatRupees(current.feeAmount) : "Not set"}
+                    {current ? formatMoney(current.feeAmount) : "Not set"}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted">New fee</dt>
                   <dd className="font-semibold">
-                    {formatRupees(change.feeAmount)}
+                    {formatMoney(change.feeAmount)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
@@ -80,7 +80,7 @@ export function ConfirmFeeChangeDialog({
               </dl>
               <p className="text-sm text-muted">
                 {isScheduled
-                  ? `Tickets paid for before then keep ${current ? formatRupees(current.feeAmount) : "their fee"}. Pending payments are not changed. You can cancel the change until it takes effect.`
+                  ? `Tickets paid for before then keep ${current ? formatMoney(current.feeAmount) : "their fee"}. Pending payments are not changed. You can cancel the change until it takes effect.`
                   : "Applies to payments created from now on. Pending and earlier payments are not changed."}
               </p>
             </div>

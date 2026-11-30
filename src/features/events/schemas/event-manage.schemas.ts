@@ -50,7 +50,7 @@ export const managedEventSchema = z.object({
     scheduled: z.number().int().min(0),
     cancelled: z.number().int().min(0),
   }),
-  /** Paise: 150000 = ₹1,500. 0 = free. */
+  /** Cents: 150000 = $1,500. 0 = free. */
   ticketPrice: z.number().int().min(0),
 });
 export type ManagedEvent = z.infer<typeof managedEventSchema>;

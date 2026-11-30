@@ -15,7 +15,7 @@ const issues = (values: Partial<typeof emptyFeeForm>) => {
 };
 
 describe("feeFormSchema: the amount", () => {
-  it("accepts rupees with up to 2 decimals and 0", () => {
+  it("accepts dollars with up to 2 decimals and 0", () => {
     expect(issues({ amount: "60" })).toEqual({});
     expect(issues({ amount: "49.5" })).toEqual({});
     expect(issues({ amount: "0" })).toEqual({});
@@ -23,12 +23,12 @@ describe("feeFormSchema: the amount", () => {
   });
 
   it.each([
-    ["", "Enter the fee in rupees"],
+    ["", "Enter the fee in dollars"],
     ["-20", "The fee cannot be negative"],
-    ["49.999", "Use at most 2 decimals (paise)"],
+    ["49.999", "Use at most 2 decimals (cents)"],
     ["fifty", "Enter a number, like 50 or 49.50"],
-    ["1000.01", "The fee cannot be above ₹1,000"],
-    ["5000", "The fee cannot be above ₹1,000"],
+    ["1000.01", "The fee cannot be above $1,000"],
+    ["5000", "The fee cannot be above $1,000"],
   ])("refuses %j with a message for the person", (amount, message) => {
     expect(issues({ amount }).amount).toBe(message);
   });
@@ -76,7 +76,7 @@ describe("istLocalToIso", () => {
 });
 
 describe("toCreatePlatformFeeBody", () => {
-  it("sends paise and leaves the start out for 'right away'", () => {
+  it("sends cents and leaves the start out for 'right away'", () => {
     expect(
       toCreatePlatformFeeBody({
         amount: "49.50",

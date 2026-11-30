@@ -1,7 +1,7 @@
 "use client";
 
 import { Alert, Button, Dialog, DialogBody, DialogFooter } from "@/src/core/ui";
-import { formatRupees } from "@/src/features/payments";
+import { formatMoney } from "@/src/features/payments";
 
 function seatsLine(bookedCount: number): string {
   if (bookedCount === 0)
@@ -37,7 +37,7 @@ export function CancelRegistrationDialog({
   ticketCode: string | null;
   bookedCount: number;
   /**
-   * The ticket price in paise when the ticket was PAID for: cancelling refunds exactly that (the
+   * The ticket price in cents when the ticket was PAID for: cancelling refunds exactly that (the
    * platform fee stays). Absent for a free or complimentary ticket.
    */
   refundAmount?: number;
@@ -59,7 +59,7 @@ export function CancelRegistrationDialog({
             <li>
               You get the ticket price back:{" "}
               <strong className="text-foreground">
-                {formatRupees(refundAmount)}
+                {formatMoney(refundAmount)}
               </strong>
               . The platform fee is not refunded. Your bank may take a few days
               to show it.

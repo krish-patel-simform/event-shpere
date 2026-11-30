@@ -12,7 +12,7 @@ export {
 } from "./hooks/payment-cache";
 export { SEAT_HOLD_MINUTES } from "./constants";
 export { checkoutPath, PAYMENT_ROUTES } from "./routes";
-export { formatRupees } from "./utils/platform-fee-money";
+export { formatMoney } from "./utils/platform-fee-money";
 export {
   adminPayoutAccountSchema,
   myPayoutAccountResponseSchema,

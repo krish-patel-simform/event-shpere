@@ -6,7 +6,7 @@ import {
 } from "../../../db/schemas";
 
 // The response schemas describe what goes INSIDE `{ data }`: ok() adds the envelope. Money is
-// paise (150000 = ₹1,500). Nothing here is a Stripe id except the one-time `clientSecret`.
+// cents (150000 = $1,500). Nothing here is a Stripe id except the one-time `clientSecret`.
 
 /** `[paymentId]` of the routes below. A uuid, so a malformed id never reaches Postgres. */
 export const paymentIdParam = z.object({
@@ -39,7 +39,7 @@ export const paymentStatusResponseSchema = paymentAmountsSchema.extend({
   expiresAt: z.iso.datetime(),
   /** Why the last card attempt failed, in words for the buyer. null when there was no failure. */
   failureMessage: z.string().nullable(),
-  /** How much of the total has gone back to the buyer so far (paise): 0, part of it, or all. */
+  /** How much of the total has gone back to the buyer so far (cents): 0, part of it, or all. */
   refundedAmount: z.number().int().nonnegative(),
   /** The registration this pays for: `pending_payment` until confirmed, then `registered`. */
   registrationStatus: z.enum(registrationStatusEnum.enumValues),

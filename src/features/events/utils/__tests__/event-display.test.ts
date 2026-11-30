@@ -111,11 +111,11 @@ describe("thumbDate and toFormDateTime", () => {
 });
 
 describe("formatTicketPrice", () => {
-  it("shows Free for 0, whole rupees without decimals, and paise with two", () => {
+  it("shows Free for 0, whole dollars without decimals, and cents with two", () => {
     expect(formatTicketPrice(0)).toBe("Free");
-    expect(formatTicketPrice(49900)).toBe("₹499");
-    expect(formatTicketPrice(49950)).toBe("₹499.50");
-    expect(formatTicketPrice(150000)).toBe("₹1,500");
+    expect(formatTicketPrice(49900)).toBe("$499");
+    expect(formatTicketPrice(49950)).toBe("$499.50");
+    expect(formatTicketPrice(150000)).toBe("$1,500");
   });
 });
 

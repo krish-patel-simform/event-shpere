@@ -11,7 +11,7 @@ import type { SavedCardDto } from "../schemas/payment-method.schema";
 import type { PayOutcome } from "../types/pay-outcome";
 import { canStillPay, checkoutKindOf } from "../utils/checkout-state";
 import { formatHoldEnd } from "../utils/hold-countdown";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 import { isCardExpired } from "../utils/saved-card";
 import { CheckoutMethods, type CheckoutMethod } from "./CheckoutMethods";
 import { CheckoutResult } from "./CheckoutResult";
@@ -90,7 +90,7 @@ export function Checkout({
   const { secondsLeft, ended } = useTrackHoldTime(payment.expiresAt, onHoldEnd);
 
   const serverKind = checkoutKindOf(payment);
-  const total = formatRupees(payment.totalAmount);
+  const total = formatMoney(payment.totalAmount);
 
   // 1. The server knows the payment is over: show how it ended. Paid, no seat and refunded are
   //    always final. "Hold ended" is NOT while a payment of this page is in flight or waiting for

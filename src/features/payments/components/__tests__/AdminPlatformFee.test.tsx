@@ -106,7 +106,7 @@ describe("what the admin sees", () => {
     ).toBeInTheDocument();
     // The banner and the figure both say the scheduled change.
     expect(
-      screen.getByText(/Fee change scheduled: ₹60 from/),
+      screen.getByText(/Fee change scheduled: \$60 from/),
     ).toBeInTheDocument();
     expect(screen.getByText(/· scheduled$/)).toBeInTheDocument();
     const collected = screen
@@ -121,13 +121,13 @@ describe("what the admin sees", () => {
 
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(4);
-    expect(within(rows[0]).getByText("₹60.00")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("$60.00")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Scheduled")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("₹50.00")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("$50.00")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Current")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Past")).toBeInTheDocument();
     // The admin who set the oldest row was deleted.
-    expect(within(rows[3]).getByText("₹0.00")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("$0.00")).toBeInTheDocument();
     expect(within(rows[3]).getByText("—")).toBeInTheDocument();
     expect(screen.getByText("4 changes")).toBeInTheDocument();
   });
@@ -196,30 +196,30 @@ describe("the amount box", () => {
 
     await user.type(amountBox(), "49.999");
     expect(
-      await screen.findByText("Use at most 2 decimals (paise)"),
+      await screen.findByText("Use at most 2 decimals (cents)"),
     ).toBeInTheDocument();
 
     await user.clear(amountBox());
     await user.type(amountBox(), "5000");
     expect(
-      await screen.findByText("The fee cannot be above ₹1,000"),
+      await screen.findByText("The fee cannot be above $1,000"),
     ).toBeInTheDocument();
     expect(reviewButton()).toBeDisabled();
   });
 
-  it("works out the preview of a ₹1,500 ticket as the admin types, and shows — before that", async () => {
+  it("works out the preview of a $1,500 ticket as the admin types, and shows — before that", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText("Change the fee");
-    const preview = screen.getByText(/Preview · ₹1,500 ticket/).parentElement!;
+    const preview = screen.getByText(/Preview · \$1,500 ticket/).parentElement!;
 
     expect(within(preview).getAllByText("—")).toHaveLength(3);
 
     await user.type(amountBox(), "60");
 
-    expect(within(preview).getByText("₹1,560")).toBeInTheDocument();
-    expect(within(preview).getAllByText("₹1,500")).toHaveLength(1);
-    expect(within(preview).getByText("₹60")).toBeInTheDocument();
+    expect(within(preview).getByText("$1,560")).toBeInTheDocument();
+    expect(within(preview).getAllByText("$1,500")).toHaveLength(1);
+    expect(within(preview).getByText("$60")).toBeInTheDocument();
   });
 });
 
@@ -239,8 +239,8 @@ describe("changing the fee", () => {
     expect(
       within(dialog()).getByText("Change the fee now?"),
     ).toBeInTheDocument();
-    expect(within(dialog()).getByText("₹50")).toBeInTheDocument();
-    expect(within(dialog()).getByText("₹55")).toBeInTheDocument();
+    expect(within(dialog()).getByText("$50")).toBeInTheDocument();
+    expect(within(dialog()).getByText("$55")).toBeInTheDocument();
     expect(within(dialog()).getByText("Right away")).toBeInTheDocument();
     // Nothing is saved before the admin confirms.
     expect(api.createPlatformFee).not.toHaveBeenCalled();
@@ -431,7 +431,7 @@ describe("changing the fee", () => {
     const user = userEvent.setup();
     api.createPlatformFee.mockRejectedValue(
       new ApiError(400, "VALIDATION_ERROR", "Invalid request", {
-        feeAmount: ["Fee cannot be above 100000 paise (₹1000)"],
+        feeAmount: ["Fee cannot be above 100000 cents ($1000)"],
       }),
     );
     renderPage();
@@ -443,7 +443,7 @@ describe("changing the fee", () => {
     );
 
     expect(
-      await screen.findAllByText("Fee cannot be above 100000 paise (₹1000)"),
+      await screen.findAllByText("Fee cannot be above 100000 cents ($1000)"),
     ).not.toHaveLength(0);
     expect(amountBox()).toHaveAttribute("aria-invalid", "true");
   });
@@ -477,7 +477,9 @@ describe("cancelling a scheduled change", () => {
       within(dialog()).getByText("Cancel the scheduled change?"),
     ).toBeInTheDocument();
     expect(within(dialog()).getByText(/will not happen/)).toBeInTheDocument();
-    expect(within(dialog()).getByText(/The fee stays ₹50/)).toBeInTheDocument();
+    expect(
+      within(dialog()).getByText(/The fee stays \$50/),
+    ).toBeInTheDocument();
     expect(api.cancelScheduledPlatformFee).not.toHaveBeenCalled();
 
     await user.click(

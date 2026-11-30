@@ -26,7 +26,7 @@ export const GET = route(
 );
 
 // An admin sets a new fee (now, or from a later time). The body is only the amount and an
-// optional start; the currency (INR) and the creator are set by the server.
+// optional start; the currency (USD) and the creator are set by the server.
 export const POST = route(
   { permission: [PERMISSION.PLATFORM_FEE_MANAGE], rateLimit: "user-write" },
   async ({ req, currentUser }) => {

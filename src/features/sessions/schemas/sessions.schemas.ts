@@ -76,7 +76,7 @@ export const createSessionBodySchema = z
     startAt: isoDate,
     endAt: isoDate,
     requiresRegistration: z.boolean().default(false),
-    // Paise on top of the event ticket; 0 = included.
+    // Cents on top of the event ticket; 0 = included.
     price: z.number().int().min(0, "Price cannot be negative").default(0),
     speakers: sessionSpeakersSchema,
   })
@@ -175,7 +175,7 @@ export const sessionResponseSchema = z.object({
   startAt: z.iso.datetime().nullable(),
   endAt: z.iso.datetime().nullable(),
   requiresRegistration: z.boolean(),
-  /** Paise: 0 = included in the event ticket. */
+  /** Cents: 0 = included in the event ticket. */
   price: z.number().int().min(0),
   speakers: z.array(sessionSpeakerSchema),
 });

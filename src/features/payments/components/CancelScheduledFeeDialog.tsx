@@ -4,7 +4,7 @@ import { Alert, Button, Dialog, DialogBody, DialogFooter } from "@/src/core/ui";
 import { useCancelScheduledPlatformFee } from "../hooks/useCancelScheduledPlatformFee";
 import type { PlatformFeeDto } from "../schemas/platform-fee.schemas";
 import { formatFeeStart } from "../utils/platform-fee-display";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 
 /**
  * Asks before a scheduled fee change is cancelled. Only a change that has not started can go:
@@ -66,10 +66,10 @@ function CancelBody({
             </Alert>
           )}
           <p>
-            The change to <b>{formatRupees(fee.feeAmount)}</b> on{" "}
+            The change to <b>{formatMoney(fee.feeAmount)}</b> on{" "}
             {formatFeeStart(fee.effectiveFrom)} will not happen.{" "}
             {currentFee
-              ? `The fee stays ${formatRupees(currentFee.feeAmount)}.`
+              ? `The fee stays ${formatMoney(currentFee.feeAmount)}.`
               : "No fee will be in force."}
           </p>
           <p className="text-sm text-muted">

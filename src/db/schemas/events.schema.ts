@@ -173,10 +173,10 @@ export const eventsTable = pgTable(
     // Shown only to registered users, never on the public page.
     // Null = no limit.
     capacity: integer("capacity"),
-    // Paise: 150000 = ₹1,500. 0 = free.
+    // Cents: 150000 = $1,500. 0 = free.
     ticketPrice: integer("ticket_price").notNull().default(0),
-    // Three-letter ISO code; Stripe needs it with every amount.
-    currency: varchar("currency", { length: 3 }).notNull().default("INR"),
+    // Three-letter ISO code; Stripe needs it with every amount. USD: the Stripe account is a US one.
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
     // Null = open as soon as published.
     registrationOpensAt: timestamp("registration_opens_at", {
       withTimezone: true,
@@ -291,7 +291,7 @@ export const sessionsTable = pgTable(
     requiresRegistration: boolean("requires_registration")
       .notNull()
       .default(false),
-    // Paise on top of the event ticket; 0 = included. Currency comes from the event.
+    // Cents on top of the event ticket; 0 = included. Currency comes from the event.
     price: integer("price").notNull().default(0),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     createdAt: createdAt(),

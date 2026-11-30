@@ -17,11 +17,11 @@ import type {
   PlatformFeeDto,
 } from "../schemas/platform-fee.schemas";
 import {
-  EXAMPLE_TICKET_PAISE,
+  EXAMPLE_TICKET_CENTS,
   formatFeeStart,
   previewSplit,
 } from "../utils/platform-fee-display";
-import { formatRupees, rupeesToPaise } from "../utils/platform-fee-money";
+import { dollarsToCents, formatMoney } from "../utils/platform-fee-money";
 import { ConfirmFeeChangeDialog } from "./ConfirmFeeChangeDialog";
 
 /** The server's field names → the form's. */
@@ -31,7 +31,7 @@ const FORM_FIELD: Record<string, keyof FeeFormValues> = {
 };
 
 /**
- * The "Change the fee" card: the amount in rupees, when it starts (now or a later date in India
+ * The "Change the fee" card: the amount in dollars, when it starts (now or a later date in India
  * Standard Time) and a live preview of what a ticket then costs. "Review change" opens a
  * confirmation; only after that is the fee saved (POST /api/admin/platform-fee). A saved fee is
  * a new row in the history: nothing is edited.
@@ -102,9 +102,9 @@ export function ChangeFeeForm({ current }: { current: PlatformFeeDto | null }) {
     });
   };
 
-  const feePaise = rupeesToPaise(amount ?? "");
+  const feeCents = dollarsToCents(amount ?? "");
   const split =
-    feePaise === null ? null : previewSplit(EXAMPLE_TICKET_PAISE, feePaise);
+    feeCents === null ? null : previewSplit(EXAMPLE_TICKET_CENTS, feeCents);
   const isTaken = create.error?.code === "FEE_ALREADY_SCHEDULED";
 
   return (
@@ -131,8 +131,8 @@ export function ChangeFeeForm({ current }: { current: PlatformFeeDto | null }) {
             }
           >
             {saved.status === "scheduled"
-              ? `${formatRupees(saved.feeAmount)} from ${formatFeeStart(saved.effectiveFrom)}. It appears in the history as Scheduled.`
-              : `${formatRupees(saved.feeAmount)} per event ticket, from now on.`}{" "}
+              ? `${formatMoney(saved.feeAmount)} from ${formatFeeStart(saved.effectiveFrom)}. It appears in the history as Scheduled.`
+              : `${formatMoney(saved.feeAmount)} per event ticket, from now on.`}{" "}
             <a href="#fee-history" className="font-semibold underline">
               View history
             </a>
@@ -159,7 +159,7 @@ export function ChangeFeeForm({ current }: { current: PlatformFeeDto | null }) {
           ))}
 
         <TextField
-          label="Fee amount (in rupees)"
+          label="Fee amount (in dollars)"
           inputMode="decimal"
           autoComplete="off"
           placeholder="e.g. 50"
@@ -180,10 +180,10 @@ export function ChangeFeeForm({ current }: { current: PlatformFeeDto | null }) {
             aria-describedby="fee-currency-hint"
             className="w-full max-w-xs rounded-md border border-field bg-surface-subtle px-3 py-2 text-sm text-muted"
           >
-            <option>INR · Indian rupee</option>
+            <option>USD · US dollar</option>
           </select>
           <p id="fee-currency-hint" className="text-sm text-muted">
-            There is one fee per currency. Events are priced in INR for now.
+            There is one fee per currency. Events are priced in USD for now.
           </p>
         </div>
 
@@ -236,19 +236,19 @@ export function ChangeFeeForm({ current }: { current: PlatformFeeDto | null }) {
 
         <div className="space-y-1.5 rounded-md border border-line bg-surface-subtle p-4 text-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-            Preview · {formatRupees(EXAMPLE_TICKET_PAISE)} ticket
+            Preview · {formatMoney(EXAMPLE_TICKET_CENTS)} ticket
           </p>
           <div className="flex justify-between gap-3">
             <span>Attendee pays</span>
-            <b>{split ? formatRupees(split.attendeePays) : "—"}</b>
+            <b>{split ? formatMoney(split.attendeePays) : "—"}</b>
           </div>
           <div className="flex justify-between gap-3 text-muted">
             <span>Organizer receives</span>
-            <span>{split ? formatRupees(split.organizerReceives) : "—"}</span>
+            <span>{split ? formatMoney(split.organizerReceives) : "—"}</span>
           </div>
           <div className="flex justify-between gap-3 text-muted">
             <span>EventSphere keeps (before Stripe&apos;s fee)</span>
-            <span>{split ? formatRupees(split.platformKeeps) : "—"}</span>
+            <span>{split ? formatMoney(split.platformKeeps) : "—"}</span>
           </div>
         </div>
 
@@ -257,9 +257,9 @@ export function ChangeFeeForm({ current }: { current: PlatformFeeDto | null }) {
           title="Check Stripe's cost before lowering the fee"
         >
           Stripe&apos;s processing fee is taken from EventSphere&apos;s share,
-          not the organizer&apos;s. At roughly 2–3% a ₹1,550 payment costs about
-          ₹31–47, so a small flat fee can leave little, or lose money, on
-          expensive tickets. Check Stripe India&apos;s current pricing.
+          not the organizer&apos;s. At roughly 2–3% a $1,550 payment costs about
+          $31–47, so a small flat fee can leave little, or lose money, on
+          expensive tickets. Check Stripe&apos;s current US pricing.
         </Alert>
 
         <div className="flex flex-wrap justify-end gap-3">

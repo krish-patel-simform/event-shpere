@@ -120,7 +120,7 @@ describe("CheckoutResult: a paid session seat", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Building offline-first apps")).toBeInTheDocument();
     expect(screen.getByText("DevFest Gujarat 2027")).toBeInTheDocument();
-    expect(screen.getByText(/Paid ₹549/)).toBeInTheDocument();
+    expect(screen.getByText(/Paid \$549/)).toBeInTheDocument();
     expect(screen.queryByText("You are registered")).not.toBeInTheDocument();
   });
 

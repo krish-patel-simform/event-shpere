@@ -5,7 +5,7 @@ import {
   formatFeeStart,
   STATUS_BADGE,
 } from "../utils/platform-fee-display";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 
 const TH = "px-4 py-2.5 font-semibold";
 
@@ -63,7 +63,7 @@ export function FeeHistoryTable({
                   return (
                     <tr key={fee.id} className="border-t border-line">
                       <td className="px-4 py-3 font-semibold">
-                        {formatRupees(fee.feeAmount, { fixed: true })}
+                        {formatMoney(fee.feeAmount, { fixed: true })}
                       </td>
                       <td className="px-4 py-3">
                         {formatFeeStart(fee.effectiveFrom)}
@@ -85,7 +85,7 @@ export function FeeHistoryTable({
                             Cancel change
                             <span className="sr-only">
                               {" "}
-                              to {formatRupees(fee.feeAmount)} from{" "}
+                              to {formatMoney(fee.feeAmount)} from{" "}
                               {formatFeeStart(fee.effectiveFrom)}
                             </span>
                           </button>

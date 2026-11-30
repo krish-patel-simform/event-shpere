@@ -18,11 +18,11 @@ export type PaymentIntentStatus = Stripe.PaymentIntent.Status;
 export type PaymentIntentView = {
   id: string;
   status: PaymentIntentStatus;
-  /** What was asked of the buyer, in the smallest unit (paise). */
+  /** What was asked of the buyer, in the smallest unit (cents). */
   amount: number;
   /** What Stripe really collected so far. The webhook compares it with our `total_amount`. */
   amountReceived: number;
-  /** Lowercase, as Stripe writes it (`inr`). */
+  /** Lowercase, as Stripe writes it (`usd`). */
   currency: string;
   customerId: string | null;
   /** The platform fee Stripe will keep. Null when none was set. */
@@ -80,9 +80,9 @@ export type CreatePaymentIntentInput = {
   eventId: string;
   /** Set for a session seat: the session the money is for (the event id is still its event's). */
   sessionId?: string;
-  /** `payments.total_amount`: price + platform fee, in paise. Never from the client. */
+  /** `payments.total_amount`: price + platform fee, in cents. Never from the client. */
   amount: number;
-  /** Three capital letters from our row (`INR`); Stripe wants lowercase. */
+  /** Three capital letters from our row (`USD`); Stripe wants lowercase. */
   currency: string;
   customerId: string;
   /** `payments.platform_fee_amount`. 0 = no fee: the field is then left out (Stripe needs > 0). */
@@ -292,7 +292,7 @@ export async function retrieveRefund(
 /** What `charge.refunded` says: which PaymentIntent, and how much of it has gone back IN TOTAL. */
 export type ChargeRefundView = {
   paymentIntentId: string | null;
-  /** The running total refunded on the charge (paise), not just the latest refund. */
+  /** The running total refunded on the charge (cents), not just the latest refund. */
   amountRefunded: number;
 };
 

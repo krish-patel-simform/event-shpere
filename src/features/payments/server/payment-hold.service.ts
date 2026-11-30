@@ -28,9 +28,9 @@ type HoldInput = {
   userId: string;
   /** The organizer PROFILE that is owed the price (`events.organizer_id`). */
   organizerId: string;
-  /** The price in paise, from the event or session row. Never from the client. */
+  /** The price in cents, from the event or session row. Never from the client. */
   itemAmount: number;
-  /** The event's currency. Only the platform fee's currency (INR) can be sold. */
+  /** The event's currency. Only the platform fee's currency (USD) can be sold. */
   currency: string;
   at: Date;
 };

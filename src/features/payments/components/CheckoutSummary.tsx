@@ -1,6 +1,6 @@
 import { Card } from "@/src/core/ui";
 import type { PaymentStatusDto } from "../schemas/payment-checkout.schemas";
-import { formatRupees } from "../utils/platform-fee-money";
+import { formatMoney } from "../utils/platform-fee-money";
 
 type Props = {
   payment: Pick<
@@ -19,11 +19,11 @@ type Props = {
 /**
  * "Order summary": what the buyer pays and where each part goes. The ticket price goes to the
  * organizer, the platform fee stays with EventSphere, and the total is what the card is charged.
- * A payment without a fee has no fee line. All amounts come from our own payment row (paise).
+ * A payment without a fee has no fee line. All amounts come from our own payment row (cents).
  */
 export function CheckoutSummary({ payment, payer }: Props) {
   const { itemAmount, platformFeeAmount, totalAmount, currency } = payment;
-  const total = formatRupees(totalAmount);
+  const total = formatMoney(totalAmount);
 
   return (
     <Card title="Order summary">
@@ -41,13 +41,13 @@ export function CheckoutSummary({ payment, payer }: Props) {
           <Line
             label={payment.session ? "Session seat" : "Event ticket"}
             note="Goes to the organiser"
-            value={formatRupees(itemAmount)}
+            value={formatMoney(itemAmount)}
           />
           {platformFeeAmount > 0 && (
             <Line
               label="Platform fee"
               note="Kept by EventSphere"
-              value={formatRupees(platformFeeAmount)}
+              value={formatMoney(platformFeeAmount)}
             />
           )}
           <div className="border-t border-line pt-3">

@@ -100,7 +100,7 @@ export function speakerNames(session: Pick<SessionDto, "speakers">): string {
     .join(", ");
 }
 
-/** "Included" in the event ticket, or the extra price ("₹500"). */
+/** "Included" in the event ticket, or the extra price ("$500"). */
 export function sessionPrice(session: Pick<SessionDto, "price">): string {
   return session.price === 0 ? "Included" : formatTicketPrice(session.price);
 }

@@ -20,7 +20,7 @@ const api = jest.mocked(paymentApiService);
 beforeEach(() => {
   jest.resetAllMocks();
   api.getCurrentPlatformFee.mockResolvedValue({
-    currency: "INR",
+    currency: "USD",
     feeAmount: 5000,
     effectiveFrom: "2026-11-01T00:00:00.000Z",
   });
@@ -45,7 +45,7 @@ describe("How you get paid: the platform fee", () => {
     renderScenario("active");
 
     expect(screen.getByText("Loading the platform fee")).toBeInTheDocument();
-    expect(await screen.findByText("₹50")).toBeInTheDocument();
+    expect(await screen.findByText("$50")).toBeInTheDocument();
     expect(
       screen.queryByText("Loading the platform fee"),
     ).not.toBeInTheDocument();
@@ -53,13 +53,13 @@ describe("How you get paid: the platform fee", () => {
 
   it("shows whatever fee the API says now, not a fixed one", async () => {
     api.getCurrentPlatformFee.mockResolvedValue({
-      currency: "INR",
+      currency: "USD",
       feeAmount: 7550,
       effectiveFrom: "2026-11-25T00:00:00.000Z",
     });
     renderScenario("active");
 
-    expect(await screen.findByText("₹75.50")).toBeInTheDocument();
+    expect(await screen.findByText("$75.50")).toBeInTheDocument();
   });
 
   it("says so when no fee is set yet", async () => {

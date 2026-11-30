@@ -1,6 +1,6 @@
 "use client";
 
-import { formatRupees } from "@/src/features/payments";
+import { formatMoney } from "@/src/features/payments";
 import type { RegistrationRefundDto } from "../schemas/registrations.schemas";
 
 /**
@@ -14,7 +14,7 @@ export function RefundNote({
   refund: RegistrationRefundDto | null | undefined;
 }) {
   if (!refund) return null;
-  const amount = formatRupees(refund.amount);
+  const amount = formatMoney(refund.amount);
   return (
     <p role="status" className="text-sm text-muted">
       {refund.status === "pending"

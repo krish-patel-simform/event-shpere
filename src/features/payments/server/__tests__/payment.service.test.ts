@@ -22,7 +22,7 @@ const admin = { id: "5d1c3a4b-7e8f-4a1b-9c2d-3e4f5a6b7c8d" };
 function feeRow(overrides: Partial<PlatformFeeRow> = {}): PlatformFeeRow {
   return {
     id: "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10",
-    currency: "INR",
+    currency: "USD",
     feeAmount: 5000,
     effectiveFrom: new Date("2026-11-01T00:00:00.000Z"),
     createdBy: admin.id,
@@ -74,7 +74,7 @@ describe("paymentService.listPlatformFees", () => {
 
     const result = await service.listPlatformFees();
 
-    expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("INR", NOW);
+    expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("USD", NOW);
     expect(result.current?.id).toBe(current.id);
     expect(result.history.map((fee) => [fee.feeAmount, fee.status])).toEqual([
       [6000, "scheduled"],
@@ -114,15 +114,15 @@ describe("paymentService.getCurrentPlatformFee", () => {
     expect(await service.getCurrentPlatformFee()).toBeNull();
   });
 
-  it("answers the fee in force at 'now', for INR", async () => {
+  it("answers the fee in force at 'now', for USD", async () => {
     const findFeeInForce = jest.fn().mockResolvedValue(feeRow());
     const { service } = setup({ findFeeInForce });
 
     const result = await service.getCurrentPlatformFee();
 
-    expect(findFeeInForce).toHaveBeenCalledWith("INR", NOW);
+    expect(findFeeInForce).toHaveBeenCalledWith("USD", NOW);
     expect(result).toEqual({
-      currency: "INR",
+      currency: "USD",
       feeAmount: 5000,
       effectiveFrom: "2026-11-01T00:00:00.000Z",
     });
@@ -144,13 +144,13 @@ describe("paymentService.getCurrentPlatformFee", () => {
 });
 
 describe("paymentService.createPlatformFee", () => {
-  it("adds a fee that starts now, in INR, created by the signed-in admin", async () => {
+  it("adds a fee that starts now, in USD, created by the signed-in admin", async () => {
     const { service, paymentRepository } = setup();
 
     const fee = await service.createPlatformFee({ feeAmount: 5000 }, admin);
 
     expect(paymentRepository.insertFee).toHaveBeenCalledWith({
-      currency: "INR",
+      currency: "USD",
       feeAmount: 5000,
       effectiveFrom: NOW,
       createdBy: admin.id,

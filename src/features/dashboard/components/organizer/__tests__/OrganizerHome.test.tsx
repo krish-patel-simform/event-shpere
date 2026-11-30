@@ -89,7 +89,7 @@ describe("OrganizerHome with the sample data", () => {
       within(table).getByText("3–5 Dec · Pune · Free"),
     ).toBeInTheDocument();
     expect(
-      within(table).getByText("9–10 Jan · Pune · ₹2,500"),
+      within(table).getByText("9–10 Jan · Pune · $2,500"),
     ).toBeInTheDocument();
     expect(within(table).getByText("180 / 300")).toBeInTheDocument();
     expect(within(table).getByText("138 / 150")).toBeInTheDocument();

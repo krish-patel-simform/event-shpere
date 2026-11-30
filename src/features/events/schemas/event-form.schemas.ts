@@ -47,7 +47,7 @@ const eventFormFields = z.object({
       (value) => value === "" || (/^\d+$/.test(value) && Number(value) > 0),
       "Capacity must be a whole number above 0",
     ),
-  /** In rupees; 0 = free. */
+  /** In dollars; 0 = free. */
   ticketPrice: z
     .string()
     .trim()
@@ -127,9 +127,9 @@ export function eventToFormValues(event: ManagedEvent): EventFormValues {
 export const toIsoWithOffset = (date: string, time: string) =>
   `${date}T${time}:00${IST_OFFSET}`;
 
-/** Rupees as typed ("499.50") → paise (49950). Rounded, because 0.07 * 100 is 7.000000000000001. */
-export const rupeesToPaise = (rupees: string) =>
-  Math.round(Number(rupees) * 100);
+/** Dollars as typed ("499.50") → cents (49950). Rounded, because 0.07 * 100 is 7.000000000000001. */
+export const dollarsToCents = (dollars: string) =>
+  Math.round(Number(dollars) * 100);
 
 /**
  * The body of POST /api/events. An empty venue or capacity is left out (not sent as ""), and the
@@ -145,7 +145,7 @@ export function toCreateEventRequest(
     timezone: "Asia/Kolkata",
     ...(values.venueId ? { venueId: values.venueId } : {}),
     ...(values.capacity ? { capacity: Number(values.capacity) } : {}),
-    ticketPrice: rupeesToPaise(values.ticketPrice),
+    ticketPrice: dollarsToCents(values.ticketPrice),
   };
 }
 
@@ -162,6 +162,6 @@ export function toUpdateEventRequest(
     endAt: toIsoWithOffset(values.endDate, values.endTime),
     venueId: values.venueId || null,
     capacity: values.capacity ? Number(values.capacity) : null,
-    ticketPrice: rupeesToPaise(values.ticketPrice),
+    ticketPrice: dollarsToCents(values.ticketPrice),
   };
 }

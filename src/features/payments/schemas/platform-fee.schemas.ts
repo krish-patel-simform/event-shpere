@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-// Money is an integer in paise, like everywhere else (docs/payments-schema.md).
+// Money is an integer in cents, like everywhere else (docs/payments-schema.md).
 
-/** Paid events are INR only for now, so the fee is too. The client never sends a currency. */
-export const PLATFORM_FEE_CURRENCY = "INR";
+/** Paid events are USD only for now (a US Stripe account), so the fee is too. The client never sends a currency. */
+export const PLATFORM_FEE_CURRENCY = "USD";
 
 /**
- * The most a fee may be: ₹1,000. A guard against a typo (typing rupees where paise are
+ * The most a fee may be: $1,000. A guard against a typo (typing dollars where cents are
  * expected, so 5000 instead of 50): the fee is charged on every ticket.
  */
 export const PLATFORM_FEE_MAX_AMOUNT = 100_000;
@@ -21,11 +21,11 @@ export const createPlatformFeeBodySchema = z.object({
   // 0 is allowed: it switches the fee off.
   feeAmount: z
     .number("Fee must be a number")
-    .int("Fee must be a whole number of paise")
+    .int("Fee must be a whole number of cents")
     .min(0, "Fee cannot be negative")
     .max(
       PLATFORM_FEE_MAX_AMOUNT,
-      `Fee cannot be above ${PLATFORM_FEE_MAX_AMOUNT} paise (₹${PLATFORM_FEE_MAX_AMOUNT / 100})`,
+      `Fee cannot be above ${PLATFORM_FEE_MAX_AMOUNT} cents ($${PLATFORM_FEE_MAX_AMOUNT / 100})`,
     ),
   // Left out = takes effect now. Given = scheduled; the service refuses a time in the past.
   effectiveFrom: z.iso.datetime({ offset: true }).optional(),

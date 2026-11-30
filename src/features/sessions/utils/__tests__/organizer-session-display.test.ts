@@ -80,7 +80,7 @@ describe("sessionPrice", () => {
     expect(sessionPrice(talk)).toBe("Included");
   });
 
-  it("shows paise as rupees", () => {
-    expect(sessionPrice(workshop)).toBe("₹499.50");
+  it("shows cents as dollars", () => {
+    expect(sessionPrice(workshop)).toBe("$499.50");
   });
 });

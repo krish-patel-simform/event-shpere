@@ -20,7 +20,7 @@ export type AttendeeEvent = {
   startsAt: string;
   endsAt: string;
   city: string;
-  /** Ticket price in rupees; 0 = free. */
+  /** Ticket price in dollars; 0 = free. */
   priceInr: number;
   sessionsBooked: number;
   status: "registered" | "cancelled";

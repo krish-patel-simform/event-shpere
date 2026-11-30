@@ -62,7 +62,7 @@ describe("eventService.createEvent", () => {
         venueId: null,
         capacity: null,
         ticketPrice: 0,
-        currency: "INR",
+        currency: "USD",
         timezone: "Asia/Kolkata",
       }),
     );

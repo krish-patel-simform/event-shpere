@@ -18,7 +18,7 @@ const paymentOf = (over: Partial<PaymentStatusDto> = {}): PaymentStatusDto => ({
   itemAmount: 150000,
   platformFeeAmount: 5000,
   totalAmount: 155000,
-  currency: "INR",
+  currency: "USD",
   status: "pending",
   expired: false,
   expiresAt: inSeconds(15 * 60),
@@ -130,14 +130,14 @@ describe("Checkout: the form", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Pay ₹1,550 to confirm your ticket for DevFest Gujarat 2027.",
+        "Pay $1,550 to confirm your ticket for DevFest Gujarat 2027.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("15:00");
     expect(screen.getByText("Event ticket")).toBeInTheDocument();
-    expect(screen.getByText("₹1,500")).toBeInTheDocument();
-    expect(screen.getByText("₹50")).toBeInTheDocument();
-    expect(payButton()).toHaveTextContent("Pay ₹1,550");
+    expect(screen.getByText("$1,500")).toBeInTheDocument();
+    expect(screen.getByText("$50")).toBeInTheDocument();
+    expect(payButton()).toHaveTextContent("Pay $1,550");
     expect(
       screen.getByText(/EventSphere never sees your card number/),
     ).toBeInTheDocument();
@@ -414,7 +414,7 @@ describe("Checkout: what the server says", () => {
       screen.getByRole("heading", { level: 1, name: "You are registered" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Paid ₹1,550. Your ticket is ready."),
+      screen.getByText("Paid $1,550. Your ticket is ready."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View ticket" })).toHaveAttribute(
       "href",
@@ -440,7 +440,7 @@ describe("Checkout: what the server says", () => {
     expect(
       screen.getByRole("heading", { name: "We could not keep your seat" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/returning the full ₹1,550/)).toBeInTheDocument();
+    expect(screen.getByText(/returning the full \$1,550/)).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "You are registered" }),
     ).not.toBeInTheDocument();
@@ -461,7 +461,7 @@ describe("Checkout: what the server says", () => {
       screen.getByRole("heading", { name: "Your payment was refunded" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/The full ₹1,550 was returned/),
+      screen.getByText(/The full \$1,550 was returned/),
     ).toBeInTheDocument();
   });
 

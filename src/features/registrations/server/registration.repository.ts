@@ -78,7 +78,7 @@ export type SessionForBooking = {
   startAt: Date | null;
   endAt: Date | null;
   requiresRegistration: boolean;
-  /** Paise on top of the event ticket; 0 = included. */
+  /** Cents on top of the event ticket; 0 = included. */
   price: number;
   hallCapacity: number | null;
 };
@@ -98,7 +98,7 @@ export type RegistrationPayment = Pick<
   | "expiresAt"
   | "refundedAmount"
 > & {
-  /** A refund that is owed and not confirmed yet (paise); null when there is none. */
+  /** A refund that is owed and not confirmed yet (cents); null when there is none. */
   pendingRefundAmount: number | null;
 };
 

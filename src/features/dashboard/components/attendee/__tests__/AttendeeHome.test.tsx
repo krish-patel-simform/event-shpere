@@ -46,7 +46,7 @@ describe("AttendeeHome with the sample data", () => {
       screen.getByText("3–5 Dec · Pune · Free · 3 sessions booked"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("14 Nov · Pune · ₹1,500 · 2 sessions booked"),
+      screen.getByText("14 Nov · Pune · $1,500 · 2 sessions booked"),
     ).toBeInTheDocument();
     expect(screen.getByText("Event cancelled")).toBeInTheDocument();
     expect(

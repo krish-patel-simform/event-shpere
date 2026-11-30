@@ -28,7 +28,7 @@ export type RegistrationCardEvent = {
   startAt: string;
   endAt: string;
   timezone: string;
-  /** Paise: 0 = free. */
+  /** Cents: 0 = free. */
   ticketPrice: number;
   /** Seats still free (not registered, not held by someone paying). null = no limit. */
   seatsLeft: number | null;
