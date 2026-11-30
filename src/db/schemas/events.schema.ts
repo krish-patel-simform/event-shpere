@@ -63,6 +63,16 @@ export const registrationStatusEnum = pgEnum("registration_status", [
   "pending_payment",
 ]);
 
+// What an EVENT registration is, apart from where it is in its life (registration_status):
+// standard = an ordinary ticket, free or paid, and it takes one seat of the event's capacity;
+// complimentary = a speaker's ticket (speaker, moderator or host of a session of the event). It
+// never takes a seat, so a full event can still let its speakers in and a speaker who registers
+// early does not push a paying guest out.
+export const ticketKindEnum = pgEnum("ticket_kind", [
+  "standard",
+  "complimentary",
+]);
+
 export const checkInMethodEnum = pgEnum("check_in_method", [
   "qr_scan",
   "manual",
@@ -348,6 +358,10 @@ export const eventRegistrationsTable = pgTable(
       .notNull()
       .references(() => usersTable.id, { onDelete: "restrict" }),
     status: registrationStatusEnum("status").notNull().default("registered"),
+    // standard counts against the event's capacity; complimentary (a speaker's ticket) does not.
+    // Set when the person registers, so a speaker who is removed from the event later keeps the
+    // ticket they were given (the event can then go slightly over its capacity).
+    ticketKind: ticketKindEnum("ticket_kind").notNull().default("standard"),
     // Random, unambiguous characters (no 0/O, 1/I), e.g. EVT-7K3Q9P. Inside the QR code.
     ticketCode: varchar("ticket_code", { length: 32 }).notNull().unique(),
     // Reset to now when someone re-registers after cancelling (the same row flips back).
