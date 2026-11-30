@@ -238,7 +238,7 @@ speaker's, so it becomes `complimentary`. Speakers of a FREE event who registere
 
 `0017_overconfident_firebrand` is **applied** (2026-11-27).
 
-`0018_condemned_red_ghost` (2026-11-27, **not applied yet**: read it, then `pnpm db:migrate`): adds the
+`0018_condemned_red_ghost` (2026-11-27, applied): adds the
 `partially_refunded` payment status, the `refund_reason` and `refund_status` enums and the `refunds` table with
 its two indexes, and rewrites the two payment checks above. **The two checks compare `status::text`** because
 Postgres refuses to use a value added with `ALTER TYPE` in the same transaction that added it; the checks would

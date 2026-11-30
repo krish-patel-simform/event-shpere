@@ -18,12 +18,13 @@ every payment, event tickets and session seats alike (changed 2026-11-27) · the
 
 ## Start here (handoff for a new session, written 2026-11-27)
 
-**Where we are (updated 2026-11-27, after Phase 5).** Phases 0 to 6 are built and unit-tested,
+**Where we are (updated 2026-11-30, after Phase 7).** Phases 0 to 6 are built and unit-tested,
 including paid SESSION seats with the same platform fee (Phase 5, migration `0016` applied), speakers'
 complimentary tickets that take no seat (`ticket_kind`, migration `0017` applied), **cancel and refund
-(Phase 7, migration `0018` written but not applied yet)**, and the checkout screens are done (Slice 6a to 6e in the status table below). **Nothing has been run end to end against real Stripe
-yet**: the first two real test payments only exposed that the local webhook listener forwarded
-nothing (a bare `stripe listen`). Quality gate at this point: typecheck clean, lint with only 3 old
+(Phase 7, migration `0018` applied; a user's seat refund was confirmed on Stripe test mode by the refund job on
+2026-11-30)**, and the checkout screens are done (Slice 6a to 6e in the status table below). **Not yet seen on real
+Stripe:** the `charge.refunded` webhook path and an organizer's full refund. The first two real test payments only
+exposed that the local webhook listener forwarded nothing (a bare `stripe listen`). Quality gate at this point: typecheck clean, lint with only 3 old
 warnings, 426 suites and about 6,620 tests passing (one `EventOverview` test can time out when the
 whole suite runs at once and passes alone). Slices 0 to 6e are committed on `feature/payment-gateway`;
 Phase 5 is NOT committed yet.
@@ -434,7 +435,11 @@ after expiry, seat taken by someone else) ends in a refund, not a double booking
 
 ## Phase 7: Cancel and refund
 
-**Built 2026-11-27 (unit-tested, NOT run on real Stripe; migration `0018` not applied yet).**
+**Built 2026-11-27 (unit-tested); migration `0018` applied. First real Stripe check 2026-11-30:** a user's cancel
+of a paid session seat was refunded and the job confirmed it (the local `stripe listen` had closed, so the
+`charge.refunded` webhook did not arrive; until the webhook or the job confirms, the refund row stays `pending`
+and the payment stays `succeeded`, which is by design). **Not seen on real Stripe yet:** the `charge.refunded`
+webhook path, an organizer's full refund (price and fee), and `refund.failed`.
 
 - **New table `refunds`** (one row per refund, pointing to its payment) and a new payment status
   **`partially_refunded`** (see [payments-schema.md](payments-schema.md)). The payment keeps `refunded_amount`
@@ -447,7 +452,10 @@ after expiry, seat taken by someone else) ends in a refund, not a double booking
 - **Organizer cancels an event or session** (`eventService.cancelEvent`, `sessionService.cancelSession`): the
   repository runs a hook inside the cancel's transaction that inserts a `pending` refund of the **whole total** for
   every succeeded payment of the event (tickets and seats) or the session (seats). The first 10 are sent right
-  after the commit; the job sends the rest.
+  after the commit; the job sends the rest. The organizer can cancel only before the event (or session) has started
+  (409 `EVENT_STARTED` / `SESSION_STARTED`) and only while the event's registration is open, the same window as a user
+  cancelling (409 `CANCELLATION_CLOSED`; no closing time means the event start). An unscheduled session has no start
+  and can still be cancelled.
 - **The job** `GET /api/cron/payments/process-refunds` (secret-protected like `expire-holds`, daily at 04:00 UTC in
   `vercel.json`; on the free Vercel plan call it by hand when in a hurry) sends pending refunds a batch of 25 at a
   time and asks Stripe about the ones already sent, which confirms a refund whose webhook was lost.
@@ -461,7 +469,7 @@ after expiry, seat taken by someone else) ends in a refund, not a double booking
   "Part of your payment was refunded" result.
 - `pnpm stripe:listen` now forwards `charge.refunded` and `refund.failed`.
 
-**Left for later:** run it once on real Stripe; a held seat is not released when the organizer cancels (a late
+**Left for later:** try the webhook path and the organizer's full refund on real Stripe; a held seat is not released when the organizer cancels (a late
 payment is refunded by the settlement, the sweep ends the hold); an organizer cancelling while a user's own refund
 is still pending keeps the user's price-only amount; the refund of a payment the organizer cancelled shows
 "failed" rows only in the database until Phase 8's admin list; notifying attendees is the notifications module.
@@ -618,8 +626,8 @@ This table was last brought up to date on 2026-11-27 (see "Start here" above for
 | Phase 6: hold expiry, daily sweep (also settles lost payments) | Done and unit-tested                                     |
 | "Ask Stripe" sync, duplicate and stray refunds, delivery logs  | Done and unit-tested                                     |
 | Phase 5 (session seats, same fee), migration `0016`            | Built and unit-tested; `0016` applied; not on Stripe     |
-| Speakers take no seat (`ticket_kind`), migration `0017`        | Built and unit-tested; `0017` not applied yet            |
-| Phase 7 (cancel and refund), migration `0018`                  | Built and unit-tested; `0018` not applied; not on Stripe |
+| Speakers take no seat (`ticket_kind`), migration `0017`        | Built and unit-tested; `0017` applied                    |
+| Phase 7 (cancel and refund), migration `0018`                  | Built; `0018` applied; user seat refund confirmed by job |
 | Phase 8 (history), 9, 10                                       | Not started (9 partly covered by the sync and the sweep) |
 
 ## Status tracking
@@ -635,14 +643,14 @@ Update this table as phases are verified (same habit as the requirements catalog
 | 2C    | Done        | 2026-11-26. List, add, remove, same-card check, `/saved-cards` page, 3-D Secure return. Not tried against real Stripe yet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 3     | Server done | 2026-11-26. Seat hold in `register`, `POST /api/me/payments/:id/intent`, `GET`, `POST …/cancel`. Checkout UI: 6a done (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 4     | Server done | 2026-11-26. `POST /api/webhooks/stripe-payment` confirms, refunds a late payment with no seat. Return page still to do (Slice 6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 5     | Built       | 2026-11-27. Session seats: the same flow and the SAME platform fee, event speakers book free, held seats counted everywhere, migration `0016` (not applied yet). Unit-tested, not run on real Stripe. Details in "Phase 5" above                                                                                                                                                                                                                                                                                                                                                                           |
+| 5     | Built       | 2026-11-27. Session seats: the same flow and the SAME platform fee, event speakers book free, held seats counted everywhere, migration `0016` (applied). Unit-tested, not run on real Stripe. Details in "Phase 5" above                                                                                                                                                                                                                                                                                                                                                                                   |
 | 6     | Server done | 2026-11-26. Lazy release, `GET /api/cron/payments/expire-holds` (daily on Hobby), late-payment refund. Not tried on real Stripe yet                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 6a    | Done        | 2026-11-27. Checkout screens: countdown, card picker, summary, every state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 6b    | Done        | 2026-11-27. `/events/[slug]/checkout/[paymentId]` wired: API, Stripe.js, webhook polling, 3-D Secure return. Not tried on real Stripe                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 6c    | Done        | 2026-11-27. Register goes to checkout; "Payment pending" + "Complete payment" on the event card and My tickets. Session seats still say `PAYMENT_NOT_AVAILABLE_YET` (phase 5)                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 6e    | Done        | 2026-11-27. A lost webhook can no longer leave a paid buyer without a ticket: shared `settleSucceeded` (webhook + sync + daily sweep), `POST /api/me/payments/:id/sync` ("ask Stripe", auto after 30 s and on "Check again", and once when an ended payment is opened), the sweep SETTLES a succeeded intent instead of skipping it, "hold ended" never replaces a payment in flight. Duplicate payments (a second payment for a ticket that exists, or a stray old intent) are refunded in full. Webhook deliveries are logged; webhook paths are exempt from the global rate limit; `pnpm stripe:listen` |
 | 6d    | Done        | 2026-11-27. Public event pages count held seats: `seatsLeft` excludes them, `seatsHeld` says how many; "All seats taken or held" instead of "Sold out"; same hold rule as registering (`event-seats.repository.ts`). Public pages are CDN-cached up to 90 s, so the number is approximate; the click is exact (`EVENT_FULL`)                                                                                                                                                                                                                                                                               |
-| 7     | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 7     | Built       | 2026-11-27 built, 2026-11-30 first real run. Cancel and refund: `refunds` table, `partially_refunded`, user cancel returns the price only, organizer cancel returns the total (only before the start and while registration is open), job `process-refunds`, webhooks `charge.refunded` and `refund.failed`. Migration `0018` applied. A user's seat refund was confirmed by the job on Stripe test mode. Still to try: the webhook path, the organizer's full refund, `refund.failed`                                                                                                                     |
 | 8     | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 9     | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 10    | Not started |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
