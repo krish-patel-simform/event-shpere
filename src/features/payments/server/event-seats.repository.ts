@@ -1,24 +1,15 @@
 import "server-only";
-import { and, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "../../../db/dbClient";
-import { eventRegistrationsTable, paymentsTable } from "../../../db/schemas";
+import {
+  heldEventSeat as heldSeat,
+  heldSessionSeat,
+} from "../../../db/seat-holds";
+import {
+  eventRegistrationsTable,
+  sessionRegistrationsTable,
+} from "../../../db/schemas";
 import type { DbTransaction } from "./payment-checkout.repository";
-
-/**
- * A seat that is HELD while its buyer pays: a `pending_payment` registration whose payment is still
- * `pending` and whose hold has not ended at `at`. Written once and used by the seat count and by
- * the held-seat count below, so "held" can never mean two things. A hold that has ended no longer
- * matches even before anything released it (lazy release), so the seat is free the moment the
- * hold runs out.
- */
-function heldSeat(at: Date): SQL {
-  return sql`(${eventRegistrationsTable.status} = 'pending_payment' and exists (
-    select 1 from ${paymentsTable}
-    where ${paymentsTable.eventRegistrationId} = ${eventRegistrationsTable.id}
-      and ${paymentsTable.status} = 'pending'
-      and ${paymentsTable.expiresAt} > ${at.toISOString()}::timestamptz
-  ))`;
-}
 
 /**
  * THE ONE definition of "a seat", shared by registering (registrations feature), by the payment
@@ -29,7 +20,8 @@ function heldSeat(at: Date): SQL {
 export const eventSeatsRepository = {
   /**
    * Seats taken for an event at `at`: every `registered` registration, plus every held one (see
-   * `heldSeat`).
+   * `heldSeat`), but ONLY standard tickets. A complimentary ticket (a speaker's) never takes a
+   * seat, so it is not counted: a full event still lets its speakers in.
    *
    * `excludeRegistrationId` leaves one registration out: the webhook asks "is there room for THIS
    * one?" and must not count the registration it is deciding about.
@@ -48,10 +40,42 @@ export const eventSeatsRepository = {
       .where(
         and(
           eq(eventRegistrationsTable.eventId, eventId),
+          eq(eventRegistrationsTable.ticketKind, "standard"),
           options.excludeRegistrationId
             ? ne(eventRegistrationsTable.id, options.excludeRegistrationId)
             : undefined,
           or(eq(eventRegistrationsTable.status, "registered"), heldSeat(at)),
+        ),
+      );
+    return row?.n ?? 0;
+  },
+
+  /**
+   * Seats taken in one session at `at`: every `registered` seat plus every held one. The same rule
+   * as `countSeatsTaken`, for a session (the hall's capacity is the limit). Run it inside the
+   * transaction that holds the EVENT lock (booking a session takes it too).
+   *
+   * `excludeRegistrationId` leaves one seat out, for the webhook's "is there room for THIS one?".
+   */
+  async countSessionSeatsTaken(
+    tx: DbTransaction,
+    sessionId: string,
+    at: Date,
+    options: { excludeRegistrationId?: string } = {},
+  ): Promise<number> {
+    const [row] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(sessionRegistrationsTable)
+      .where(
+        and(
+          eq(sessionRegistrationsTable.sessionId, sessionId),
+          options.excludeRegistrationId
+            ? ne(sessionRegistrationsTable.id, options.excludeRegistrationId)
+            : undefined,
+          or(
+            eq(sessionRegistrationsTable.status, "registered"),
+            heldSessionSeat(at),
+          ),
         ),
       );
     return row?.n ?? 0;

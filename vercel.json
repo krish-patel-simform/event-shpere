@@ -4,6 +4,10 @@
     {
       "path": "/api/cron/payments/expire-holds",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/payments/process-refunds",
+      "schedule": "0 4 * * *"
     }
   ]
 }

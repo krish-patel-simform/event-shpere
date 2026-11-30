@@ -31,11 +31,14 @@ const cancelled: PaymentStatusDto = {
   currency: "INR",
   failureMessage: null,
   registrationStatus: "cancelled",
+  refundedAmount: 0,
+  kind: "event_ticket",
   event: {
     id: "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10",
     slug: "fintech-forum",
     title: "Fintech Forum",
   },
+  session: null,
 };
 
 beforeEach(() => {

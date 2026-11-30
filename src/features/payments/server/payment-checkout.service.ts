@@ -43,6 +43,7 @@ export type PaymentCheckoutServiceDeps = {
     | "swapPaymentIntent"
     | "markCancelled"
     | "cancelPendingRegistration"
+    | "cancelPendingSessionRegistration"
   >;
   payoutAccountRepository: Pick<PayoutAccountRepository, "findByOrganizerId">;
   customers: Pick<StripeCustomerService, "getOrCreateStripeCustomer">;
@@ -81,8 +82,13 @@ function toStatusDto(details: PaymentDetails, at: Date): PaymentStatusDto {
     totalAmount: payment.totalAmount,
     currency: payment.currency,
     failureMessage: payment.failureReason,
+    refundedAmount: payment.refundedAmount,
     registrationStatus: details.registrationStatus,
+    kind: payment.kind,
     event: { id: event.id, slug: event.slug, title: event.title },
+    session: details.session
+      ? { id: details.session.id, title: details.session.title }
+      : null,
   };
 }
 
@@ -183,6 +189,7 @@ export function createPaymentCheckoutService({
       if (
         !intentId ||
         payment.status === "succeeded" ||
+        payment.status === "partially_refunded" ||
         payment.status === "refunded"
       ) {
         return toStatusDto(details, now());
@@ -240,7 +247,11 @@ export function createPaymentCheckoutService({
       const { payment, event } = details;
       const at = now();
 
-      if (payment.status === "succeeded" || payment.status === "refunded") {
+      if (
+        payment.status === "succeeded" ||
+        payment.status === "partially_refunded" ||
+        payment.status === "refunded"
+      ) {
         throw alreadyPaid();
       }
       if (
@@ -255,6 +266,22 @@ export function createPaymentCheckoutService({
       }
       if (event.endAt <= at) {
         throw new ConflictError("EVENT_ENDED", "This event is over");
+      }
+      // A session seat is also refused once its session was cancelled or has started (booking
+      // stops there). Money that still arrives is refunded by the webhook.
+      if (details.session) {
+        if (details.session.status !== "scheduled") {
+          throw new ConflictError(
+            "SESSION_CANCELLED",
+            "This session was cancelled",
+          );
+        }
+        if (details.session.startAt && details.session.startAt <= at) {
+          throw new ConflictError(
+            "SESSION_STARTED",
+            "Booking is closed: this session has already started",
+          );
+        }
       }
 
       // The organizer's OPEN account right now: it may have changed since the hold started.
@@ -301,6 +328,7 @@ export function createPaymentCheckoutService({
           paymentId: payment.id,
           userId: actor.id,
           eventId: event.id,
+          sessionId: details.session?.id,
           amount: payment.totalAmount,
           currency: payment.currency,
           customerId,
@@ -390,6 +418,13 @@ export function createPaymentCheckoutService({
           await checkoutRepository.cancelPendingRegistration(
             tx,
             locked.eventRegistrationId,
+            at,
+          );
+        }
+        if (locked.sessionRegistrationId) {
+          await checkoutRepository.cancelPendingSessionRegistration(
+            tx,
+            locked.sessionRegistrationId,
             at,
           );
         }

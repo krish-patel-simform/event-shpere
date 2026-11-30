@@ -68,6 +68,7 @@ const details = (
     status: "published",
     endAt: new Date(NOW.getTime() + 24 * 60 * MINUTE),
   },
+  session: null,
   ...rest,
 });
 
@@ -107,6 +108,7 @@ function setup() {
       .fn()
       .mockResolvedValue(payment({ status: "cancelled" })),
     cancelPendingRegistration: jest.fn().mockResolvedValue({}),
+    cancelPendingSessionRegistration: jest.fn().mockResolvedValue(true),
   };
   const payoutAccountRepository = {
     findByOrganizerId: jest.fn().mockResolvedValue(openAccount),
@@ -560,6 +562,114 @@ describe("createOrReuseIntent: when Stripe fails", () => {
     await expect(
       service.createOrReuseIntent(actor, PAYMENT_ID),
     ).rejects.toMatchObject({ status: 503, code: "STRIPE_UNAVAILABLE" });
+  });
+});
+
+describe("a paid session seat", () => {
+  const SESSION_ID = "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a";
+  const SEAT_ID = "5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9b";
+
+  /** The seat's payment (₹499 + the ₹50 fee) and its session, which starts in an hour. */
+  const seatDetails = (
+    session: Partial<NonNullable<PaymentDetails["session"]>> = {},
+  ) =>
+    details(
+      {
+        kind: "session_seat",
+        eventRegistrationId: null,
+        sessionRegistrationId: SEAT_ID,
+        itemAmount: 49_900,
+        totalAmount: 54_900,
+      },
+      {
+        registrationId: SEAT_ID,
+        session: {
+          id: SESSION_ID,
+          title: "Building offline-first apps",
+          status: "scheduled",
+          startAt: new Date(NOW.getTime() + HOUR),
+          ...session,
+        },
+      },
+    );
+
+  it("answers the kind and the session, matching the response schema, with no ids of Stripe", async () => {
+    const { service, checkoutRepository } = setup();
+    checkoutRepository.findOwnedDetails.mockResolvedValue(seatDetails());
+
+    const dto = await service.getMyPayment(actor, PAYMENT_ID);
+
+    expect(dto).toMatchObject({
+      kind: "session_seat",
+      itemAmount: 49_900,
+      platformFeeAmount: 5_000,
+      totalAmount: 54_900,
+      event: { slug: "fintech-forum", title: "Fintech Forum" },
+      session: { id: SESSION_ID, title: "Building offline-first apps" },
+    });
+    expect(() => paymentStatusResponseSchema.parse(dto)).not.toThrow();
+    expect(JSON.stringify(dto)).not.toMatch(/pi_|acct_|cus_|user-1|org-1/);
+  });
+
+  it("answers no session for an event ticket", async () => {
+    const { service } = setup();
+
+    await expect(
+      service.getMyPayment(actor, PAYMENT_ID),
+    ).resolves.toMatchObject({ kind: "event_ticket", session: null });
+  });
+
+  it("makes the destination charge WITH the fee and tells Stripe which session it is for", async () => {
+    const { service, gateway, checkoutRepository } = setup();
+    checkoutRepository.findOwnedDetails.mockResolvedValue(seatDetails());
+
+    await service.createOrReuseIntent(actor, PAYMENT_ID);
+
+    expect(gateway.createPaymentIntent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentId: PAYMENT_ID,
+        eventId: EVENT_ID,
+        sessionId: SESSION_ID,
+        amount: 54_900,
+        platformFeeAmount: 5_000,
+        destinationAccountId: ACCOUNT,
+      }),
+    );
+  });
+
+  it.each([
+    ["SESSION_CANCELLED", { status: "cancelled" as const }],
+    ["SESSION_STARTED", { startAt: new Date(NOW.getTime() - MINUTE) }],
+  ])("answers 409 %s and never calls Stripe", async (code, session) => {
+    const { service, gateway, checkoutRepository } = setup();
+    checkoutRepository.findOwnedDetails.mockResolvedValue(seatDetails(session));
+
+    await expect(
+      service.createOrReuseIntent(actor, PAYMENT_ID),
+    ).rejects.toMatchObject({ status: 409, code });
+    expect(gateway.createPaymentIntent).not.toHaveBeenCalled();
+    expect(gateway.retrievePaymentIntent).not.toHaveBeenCalled();
+  });
+
+  it("lets go of the SESSION seat, not an event registration, when the buyer cancels the payment", async () => {
+    const { service, checkoutRepository } = setup();
+    const held = seatDetails();
+    const cancelled = {
+      ...seatDetails(),
+      payment: { ...held.payment, status: "cancelled" as const },
+      registrationStatus: "cancelled" as const,
+    };
+    checkoutRepository.findOwnedDetails
+      .mockResolvedValueOnce(held)
+      .mockResolvedValueOnce(cancelled);
+    checkoutRepository.lockById.mockResolvedValue(held.payment);
+
+    await service.cancelMyPayment(actor, PAYMENT_ID);
+
+    expect(
+      checkoutRepository.cancelPendingSessionRegistration,
+    ).toHaveBeenCalledWith(tx, SEAT_ID, NOW);
+    expect(checkoutRepository.cancelPendingRegistration).not.toHaveBeenCalled();
   });
 });
 

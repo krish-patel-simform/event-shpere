@@ -75,6 +75,7 @@ function setup(holds: Payment[] = [payment("a")]) {
       ),
     markCancelled: jest.fn().mockResolvedValue({}),
     cancelPendingRegistration: jest.fn().mockResolvedValue({}),
+    cancelPendingSessionRegistration: jest.fn().mockResolvedValue(true),
   };
   const gateway = {
     retrievePaymentIntent: jest
@@ -213,6 +214,55 @@ describe("sweepExpiredHolds: releasing a hold", () => {
       "pi_a",
       "abandoned",
     );
+  });
+});
+
+describe("sweepExpiredHolds: a held SESSION seat", () => {
+  const seat = payment("s", {
+    kind: "session_seat",
+    eventRegistrationId: null,
+    sessionRegistrationId: "seat-s",
+    itemAmount: 49_900,
+    totalAmount: 54_900,
+  });
+
+  it("frees the seat of the session, not an event registration, and cancels the intent after the commit", async () => {
+    const { service, checkoutRepository, gateway } = setup([seat]);
+
+    await expect(service.sweepExpiredHolds()).resolves.toMatchObject({
+      found: 1,
+      released: 1,
+    });
+
+    expect(checkoutRepository.markCancelled).toHaveBeenCalledWith(tx, "s");
+    expect(
+      checkoutRepository.cancelPendingSessionRegistration,
+    ).toHaveBeenCalledWith(tx, "seat-s", NOW);
+    expect(checkoutRepository.cancelPendingRegistration).not.toHaveBeenCalled();
+    expect(gateway.cancelPaymentIntent).toHaveBeenCalledWith(
+      "pi_s",
+      "abandoned",
+    );
+  });
+
+  it("settles a seat whose payment succeeded on Stripe but whose webhook was lost, instead of releasing it", async () => {
+    const { service, checkoutRepository, gateway, settlement } = setup([seat]);
+    gateway.retrievePaymentIntent.mockResolvedValue({
+      ...intent("succeeded", "pi_s"),
+      metadata: { paymentId: "s" },
+    });
+
+    await expect(service.sweepExpiredHolds()).resolves.toMatchObject({
+      settled: 1,
+      released: 0,
+    });
+
+    expect(settlement.settleSucceeded).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentId: "s", source: { kind: "sync" } }),
+    );
+    expect(
+      checkoutRepository.cancelPendingSessionRegistration,
+    ).not.toHaveBeenCalled();
   });
 });
 

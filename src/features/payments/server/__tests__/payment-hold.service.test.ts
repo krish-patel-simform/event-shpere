@@ -63,6 +63,7 @@ const payment = (overrides: Partial<Payment> = {}): Payment =>
 function setup() {
   const checkoutRepository = {
     findPendingForEventRegistration: jest.fn().mockResolvedValue(null),
+    findPendingForSessionRegistration: jest.fn().mockResolvedValue(null),
     countOpenHolds: jest.fn().mockResolvedValue(0),
     insertHold: jest
       .fn()
@@ -99,6 +100,7 @@ describe("holdSeat: a new hold", () => {
 
     expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("INR", NOW);
     expect(checkoutRepository.insertHold).toHaveBeenCalledWith(tx, {
+      kind: "event_ticket",
       userId: "user-1",
       organizerId: "org-1",
       eventRegistrationId: "reg-1",
@@ -322,5 +324,154 @@ describe("findLiveHold and releaseHold", () => {
     );
     await service.releaseHold(tx, "reg-1");
     expect(checkoutRepository.markCancelled).not.toHaveBeenCalled();
+  });
+});
+
+describe("holdSessionSeat: a seat in a paid session", () => {
+  const seatInput = {
+    userId: "user-1",
+    organizerId: "org-1",
+    sessionRegistrationId: "seat-1",
+    itemAmount: 49_900,
+    currency: "INR",
+    at: NOW,
+  };
+  const seatPayment = (overrides: Partial<Payment> = {}) =>
+    payment({
+      kind: "session_seat",
+      eventRegistrationId: null,
+      sessionRegistrationId: "seat-1",
+      itemAmount: 49_900,
+      totalAmount: 54_900,
+      ...overrides,
+    });
+
+  it("carries the SAME platform fee as a ticket and holds the seat for 15 minutes", async () => {
+    const { service, checkoutRepository, paymentRepository } = setup();
+
+    await service.holdSessionSeat(tx, seatInput);
+
+    expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("INR", NOW);
+    expect(checkoutRepository.insertHold).toHaveBeenCalledWith(tx, {
+      kind: "session_seat",
+      userId: "user-1",
+      organizerId: "org-1",
+      sessionRegistrationId: "seat-1",
+      itemAmount: 49_900,
+      platformFeeSettingId: "fee-1",
+      platformFeeAmount: 5_000,
+      currency: "INR",
+      expiresAt: new Date(NOW.getTime() + 15 * MINUTE),
+    });
+  });
+
+  it("looks for the open payment of the SESSION registration, never the event's", async () => {
+    const { service, checkoutRepository } = setup();
+
+    await service.holdSessionSeat(tx, seatInput);
+
+    expect(
+      checkoutRepository.findPendingForSessionRegistration,
+    ).toHaveBeenCalledWith(tx, "seat-1");
+    expect(
+      checkoutRepository.findPendingForEventRegistration,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("hands back the live hold the buyer already has", async () => {
+    const { service, checkoutRepository } = setup();
+    const live = seatPayment();
+    checkoutRepository.findPendingForSessionRegistration.mockResolvedValue(
+      live,
+    );
+
+    await expect(service.holdSessionSeat(tx, seatInput)).resolves.toBe(live);
+    expect(checkoutRepository.insertHold).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "no open payout account",
+      (ctx: ReturnType<typeof setup>) =>
+        ctx.payoutAccountRepository.findByOrganizerId.mockResolvedValue(null),
+      "ORGANIZER_PAYOUT_UNAVAILABLE",
+    ],
+    [
+      "no platform fee set (never charged as 0)",
+      (ctx: ReturnType<typeof setup>) =>
+        ctx.paymentRepository.findFeeInForce.mockResolvedValue(null),
+      "PLATFORM_FEE_NOT_SET",
+    ],
+    [
+      "too many open holds (a ticket hold and a seat hold count together)",
+      (ctx: ReturnType<typeof setup>) =>
+        ctx.checkoutRepository.countOpenHolds.mockResolvedValue(MAX_OPEN_HOLDS),
+      "TOO_MANY_OPEN_HOLDS",
+    ],
+  ])("refuses with 409 for %s", async (_name, arrange, code) => {
+    const ctx = setup();
+    arrange(ctx);
+
+    await expect(
+      ctx.service.holdSessionSeat(tx, seatInput),
+    ).rejects.toMatchObject({ status: 409, code });
+    expect(ctx.checkoutRepository.insertHold).not.toHaveBeenCalled();
+  });
+
+  it("refuses a currency other than the fee's", async () => {
+    const { service, checkoutRepository } = setup();
+
+    await expect(
+      service.holdSessionSeat(tx, { ...seatInput, currency: "USD" }),
+    ).rejects.toMatchObject({ status: 409, code: "CURRENCY_NOT_SUPPORTED" });
+    expect(checkoutRepository.insertHold).not.toHaveBeenCalled();
+  });
+
+  it("extends an ended hold of the same seat when nothing changed, and makes a new payment when the fee changed", async () => {
+    const { service, checkoutRepository } = setup();
+    const ended = seatPayment({ expiresAt: new Date(NOW.getTime() - MINUTE) });
+    checkoutRepository.findPendingForSessionRegistration.mockResolvedValue(
+      ended,
+    );
+    checkoutRepository.extendHold.mockResolvedValue(
+      seatPayment({ expiresAt: new Date(NOW.getTime() + 15 * MINUTE) }),
+    );
+
+    await service.holdSessionSeat(tx, seatInput);
+    expect(checkoutRepository.extendHold).toHaveBeenCalledWith(
+      tx,
+      "pay-1",
+      new Date(NOW.getTime() + 15 * MINUTE),
+    );
+    expect(checkoutRepository.insertHold).not.toHaveBeenCalled();
+
+    checkoutRepository.extendHold.mockClear();
+    checkoutRepository.findPendingForSessionRegistration.mockResolvedValue(
+      seatPayment({
+        expiresAt: new Date(NOW.getTime() - MINUTE),
+        platformFeeAmount: 3_000,
+      }),
+    );
+    await service.holdSessionSeat(tx, seatInput);
+    expect(checkoutRepository.extendHold).not.toHaveBeenCalled();
+    expect(checkoutRepository.markCancelled).toHaveBeenCalledWith(tx, "pay-1");
+    expect(checkoutRepository.insertHold).toHaveBeenCalledTimes(1);
+  });
+
+  it("findLiveSessionHold and releaseSessionHold read the session registration's payment", async () => {
+    const { service, checkoutRepository } = setup();
+    const live = seatPayment();
+    checkoutRepository.findPendingForSessionRegistration.mockResolvedValue(
+      live,
+    );
+
+    await expect(service.findLiveSessionHold(tx, "seat-1", NOW)).resolves.toBe(
+      live,
+    );
+    await service.releaseSessionHold(tx, "seat-1");
+    expect(checkoutRepository.markCancelled).toHaveBeenCalledWith(tx, "pay-1");
+    expect(
+      checkoutRepository.findPendingForEventRegistration,
+    ).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,10 @@ export type SucceededFacts = {
     PaymentIntentView,
     "id" | "amountReceived" | "currency" | "applicationFeeAmount"
   >;
+  /**
+   * The status of the registration the payment pays for: the event registration of a ticket, or
+   * the session registration of a session seat (they share one status enum).
+   */
   registrationStatus: EventRegistration["status"];
   /**
    * Another payment of the same registration succeeded before this one (see
@@ -27,9 +31,15 @@ export type SucceededFacts = {
    * registered ticket, to tell the real payment from a duplicate whose refund is being retried.
    */
   earlierPaymentSucceeded: boolean;
-  /** The event is not cancelled and not over. */
+  /**
+   * What is being bought can still be given: for a ticket the event is not cancelled and not
+   * over; for a session seat also the session is scheduled (not cancelled) and has not started.
+   */
   eventOpen: boolean;
-  /** There is room for THIS registration right now (its own seat not counted). */
+  /**
+   * There is room for THIS registration right now (its own seat not counted): the event's
+   * capacity for a ticket, the hall's capacity for a session seat.
+   */
   seatFree: boolean;
   at: Date;
 };
@@ -83,7 +93,13 @@ export function decideSucceeded(facts: SucceededFacts): SucceededDecision {
       : { kind: "stray_intent" };
   }
 
-  if (payment.status === "refunded") return { kind: "nothing_to_do" };
+  // Money already went back (all or part of it): nothing more to decide for this payment.
+  if (
+    payment.status === "refunded" ||
+    payment.status === "partially_refunded"
+  ) {
+    return { kind: "nothing_to_do" };
+  }
   if (payment.status === "succeeded") {
     if (registrationStatus === "registered") {
       // The real payment (nothing to do), or a duplicate whose refund did not finish.

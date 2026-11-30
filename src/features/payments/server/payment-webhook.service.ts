@@ -15,6 +15,10 @@ import {
   type PaymentCheckoutRepository,
 } from "./payment-checkout.repository";
 import { failureMessageFor } from "./payment-failure-message";
+import {
+  paymentRefundService,
+  type PaymentRefundService,
+} from "./payment-refund.service";
 import { createPaymentSettlementService } from "./payment-settlement.service";
 import * as stripePaymentGateway from "./stripe-payment.gateway";
 import type { VerifiedPaymentEvent } from "./stripe-payment.gateway";
@@ -46,9 +50,18 @@ export type PaymentWebhookDeps = {
     | "registerAfterPayment"
     | "cancelPendingRegistration"
     | "hasEarlierSucceededPayment"
+    | "findSessionRegistrationStatus"
+    | "findSessionIdOfRegistration"
+    | "findSessionFacts"
+    | "findUserEventRegistrationStatus"
+    | "registerSessionAfterPayment"
+    | "cancelPendingSessionRegistration"
     | "recordFailure"
   >;
-  seats: Pick<EventSeatsRepository, "countSeatsTaken">;
+  seats: Pick<
+    EventSeatsRepository,
+    "countSeatsTaken" | "countSessionSeatsTaken"
+  >;
   webhookEventRepository: Pick<
     StripeWebhookEventRepository,
     "recordInTransaction" | "forget"
@@ -56,6 +69,11 @@ export type PaymentWebhookDeps = {
   gateway: Pick<
     typeof stripePaymentGateway,
     "verifyPaymentEvent" | "refundFullPayment"
+  >;
+  /** The money going back: `charge.refunded` and `refund.failed` are handled there. */
+  refunds: Pick<
+    PaymentRefundService,
+    "applyChargeRefunded" | "applyRefundFailed"
   >;
   /** Signing secret of the Stripe event destination for the payment events. */
   secret: string | undefined;
@@ -69,6 +87,7 @@ export function createPaymentWebhookService({
   seats,
   webhookEventRepository,
   gateway,
+  refunds,
   secret,
   now = () => new Date(),
 }: PaymentWebhookDeps) {
@@ -188,6 +207,22 @@ export function createPaymentWebhookService({
         case "payment_intent.payment_failed":
           outcome = await handleFailed(event);
           break;
+        case "charge.refunded":
+          outcome = event.charge
+            ? await refunds.applyChargeRefunded(event.charge, {
+                eventId: event.id,
+                eventType: event.type,
+              })
+            : "ignored";
+          break;
+        case "refund.failed":
+          outcome = event.refund
+            ? await refunds.applyRefundFailed(event.refund, {
+                eventId: event.id,
+                eventType: event.type,
+              })
+            : "ignored";
+          break;
         default:
           // Including payment_intent.canceled: our own cancel already ended the payment.
           outcome = "ignored";
@@ -211,5 +246,6 @@ export const paymentWebhookService = createPaymentWebhookService({
   seats: eventSeatsRepository,
   webhookEventRepository: stripeWebhookEventRepository,
   gateway: stripePaymentGateway,
+  refunds: paymentRefundService,
   secret: env.STRIPE_PAYMENT_WEBHOOK_SECRET,
 });

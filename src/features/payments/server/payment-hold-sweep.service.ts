@@ -46,6 +46,7 @@ export type PaymentHoldSweepDeps = {
     | "lockById"
     | "markCancelled"
     | "cancelPendingRegistration"
+    | "cancelPendingSessionRegistration"
   >;
   gateway: Pick<
     typeof stripePaymentGateway,
@@ -108,6 +109,13 @@ export function createPaymentHoldSweepService({
         await checkoutRepository.cancelPendingRegistration(
           tx,
           locked.eventRegistrationId,
+          at,
+        );
+      }
+      if (locked.sessionRegistrationId) {
+        await checkoutRepository.cancelPendingSessionRegistration(
+          tx,
+          locked.sessionRegistrationId,
           at,
         );
       }

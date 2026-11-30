@@ -78,6 +78,8 @@ const event = (
   id: "evt_1",
   type,
   paymentIntent: intentOverrides === null ? null : intent(intentOverrides),
+  charge: null,
+  refund: null,
 });
 
 const publishedEvent = {
@@ -121,11 +123,17 @@ function setup(
       .fn()
       .mockResolvedValue({ id: "re_1", status: "pending" }),
   };
+  // The money going back: its own rules are tested with the refund service.
+  const refunds = {
+    applyChargeRefunded: jest.fn().mockResolvedValue("processed"),
+    applyRefundFailed: jest.fn().mockResolvedValue("processed"),
+  };
   const service = createPaymentWebhookService({
     checkoutRepository,
     seats,
     webhookEventRepository,
     gateway,
+    refunds,
     secret: "whsec_unit",
     now: () => NOW,
   } as unknown as PaymentWebhookDeps);
@@ -135,6 +143,7 @@ function setup(
     seats,
     webhookEventRepository,
     gateway,
+    refunds,
   };
 }
 
@@ -982,5 +991,73 @@ describe("payment_intent.payment_failed", () => {
 
     await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("ignored");
     expect(ctx.checkoutRepository.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("the money going back: charge.refunded and refund.failed", () => {
+  const chargeRefunded = (amountRefunded = 150_000): VerifiedPaymentEvent => ({
+    ...event("charge.refunded", null),
+    charge: { paymentIntentId: "pi_1", amountRefunded },
+  });
+  const refundFailed = (): VerifiedPaymentEvent => ({
+    ...event("refund.failed", null),
+    refund: { id: "re_1", failureReason: "lost_or_stolen_card" },
+  });
+
+  it("hands charge.refunded to the refund service, with the event's own id and type", async () => {
+    const ctx = setup(chargeRefunded());
+
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("processed");
+
+    expect(ctx.refunds.applyChargeRefunded).toHaveBeenCalledWith(
+      { paymentIntentId: "pi_1", amountRefunded: 150_000 },
+      { eventId: "evt_1", eventType: "charge.refunded" },
+    );
+    expectNoWrites(ctx);
+  });
+
+  it("hands refund.failed to the refund service", async () => {
+    const ctx = setup(refundFailed());
+
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("processed");
+
+    expect(ctx.refunds.applyRefundFailed).toHaveBeenCalledWith(
+      { id: "re_1", failureReason: "lost_or_stolen_card" },
+      { eventId: "evt_1", eventType: "refund.failed" },
+    );
+  });
+
+  it("passes on what the refund service says, so a repeated delivery is answered duplicate", async () => {
+    const ctx = setup(chargeRefunded());
+    ctx.refunds.applyChargeRefunded.mockResolvedValue("duplicate");
+
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("duplicate");
+  });
+
+  it("lets a failure of the refund service bubble up, so Stripe delivers the event again", async () => {
+    const ctx = setup(chargeRefunded());
+    ctx.refunds.applyChargeRefunded.mockRejectedValue(new Error("db down"));
+
+    await expect(ctx.service.handle(RAW, SIG)).rejects.toThrow("db down");
+  });
+
+  it("ignores a refund event that carries no charge or refund, calling nothing", async () => {
+    const ctx = setup(event("charge.refunded", null));
+
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("ignored");
+    expect(ctx.refunds.applyChargeRefunded).not.toHaveBeenCalled();
+    expect(ctx.refunds.applyRefundFailed).not.toHaveBeenCalled();
+  });
+
+  it("still verifies the signature first: a bad one touches nothing", async () => {
+    const ctx = setup(chargeRefunded());
+    ctx.gateway.verifyPaymentEvent.mockImplementation(() => {
+      throw new Error("bad signature");
+    });
+
+    await expect(ctx.service.handle(RAW, SIG)).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(ctx.refunds.applyChargeRefunded).not.toHaveBeenCalled();
   });
 });

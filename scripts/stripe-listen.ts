@@ -2,7 +2,8 @@
 // Run with: pnpm stripe:listen   (in its own terminal, next to `pnpm dev`)
 //
 // It starts TWO Stripe CLI listeners, because one listener forwards to one URL only:
-//   payments: payment_intent.succeeded / payment_failed / canceled -> /api/webhooks/stripe-payment
+//   payments: payment_intent.succeeded / payment_failed / canceled, charge.refunded, refund.failed
+//             -> /api/webhooks/stripe-payment
 //   connect:  all thin events (organizer payout accounts)          -> /api/webhooks/stripe-connect
 //
 // It signs in with the app's OWN test key (STRIPE_SECRET_KEY from .env), not with the CLI's saved
@@ -31,7 +32,7 @@ const LISTENERS = [
     args: [
       "listen",
       "--events",
-      "payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled",
+      "payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,charge.refunded,refund.failed",
       "--forward-to",
       `${base}/api/webhooks/stripe-payment`,
     ],

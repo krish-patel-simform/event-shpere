@@ -3,8 +3,10 @@ import {
   cancelPaymentIntent,
   createPaymentIntent,
   refundFullPayment,
+  RefundRejectedError,
   refundTicketOnly,
   retrievePaymentIntent,
+  retrieveRefund,
   verifyPaymentEvent,
 } from "../stripe-payment.gateway";
 import { stripe } from "../stripe.client";
@@ -22,7 +24,7 @@ jest.mock("../stripe.client", () => {
         retrieve: jest.fn(),
         cancel: jest.fn(),
       },
-      refunds: { create: jest.fn() },
+      refunds: { create: jest.fn(), retrieve: jest.fn() },
       webhooks: new RealStripe("sk_test_unit_test_key").webhooks,
     },
   };
@@ -201,7 +203,46 @@ describe("refunds", () => {
     expect(view).toEqual({ id: "re_1", status: "succeeded" });
   });
 
-  it("sends no fee flag for a payment that had no platform fee (a session seat)", async () => {
+  it("throws RefundRejectedError, with only Stripe's code, when Stripe refuses the refund for good", async () => {
+    refundCreate.mockRejectedValue(
+      new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        code: "charge_already_refunded",
+        message: "Charge ch_1 has already been refunded.",
+      }),
+    );
+    const input = {
+      paymentIntentId: "pi_1",
+      paymentId: "pay_1",
+      amount: 150000,
+      idempotencyKey: "k",
+    };
+
+    await expect(refundTicketOnly(input)).rejects.toMatchObject({
+      name: "RefundRejectedError",
+      code: "charge_already_refunded",
+    });
+    await expect(
+      refundFullPayment({ ...input, hasPlatformFee: true }),
+    ).rejects.toBeInstanceOf(RefundRejectedError);
+    // The raw message stays inside Stripe's error.
+    await expect(refundTicketOnly(input)).rejects.not.toThrow("ch_1");
+  });
+
+  it("lets any other Stripe failure through untouched, so the refund is tried again later", async () => {
+    refundCreate.mockRejectedValue(new Error("network down"));
+
+    await expect(
+      refundTicketOnly({
+        paymentIntentId: "pi_1",
+        paymentId: "pay_1",
+        amount: 100,
+        idempotencyKey: "k",
+      }),
+    ).rejects.toThrow("network down");
+  });
+
+  it("sends no fee flag for a payment whose platform fee was 0", async () => {
     refundCreate.mockResolvedValue({ id: "re_2", status: "pending" });
 
     await refundFullPayment({
@@ -235,6 +276,58 @@ describe("refunds", () => {
     });
     expect(params).not.toHaveProperty("refund_application_fee");
     expect(options).toEqual({ idempotencyKey: "refund:pay_1:user_cancel" });
+  });
+});
+
+describe("retrieveRefund", () => {
+  const refundRetrieve = stripe.refunds.retrieve as unknown as jest.Mock;
+
+  it("returns a small view: id, status, amount and why it failed", async () => {
+    refundRetrieve.mockResolvedValue({
+      id: "re_1",
+      object: "refund",
+      status: "failed",
+      amount: 150000,
+      failure_reason: "lost_or_stolen_card",
+      charge: "ch_1",
+      payment_intent: "pi_1",
+    });
+
+    const view = await retrieveRefund("re_1");
+
+    expect(view).toEqual({
+      id: "re_1",
+      status: "failed",
+      amount: 150000,
+      failureReason: "lost_or_stolen_card",
+    });
+  });
+
+  it("answers null failureReason when there is none", async () => {
+    refundRetrieve.mockResolvedValue({
+      id: "re_2",
+      status: "succeeded",
+      amount: 100,
+    });
+
+    await expect(retrieveRefund("re_2")).resolves.toMatchObject({
+      status: "succeeded",
+      failureReason: null,
+    });
+  });
+
+  it("answers null when Stripe has no such refund, and does not hide any other failure", async () => {
+    refundRetrieve.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        code: "resource_missing",
+        message: "No such refund",
+      }),
+    );
+    await expect(retrieveRefund("re_gone")).resolves.toBeNull();
+
+    refundRetrieve.mockRejectedValueOnce(new Error("network down"));
+    await expect(retrieveRefund("re_1")).rejects.toThrow("network down");
   });
 });
 
@@ -273,13 +366,73 @@ describe("verifyPaymentEvent (real Stripe signature check)", () => {
     });
   });
 
-  it("gives no intent for an event that is not about a PaymentIntent", () => {
-    const payload = event("charge.refunded", { id: "ch_1", object: "charge" });
+  it("gives no intent, charge or refund for an event that is about none of them", () => {
+    const payload = event("charge.succeeded", { id: "ch_1", object: "charge" });
 
     expect(verifyPaymentEvent(payload, sign(payload), SECRET)).toEqual({
       id: "evt_1",
-      type: "charge.refunded",
+      type: "charge.succeeded",
       paymentIntent: null,
+      charge: null,
+      refund: null,
+    });
+  });
+
+  it("charge.refunded: the PaymentIntent and the TOTAL refunded so far, nothing else", () => {
+    const payload = event("charge.refunded", {
+      id: "ch_1",
+      object: "charge",
+      payment_intent: "pi_1",
+      amount: 155000,
+      amount_refunded: 150000,
+      billing_details: { email: "buyer@example.com" },
+    });
+
+    const verified = verifyPaymentEvent(payload, sign(payload), SECRET);
+
+    expect(verified.charge).toEqual({
+      paymentIntentId: "pi_1",
+      amountRefunded: 150000,
+    });
+    expect(verified.paymentIntent).toBeNull();
+    expect(JSON.stringify(verified)).not.toContain("buyer@example.com");
+  });
+
+  it("charge.refunded: reads the id of an expanded PaymentIntent, and null when there is none", () => {
+    const expanded = event("charge.refunded", {
+      id: "ch_1",
+      object: "charge",
+      payment_intent: { id: "pi_2", object: "payment_intent" },
+      amount_refunded: 100,
+    });
+    const none = event("charge.refunded", {
+      id: "ch_2",
+      object: "charge",
+      payment_intent: null,
+      amount_refunded: 100,
+    });
+
+    expect(
+      verifyPaymentEvent(expanded, sign(expanded), SECRET).charge
+        ?.paymentIntentId,
+    ).toBe("pi_2");
+    expect(
+      verifyPaymentEvent(none, sign(none), SECRET).charge?.paymentIntentId,
+    ).toBeNull();
+  });
+
+  it("refund.failed: the refund id and why, nothing else", () => {
+    const payload = event("refund.failed", {
+      id: "re_1",
+      object: "refund",
+      status: "failed",
+      failure_reason: "expired_or_canceled_card",
+      amount: 150000,
+    });
+
+    expect(verifyPaymentEvent(payload, sign(payload), SECRET).refund).toEqual({
+      id: "re_1",
+      failureReason: "expired_or_canceled_card",
     });
   });
 

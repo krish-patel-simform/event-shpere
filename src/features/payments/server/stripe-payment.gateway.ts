@@ -78,7 +78,9 @@ export type CreatePaymentIntentInput = {
   paymentId: string;
   userId: string;
   eventId: string;
-  /** `payments.total_amount`: ticket + platform fee, in paise. Never from the client. */
+  /** Set for a session seat: the session the money is for (the event id is still its event's). */
+  sessionId?: string;
+  /** `payments.total_amount`: price + platform fee, in paise. Never from the client. */
   amount: number;
   /** Three capital letters from our row (`INR`); Stripe wants lowercase. */
   currency: string;
@@ -121,6 +123,7 @@ export async function createPaymentIntent(
         payment_id: input.paymentId,
         user_id: input.userId,
         event_id: input.eventId,
+        ...(input.sessionId ? { session_id: input.sessionId } : {}),
       },
     },
     { idempotencyKey: input.idempotencyKey },
@@ -163,11 +166,35 @@ export async function cancelPaymentIntent(
 /** What the caller keeps of a refund. The money only counts as refunded after the webhook. */
 export type RefundView = { id: string; status: string | null };
 
+/**
+ * Stripe REFUSED a refund and asking again will not change that (a 4xx "invalid request": the
+ * charge is already refunded, the organizer's balance cannot cover the reversal, ...). The caller
+ * marks the refund failed for an admin. Every other failure (network, Stripe down, rate limit)
+ * is thrown as it is and the refund stays pending for the next try.
+ */
+export class RefundRejectedError extends Error {
+  constructor(
+    /** Stripe's error code (`charge_already_refunded`, ...) or "unknown". Never personal data. */
+    readonly code: string,
+  ) {
+    super(`Stripe refused the refund: ${code}`);
+    this.name = "RefundRejectedError";
+  }
+}
+
+/** A 4xx from Stripe is a refusal; anything else is rethrown untouched (see RefundRejectedError). */
+function rethrowRefusal(error: unknown): never {
+  if (error instanceof Stripe.errors.StripeInvalidRequestError) {
+    throw new RefundRejectedError(error.code ?? "unknown");
+  }
+  throw error;
+}
+
 export type RefundFullInput = {
   paymentIntentId: string;
   /** Our `payments.id`, kept in the refund's metadata for support lookups. */
   paymentId: string;
-  /** Did this payment carry a platform fee? A session seat does not. */
+  /** Did this payment carry a platform fee? Every payment does; false only when the fee row is 0. */
   hasPlatformFee: boolean;
   /** Same key on a retry = one refund, not two. Built from our own ids by the caller. */
   idempotencyKey: string;
@@ -182,16 +209,20 @@ export type RefundFullInput = {
 export async function refundFullPayment(
   input: RefundFullInput,
 ): Promise<RefundView> {
-  const refund = await stripe.refunds.create(
-    {
-      payment_intent: input.paymentIntentId,
-      reverse_transfer: true,
-      ...(input.hasPlatformFee ? { refund_application_fee: true } : {}),
-      metadata: { payment_id: input.paymentId },
-    },
-    { idempotencyKey: input.idempotencyKey },
-  );
-  return { id: refund.id, status: refund.status };
+  try {
+    const refund = await stripe.refunds.create(
+      {
+        payment_intent: input.paymentIntentId,
+        reverse_transfer: true,
+        ...(input.hasPlatformFee ? { refund_application_fee: true } : {}),
+        metadata: { payment_id: input.paymentId },
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return { id: refund.id, status: refund.status };
+  } catch (error) {
+    return rethrowRefusal(error);
+  }
 }
 
 export type RefundTicketOnlyInput = {
@@ -215,24 +246,72 @@ export type RefundTicketOnlyInput = {
 export async function refundTicketOnly(
   input: RefundTicketOnlyInput,
 ): Promise<RefundView> {
-  const refund = await stripe.refunds.create(
-    {
-      payment_intent: input.paymentIntentId,
-      amount: input.amount,
-      reverse_transfer: true,
-      metadata: { payment_id: input.paymentId },
-    },
-    { idempotencyKey: input.idempotencyKey },
-  );
-  return { id: refund.id, status: refund.status };
+  try {
+    const refund = await stripe.refunds.create(
+      {
+        payment_intent: input.paymentIntentId,
+        amount: input.amount,
+        reverse_transfer: true,
+        metadata: { payment_id: input.paymentId },
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return { id: refund.id, status: refund.status };
+  } catch (error) {
+    return rethrowRefusal(error);
+  }
 }
 
-/** A verified payment webhook event: what happened, and the PaymentIntent it is about (if any). */
+/** A refund as Stripe reports it now: what the job needs to confirm or fail one of ours. */
+export type RefundStateView = {
+  id: string;
+  /** Stripe's own word: pending, requires_action, succeeded, failed, canceled. */
+  status: string | null;
+  amount: number;
+  failureReason: string | null;
+};
+
+/** Reads one refund back from Stripe. Null when Stripe has no such id. */
+export async function retrieveRefund(
+  refundId: string,
+): Promise<RefundStateView | null> {
+  try {
+    const refund = await stripe.refunds.retrieve(refundId);
+    return {
+      id: refund.id,
+      status: refund.status,
+      amount: refund.amount,
+      failureReason: refund.failure_reason ?? null,
+    };
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+
+/** What `charge.refunded` says: which PaymentIntent, and how much of it has gone back IN TOTAL. */
+export type ChargeRefundView = {
+  paymentIntentId: string | null;
+  /** The running total refunded on the charge (paise), not just the latest refund. */
+  amountRefunded: number;
+};
+
+/** What `refund.failed` says: which refund, and why. */
+export type FailedRefundView = {
+  id: string;
+  failureReason: string | null;
+};
+
+/** A verified payment webhook event: what happened, and the object it is about (if any). */
 export type VerifiedPaymentEvent = {
   id: string;
   type: string;
   /** Set for the `payment_intent.*` events, null for every other type. */
   paymentIntent: PaymentIntentView | null;
+  /** Set for `charge.refunded`, null for every other type. */
+  charge: ChargeRefundView | null;
+  /** Set for `refund.failed`, null for every other type. */
+  refund: FailedRefundView | null;
 };
 
 /**
@@ -247,11 +326,26 @@ export function verifyPaymentEvent(
   secret: string,
 ): VerifiedPaymentEvent {
   const event = stripe.webhooks.constructEvent(rawBody, signature, secret);
+  const object = event.data.object as unknown;
   return {
     id: event.id,
     type: event.type,
     paymentIntent: event.type.startsWith("payment_intent.")
-      ? toView(event.data.object as Stripe.PaymentIntent)
+      ? toView(object as Stripe.PaymentIntent)
       : null,
+    charge:
+      event.type === "charge.refunded"
+        ? {
+            paymentIntentId: idOf((object as Stripe.Charge).payment_intent),
+            amountRefunded: (object as Stripe.Charge).amount_refunded,
+          }
+        : null,
+    refund:
+      event.type === "refund.failed"
+        ? {
+            id: (object as Stripe.Refund).id,
+            failureReason: (object as Stripe.Refund).failure_reason ?? null,
+          }
+        : null,
   };
 }

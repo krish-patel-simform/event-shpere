@@ -252,3 +252,264 @@ describe("settleSucceeded from a sync (our own question to Stripe)", () => {
     expect(gateway.refundFullPayment).not.toHaveBeenCalled();
   });
 });
+
+describe("settleSucceeded for a SESSION SEAT", () => {
+  const SEAT_ID = "5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9b";
+  const SESSION_ID = "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a";
+  const startsIn = (minutes: number) =>
+    new Date(NOW.getTime() + minutes * MINUTE);
+
+  /** The seat payment: ₹499 + the ₹50 fee, the same fee a ticket carries. */
+  const seatPayment = (overrides: Partial<Payment> = {}) =>
+    payment({
+      kind: "session_seat",
+      eventRegistrationId: null,
+      sessionRegistrationId: SEAT_ID,
+      userId: "user-1",
+      itemAmount: 49_900,
+      platformFeeAmount: 5_000,
+      totalAmount: 54_900,
+      ...overrides,
+    } as Partial<Payment>);
+  const seatIntent: PaymentIntentView = {
+    ...intent,
+    amount: 54_900,
+    amountReceived: 54_900,
+  };
+
+  function setupSeat(
+    over: {
+      payment?: Payment;
+      session?: Partial<{
+        status: string;
+        startAt: Date | null;
+        hallCapacity: number | null;
+      }>;
+      ticketStatus?: string | null;
+    } = {},
+  ) {
+    const ctx = setup();
+    const p = over.payment ?? seatPayment();
+    const { checkoutRepository } = ctx;
+    checkoutRepository.findForWebhook.mockResolvedValue({
+      payment: p,
+      eventId: EVENT_ID,
+    });
+    checkoutRepository.lockById.mockResolvedValue(p);
+    Object.assign(checkoutRepository, {
+      findSessionRegistrationStatus: jest
+        .fn()
+        .mockResolvedValue("pending_payment"),
+      findSessionIdOfRegistration: jest.fn().mockResolvedValue(SESSION_ID),
+      findSessionFacts: jest.fn().mockResolvedValue({
+        id: SESSION_ID,
+        eventId: EVENT_ID,
+        status: "scheduled",
+        startAt: startsIn(60),
+        hallCapacity: 30,
+        ...over.session,
+      }),
+      findUserEventRegistrationStatus: jest
+        .fn()
+        .mockResolvedValue(
+          over.ticketStatus === undefined ? "registered" : over.ticketStatus,
+        ),
+      registerSessionAfterPayment: jest.fn().mockResolvedValue(true),
+      cancelPendingSessionRegistration: jest.fn().mockResolvedValue(true),
+    });
+    Object.assign(ctx.seats, {
+      countSessionSeatsTaken: jest.fn().mockResolvedValue(0),
+    });
+    return ctx as typeof ctx & {
+      checkoutRepository: typeof ctx.checkoutRepository & {
+        registerSessionAfterPayment: jest.Mock;
+        cancelPendingSessionRegistration: jest.Mock;
+        findSessionRegistrationStatus: jest.Mock;
+        hasEarlierSucceededPayment: jest.Mock;
+      };
+      seats: typeof ctx.seats & { countSessionSeatsTaken: jest.Mock };
+    };
+  }
+
+  const settle = (service: ReturnType<typeof setup>["service"]) =>
+    service.settleSucceeded({
+      intent: seatIntent,
+      paymentId: PAYMENT_ID,
+      source: sync,
+    });
+
+  it("books the seat after the verified payment: the SESSION registration, not the event one", async () => {
+    const { service, checkoutRepository, gateway } = setupSeat();
+
+    await expect(settle(service)).resolves.toBe("processed");
+
+    expect(checkoutRepository.markSucceeded).toHaveBeenCalledWith(
+      tx,
+      PAYMENT_ID,
+      NOW,
+      ["pending", "cancelled"],
+    );
+    expect(checkoutRepository.registerSessionAfterPayment).toHaveBeenCalledWith(
+      tx,
+      SEAT_ID,
+      NOW,
+    );
+    expect(checkoutRepository.registerAfterPayment).not.toHaveBeenCalled();
+    expect(gateway.refundFullPayment).not.toHaveBeenCalled();
+  });
+
+  it("takes the money of a seat with the fee: the fee in the intent must match the row", async () => {
+    const { service, checkoutRepository } = setupSeat();
+
+    await service.settleSucceeded({
+      intent: { ...seatIntent, applicationFeeAmount: 0 },
+      paymentId: PAYMENT_ID,
+      source: sync,
+    });
+
+    expect(
+      checkoutRepository.registerSessionAfterPayment,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("locks the event BEFORE the payment, the order every other code uses", async () => {
+    const { service, checkoutRepository } = setupSeat();
+
+    await settle(service);
+
+    expect(checkoutRepository.lockEvent).toHaveBeenCalledWith(tx, EVENT_ID);
+    expect(
+      checkoutRepository.lockEvent.mock.invocationCallOrder[0],
+    ).toBeLessThan(checkoutRepository.lockById.mock.invocationCallOrder[0]);
+  });
+
+  it("refunds in full, releasing the seat, when the hold ended and the hall filled up", async () => {
+    const { service, checkoutRepository, seats, gateway } = setupSeat({
+      payment: seatPayment({ expiresAt: new Date(NOW.getTime() - MINUTE) }),
+    });
+    seats.countSessionSeatsTaken.mockResolvedValue(30);
+
+    await expect(settle(service)).resolves.toBe("refunded");
+
+    expect(
+      checkoutRepository.cancelPendingSessionRegistration,
+    ).toHaveBeenCalledWith(tx, SEAT_ID, NOW);
+    expect(
+      checkoutRepository.registerSessionAfterPayment,
+    ).not.toHaveBeenCalled();
+    expect(gateway.refundFullPayment).toHaveBeenCalledWith({
+      paymentIntentId: "pi_1",
+      paymentId: PAYMENT_ID,
+      hasPlatformFee: true,
+      idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
+    });
+  });
+
+  it("counts the hall's seats without this seat itself", async () => {
+    const { service, seats } = setupSeat();
+
+    await settle(service);
+
+    expect(seats.countSessionSeatsTaken).toHaveBeenCalledWith(
+      tx,
+      SESSION_ID,
+      NOW,
+      { excludeRegistrationId: SEAT_ID },
+    );
+  });
+
+  it("takes the seat back for a late payment when the hall still has room", async () => {
+    const { service, checkoutRepository } = setupSeat({
+      payment: seatPayment({
+        status: "cancelled",
+        expiresAt: new Date(NOW.getTime() - MINUTE),
+      }),
+    });
+    checkoutRepository.findSessionRegistrationStatus.mockResolvedValue(
+      "cancelled",
+    );
+
+    await expect(settle(service)).resolves.toBe("processed");
+    expect(checkoutRepository.registerSessionAfterPayment).toHaveBeenCalled();
+  });
+
+  it("an online session has no limit: it never asks for the seat count", async () => {
+    const { service, seats, checkoutRepository } = setupSeat({
+      session: { hallCapacity: null },
+      payment: seatPayment({ expiresAt: new Date(NOW.getTime() - MINUTE) }),
+    });
+
+    await expect(settle(service)).resolves.toBe("processed");
+    expect(seats.countSessionSeatsTaken).not.toHaveBeenCalled();
+    expect(checkoutRepository.registerSessionAfterPayment).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the session was cancelled", { session: { status: "cancelled" } }],
+    ["the session has already started", { session: { startAt: startsIn(-1) } }],
+    ["the buyer cancelled their event ticket", { ticketStatus: "cancelled" }],
+    ["the buyer has no event ticket any more", { ticketStatus: null }],
+  ])(
+    "refunds in full and gives no seat when %s, even with a live hold",
+    async (_name, over) => {
+      const { service, checkoutRepository, gateway } = setupSeat(over);
+
+      await expect(settle(service)).resolves.toBe("refunded");
+
+      expect(
+        checkoutRepository.registerSessionAfterPayment,
+      ).not.toHaveBeenCalled();
+      expect(
+        checkoutRepository.cancelPendingSessionRegistration,
+      ).toHaveBeenCalled();
+      expect(gateway.refundFullPayment).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("refunds a second payment for a seat that is already booked, and leaves the seat alone", async () => {
+    const { service, checkoutRepository, gateway } = setupSeat();
+    checkoutRepository.findSessionRegistrationStatus.mockResolvedValue(
+      "registered",
+    );
+
+    await expect(settle(service)).resolves.toBe("refunded");
+
+    expect(gateway.refundFullPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `refund:${PAYMENT_ID}:duplicate`,
+      }),
+    );
+    expect(
+      checkoutRepository.registerSessionAfterPayment,
+    ).not.toHaveBeenCalled();
+    expect(
+      checkoutRepository.cancelPendingSessionRegistration,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("asks about an earlier payment on the SESSION registration for an already paid seat", async () => {
+    const { service, checkoutRepository } = setupSeat({
+      payment: seatPayment({ status: "succeeded", paidAt: NOW }),
+    });
+    checkoutRepository.findSessionRegistrationStatus.mockResolvedValue(
+      "registered",
+    );
+
+    await settle(service);
+
+    expect(checkoutRepository.hasEarlierSucceededPayment).toHaveBeenCalledWith(
+      tx,
+      SEAT_ID,
+      expect.objectContaining({ id: PAYMENT_ID }),
+      "session_seat",
+    );
+  });
+
+  it("ignores a payment whose session registration is gone", async () => {
+    const { service, checkoutRepository, gateway } = setupSeat();
+    checkoutRepository.findSessionRegistrationStatus.mockResolvedValue(null);
+
+    await expect(settle(service)).resolves.toBe("ignored");
+    expect(gateway.refundFullPayment).not.toHaveBeenCalled();
+  });
+});

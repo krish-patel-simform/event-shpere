@@ -1,12 +1,14 @@
 import "server-only";
 // Direct file import: the core/http barrel also pulls in the route wrapper and cookies.
 import { describeError } from "../../../core/http/safe-error";
+import type { EventRegistration, Payment } from "../../../db/schemas";
 import {
   eventSeatsRepository,
   type EventSeatsRepository,
 } from "./event-seats.repository";
 import {
   paymentCheckoutRepository,
+  type DbTransaction,
   type PaymentCheckoutRepository,
 } from "./payment-checkout.repository";
 import { decideSucceeded } from "./payment-confirmation";
@@ -49,8 +51,17 @@ export type PaymentSettlementDeps = {
     | "registerAfterPayment"
     | "cancelPendingRegistration"
     | "hasEarlierSucceededPayment"
+    | "findSessionRegistrationStatus"
+    | "findSessionIdOfRegistration"
+    | "findSessionFacts"
+    | "findUserEventRegistrationStatus"
+    | "registerSessionAfterPayment"
+    | "cancelPendingSessionRegistration"
   >;
-  seats: Pick<EventSeatsRepository, "countSeatsTaken">;
+  seats: Pick<
+    EventSeatsRepository,
+    "countSeatsTaken" | "countSessionSeatsTaken"
+  >;
   webhookEventRepository: Pick<
     StripeWebhookEventRepository,
     "recordInTransaction" | "forget"
@@ -71,6 +82,28 @@ type Applied =
       idempotencyKey: string;
     };
 
+/** The event row `lockEvent` answers: what the decision needs of the event. */
+type LockedEvent = NonNullable<
+  Awaited<ReturnType<PaymentCheckoutRepository["lockEvent"]>>
+>;
+
+/**
+ * What a payment pays for, read under the locks: the registration (of an event ticket or of a
+ * session seat) with every fact `decideSucceeded` needs, and the two writes the decision can ask
+ * for. Written once here so the rules of the money flow are NOT repeated per kind.
+ */
+type Target = {
+  registrationId: string;
+  registrationStatus: EventRegistration["status"];
+  eventOpen: boolean;
+  seatFree: boolean;
+  earlierPaymentSucceeded: boolean;
+  /** The seat becomes `registered` (from pending_payment, or cancelled for a late payment). */
+  register: (tx: DbTransaction, at: Date) => Promise<void>;
+  /** The held seat is let go (pending_payment -> cancelled). */
+  cancelPending: (tx: DbTransaction, at: Date) => Promise<void>;
+};
+
 export function createPaymentSettlementService({
   checkoutRepository,
   seats,
@@ -81,6 +114,137 @@ export function createPaymentSettlementService({
   /** For the logs: the event id when there is one, never anything personal. */
   const sourceOf = (source: SettleSource) =>
     source.kind === "webhook" ? { eventId: source.eventId } : { sync: true };
+
+  /**
+   * Reads the registration a payment pays for, inside the transaction that holds the event lock.
+   * Null when the payment lost its registration (or its session), which the caller treats as
+   * "not ours".
+   *
+   * An event ticket: open = the event is published and not over; room = the event's capacity.
+   * A session seat: open also needs the session scheduled and NOT started yet (booking stops
+   * there, so money for it goes back) and the buyer's own event ticket still `registered`; room =
+   * the hall's capacity (an online session has no limit).
+   */
+  async function loadTarget(
+    tx: DbTransaction,
+    payment: Payment,
+    eventRow: LockedEvent,
+    at: Date,
+  ): Promise<Target | null> {
+    const eventOpen = eventRow.status === "published" && eventRow.endAt > at;
+
+    if (payment.eventRegistrationId) {
+      const registrationId = payment.eventRegistrationId;
+      const registrationStatus =
+        await checkoutRepository.findRegistrationStatus(tx, registrationId);
+      if (!registrationStatus) return null;
+      // No limit means a seat is always free. Otherwise count the others, never this one.
+      const seatFree =
+        eventRow.capacity === null ||
+        (await seats.countSeatsTaken(tx, eventRow.id, at, {
+          excludeRegistrationId: registrationId,
+        })) < eventRow.capacity;
+      // Only a payment that is ALREADY succeeded on a registered ticket needs to know whether it
+      // is the real one or a duplicate whose refund is being retried.
+      const earlierPaymentSucceeded =
+        payment.status === "succeeded" && registrationStatus === "registered"
+          ? await checkoutRepository.hasEarlierSucceededPayment(
+              tx,
+              registrationId,
+              payment,
+            )
+          : false;
+      return {
+        registrationId,
+        registrationStatus,
+        eventOpen,
+        seatFree,
+        earlierPaymentSucceeded,
+        register: async (inner, when) => {
+          await checkoutRepository.registerAfterPayment(
+            inner,
+            registrationId,
+            when,
+          );
+        },
+        cancelPending: async (inner, when) => {
+          await checkoutRepository.cancelPendingRegistration(
+            inner,
+            registrationId,
+            when,
+          );
+        },
+      };
+    }
+
+    if (payment.sessionRegistrationId) {
+      const registrationId = payment.sessionRegistrationId;
+      const registrationStatus =
+        await checkoutRepository.findSessionRegistrationStatus(
+          tx,
+          registrationId,
+        );
+      const sessionId = await checkoutRepository.findSessionIdOfRegistration(
+        tx,
+        registrationId,
+      );
+      const session = sessionId
+        ? await checkoutRepository.findSessionFacts(tx, sessionId)
+        : null;
+      if (!registrationStatus || !session) return null;
+
+      // A session seat is only for someone who still holds the event ticket.
+      const ticketStatus =
+        await checkoutRepository.findUserEventRegistrationStatus(
+          tx,
+          eventRow.id,
+          payment.userId,
+        );
+      const sessionOpen =
+        eventOpen &&
+        ticketStatus === "registered" &&
+        session.status === "scheduled" &&
+        session.startAt !== null &&
+        session.startAt > at;
+      const seatFree =
+        session.hallCapacity === null ||
+        (await seats.countSessionSeatsTaken(tx, session.id, at, {
+          excludeRegistrationId: registrationId,
+        })) < session.hallCapacity;
+      const earlierPaymentSucceeded =
+        payment.status === "succeeded" && registrationStatus === "registered"
+          ? await checkoutRepository.hasEarlierSucceededPayment(
+              tx,
+              registrationId,
+              payment,
+              "session_seat",
+            )
+          : false;
+      return {
+        registrationId,
+        registrationStatus,
+        eventOpen: sessionOpen,
+        seatFree,
+        earlierPaymentSucceeded,
+        register: async (inner, when) => {
+          await checkoutRepository.registerSessionAfterPayment(
+            inner,
+            registrationId,
+            when,
+          );
+        },
+        cancelPending: async (inner, when) => {
+          await checkoutRepository.cancelPendingSessionRegistration(
+            inner,
+            registrationId,
+            when,
+          );
+        },
+      };
+    }
+
+    return null;
+  }
 
   return {
     /**
@@ -131,52 +295,25 @@ export function createPaymentSettlementService({
             found.eventId,
           );
           const payment = await checkoutRepository.lockById(tx, paymentId);
-          const registrationStatus = payment?.eventRegistrationId
-            ? await checkoutRepository.findRegistrationStatus(
-                tx,
-                payment.eventRegistrationId,
-              )
-            : null;
-          if (
-            !eventRow ||
-            !payment ||
-            !payment.eventRegistrationId ||
-            !registrationStatus
-          ) {
+          // The registration (of the ticket or of the session seat) and every fact about it.
+          const target =
+            eventRow && payment
+              ? await loadTarget(tx, payment, eventRow, at)
+              : null;
+          if (!eventRow || !payment || !target) {
             console.error("[payments] settle: payment lost its registration", {
               paymentId,
             });
             return { kind: "ignored" };
           }
-          const registrationId = payment.eventRegistrationId;
-
-          const eventOpen =
-            eventRow.status === "published" && eventRow.endAt > at;
-          // No limit means a seat is always free. Otherwise count the others, never this one.
-          const seatFree =
-            eventRow.capacity === null ||
-            (await seats.countSeatsTaken(tx, eventRow.id, at, {
-              excludeRegistrationId: registrationId,
-            })) < eventRow.capacity;
-          // Only a payment that is ALREADY succeeded on a registered ticket needs to know whether
-          // it is the real one or a duplicate whose refund is being retried.
-          const earlierPaymentSucceeded =
-            payment.status === "succeeded" &&
-            registrationStatus === "registered"
-              ? await checkoutRepository.hasEarlierSucceededPayment(
-                  tx,
-                  registrationId,
-                  payment,
-                )
-              : false;
 
           const decision = decideSucceeded({
             payment,
             intent,
-            registrationStatus,
-            earlierPaymentSucceeded,
-            eventOpen,
-            seatFree,
+            registrationStatus: target.registrationStatus,
+            earlierPaymentSucceeded: target.earlierPaymentSucceeded,
+            eventOpen: target.eventOpen,
+            seatFree: target.seatFree,
             at,
           });
 
@@ -211,11 +348,7 @@ export function createPaymentSettlementService({
                 "pending",
                 "cancelled",
               ]);
-              await checkoutRepository.registerAfterPayment(
-                tx,
-                registrationId,
-                at,
-              );
+              await target.register(tx, at);
               return { kind: "done" };
 
             case "refund":
@@ -228,11 +361,7 @@ export function createPaymentSettlementService({
                   "cancelled",
                 ]);
               }
-              await checkoutRepository.cancelPendingRegistration(
-                tx,
-                registrationId,
-                at,
-              );
+              await target.cancelPending(tx, at);
               return {
                 kind: "refund",
                 hasPlatformFee: payment.platformFeeAmount > 0,
