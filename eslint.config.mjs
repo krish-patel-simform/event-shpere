@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The test coverage report is generated (and gitignored): it is not our code.
+    "coverage/**",
   ]),
 ]);
 

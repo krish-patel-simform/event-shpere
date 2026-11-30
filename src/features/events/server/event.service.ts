@@ -1,6 +1,5 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { createByteLimit } from "../../../core/http/byte-limit";
 import {
   assertUnderDailyLimit,
   type AssertUnderDailyLimit,
@@ -43,7 +42,6 @@ import {
 import {
   EVENT_CREATE_MAX_PER_DAY,
   EVENT_GALLERY_MAX_IMAGES,
-  EVENT_IMAGE_MAX_BODY_BYTES,
 } from "../constants";
 import type {
   EventContentDto,
