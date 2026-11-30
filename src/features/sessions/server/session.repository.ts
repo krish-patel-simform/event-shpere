@@ -441,6 +441,23 @@ export const sessionRepository = {
     onCancelled?: (tx: DbTransaction) => Promise<void>,
   ): Promise<SessionWithSpeakers | null> {
     return db.transaction(async (tx) => {
+      // Take the event lock FIRST, the one a payment confirmation and a booking take ("no key
+      // update"). A payment that is being confirmed for a seat of this session then either commits
+      // before this cancel (so its payment is visible below and is refunded) or waits and sees the
+      // session as cancelled (so it refunds itself). Without it both could commit and leave a
+      // paid seat at a cancelled session with no refund. A session never changes event, so the
+      // id can be read before the lock.
+      const [owner] = await tx
+        .select({ eventId: sessionsTable.eventId })
+        .from(sessionsTable)
+        .where(eq(sessionsTable.id, sessionId));
+      if (!owner) return null;
+      await tx
+        .select({ id: eventsTable.id })
+        .from(eventsTable)
+        .where(eq(eventsTable.id, owner.eventId))
+        .for("no key update");
+
       const [row] = await tx
         .update(sessionsTable)
         .set({ status: "cancelled", cancelledAt: at })
