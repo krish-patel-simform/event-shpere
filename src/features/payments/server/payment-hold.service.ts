@@ -52,6 +52,7 @@ export type PaymentHoldDeps = {
     PaymentCheckoutRepository,
     | "findPendingForEventRegistration"
     | "findPendingForSessionRegistration"
+    | "lockUserHolds"
     | "countOpenHolds"
     | "insertHold"
     | "extendHold"
@@ -150,6 +151,12 @@ export function createPaymentHoldService({
         "Paid tickets are not available yet",
       );
     }
+
+    // One person's holds take turns. The event lock (taken by the caller) only serializes buyers of
+    // the SAME event, so three requests for three events could all count 2 and all pass. After this
+    // lock the second request waits for the first to commit, then counts its hold. It is taken
+    // after the event lock, always, so no two requests can wait on each other.
+    await checkoutRepository.lockUserHolds(tx, input.userId);
 
     // An expired hold of this same registration is not counted: it no longer holds a seat.
     const open = await checkoutRepository.countOpenHolds(tx, input.userId, at);

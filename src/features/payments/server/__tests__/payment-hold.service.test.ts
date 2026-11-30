@@ -64,6 +64,7 @@ function setup() {
   const checkoutRepository = {
     findPendingForEventRegistration: jest.fn().mockResolvedValue(null),
     findPendingForSessionRegistration: jest.fn().mockResolvedValue(null),
+    lockUserHolds: jest.fn().mockResolvedValue(undefined),
     countOpenHolds: jest.fn().mockResolvedValue(0),
     insertHold: jest
       .fn()
@@ -185,6 +186,33 @@ describe("holdSeat: refusals (409, nothing written)", () => {
         c.checkoutRepository.countOpenHolds.mockResolvedValue(MAX_OPEN_HOLDS),
       "TOO_MANY_OPEN_HOLDS",
     ));
+
+  it("takes the buyer's lock BEFORE counting, so a request that waits counts the first one's hold", async () => {
+    const { service, checkoutRepository } = setup();
+
+    await service.holdSeat(tx, input);
+
+    expect(checkoutRepository.lockUserHolds).toHaveBeenCalledWith(tx, "user-1");
+    expect(
+      checkoutRepository.lockUserHolds.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      checkoutRepository.countOpenHolds.mock.invocationCallOrder[0],
+    );
+    expect(
+      checkoutRepository.countOpenHolds.mock.invocationCallOrder[0],
+    ).toBeLessThan(checkoutRepository.insertHold.mock.invocationCallOrder[0]);
+  });
+
+  it("does not take the lock for a refusal that comes earlier (nothing to count)", async () => {
+    const { service, checkoutRepository, paymentRepository } = setup();
+    paymentRepository.findFeeInForce.mockResolvedValue(null);
+
+    await expect(service.holdSeat(tx, input)).rejects.toMatchObject({
+      code: "PLATFORM_FEE_NOT_SET",
+    });
+
+    expect(checkoutRepository.lockUserHolds).not.toHaveBeenCalled();
+  });
 
   it("still allows a buyer one below the limit", async () => {
     const { service, checkoutRepository } = setup();

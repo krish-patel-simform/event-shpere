@@ -700,6 +700,19 @@ export const paymentCheckoutRepository = {
    * How many unexpired holds the user has right now (pending, `expires_at` in the future). The
    * cap on open holds stops one person from holding every seat.
    */
+  /**
+   * Makes this user's hold requests take turns: the lock is held until the transaction ends, so a
+   * second request waits here and then COUNTS the first one's hold. Without it, requests for
+   * different events (different event locks) can all count the same number and all pass the cap.
+   * An advisory lock only locks the number, not a row, so login or profile writes of the user are
+   * not blocked. Always take it AFTER the event lock, so the lock order is the same everywhere.
+   */
+  async lockUserHolds(tx: DbTransaction, userId: string): Promise<void> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`payment-holds:${userId}`}))`,
+    );
+  },
+
   async countOpenHolds(
     tx: DbTransaction,
     userId: string,
