@@ -17,6 +17,7 @@ jest.mock("../../../../config/env", () => ({
 }));
 jest.mock("../payment-checkout.repository", () => ({}));
 jest.mock("../event-seats.repository", () => ({}));
+jest.mock("../payment-refund.repository", () => ({}));
 jest.mock("../stripe-payment.gateway", () => ({}));
 jest.mock("../stripe-webhook-event.repository", () => ({}));
 
@@ -128,10 +129,14 @@ function setup(
     applyChargeRefunded: jest.fn().mockResolvedValue("processed"),
     applyRefundFailed: jest.fn().mockResolvedValue("processed"),
   };
+  const refundRepository = {
+    hasLiveRefund: jest.fn().mockResolvedValue(false),
+  };
   const service = createPaymentWebhookService({
     checkoutRepository,
     seats,
     webhookEventRepository,
+    refundRepository,
     gateway,
     refunds,
     secret: "whsec_unit",
@@ -142,6 +147,7 @@ function setup(
     checkoutRepository,
     seats,
     webhookEventRepository,
+    refundRepository,
     gateway,
     refunds,
   };

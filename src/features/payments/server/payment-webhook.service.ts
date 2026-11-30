@@ -16,6 +16,10 @@ import {
 } from "./payment-checkout.repository";
 import { failureMessageFor } from "./payment-failure-message";
 import {
+  paymentRefundRepository,
+  type PaymentRefundRepository,
+} from "./payment-refund.repository";
+import {
   paymentRefundService,
   type PaymentRefundService,
 } from "./payment-refund.service";
@@ -66,6 +70,8 @@ export type PaymentWebhookDeps = {
     StripeWebhookEventRepository,
     "recordInTransaction" | "forget"
   >;
+  /** Asked whether a refund is already owed, so a late delivery never refunds twice. */
+  refundRepository: Pick<PaymentRefundRepository, "hasLiveRefund">;
   gateway: Pick<
     typeof stripePaymentGateway,
     "verifyPaymentEvent" | "refundFullPayment"
@@ -86,6 +92,7 @@ export function createPaymentWebhookService({
   checkoutRepository,
   seats,
   webhookEventRepository,
+  refundRepository,
   gateway,
   refunds,
   secret,
@@ -95,6 +102,7 @@ export function createPaymentWebhookService({
   const settlement = createPaymentSettlementService({
     checkoutRepository,
     seats,
+    refundRepository,
     webhookEventRepository,
     gateway,
     now,
@@ -245,6 +253,7 @@ export const paymentWebhookService = createPaymentWebhookService({
   checkoutRepository: paymentCheckoutRepository,
   seats: eventSeatsRepository,
   webhookEventRepository: stripeWebhookEventRepository,
+  refundRepository: paymentRefundRepository,
   gateway: stripePaymentGateway,
   refunds: paymentRefundService,
   secret: env.STRIPE_PAYMENT_WEBHOOK_SECRET,

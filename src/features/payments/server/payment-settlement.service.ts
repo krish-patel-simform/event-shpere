@@ -12,6 +12,10 @@ import {
   type PaymentCheckoutRepository,
 } from "./payment-checkout.repository";
 import { decideSucceeded } from "./payment-confirmation";
+import {
+  paymentRefundRepository,
+  type PaymentRefundRepository,
+} from "./payment-refund.repository";
 import * as stripePaymentGateway from "./stripe-payment.gateway";
 import type { PaymentIntentView } from "./stripe-payment.gateway";
 import {
@@ -62,6 +66,8 @@ export type PaymentSettlementDeps = {
     EventSeatsRepository,
     "countSeatsTaken" | "countSessionSeatsTaken"
   >;
+  /** Asked whether a refund is already owed, so a late delivery never refunds twice. */
+  refundRepository: Pick<PaymentRefundRepository, "hasLiveRefund">;
   webhookEventRepository: Pick<
     StripeWebhookEventRepository,
     "recordInTransaction" | "forget"
@@ -107,6 +113,7 @@ type Target = {
 export function createPaymentSettlementService({
   checkoutRepository,
   seats,
+  refundRepository,
   webhookEventRepository,
   gateway,
   now = () => new Date(),
@@ -307,11 +314,20 @@ export function createPaymentSettlementService({
             return { kind: "ignored" };
           }
 
+          // Only a payment that is already paid can have a refund on its way. The lookup runs
+          // under the payment's lock, so a cancel's refund row is either visible here or the
+          // cancel waits for this transaction.
+          const hasLiveRefund =
+            payment.status === "succeeded"
+              ? await refundRepository.hasLiveRefund(tx, paymentId)
+              : false;
+
           const decision = decideSucceeded({
             payment,
             intent,
             registrationStatus: target.registrationStatus,
             earlierPaymentSucceeded: target.earlierPaymentSucceeded,
+            hasLiveRefund,
             eventOpen: target.eventOpen,
             seatFree: target.seatFree,
             at,
@@ -446,6 +462,7 @@ export type PaymentSettlementService = ReturnType<
 export const paymentSettlementService = createPaymentSettlementService({
   checkoutRepository: paymentCheckoutRepository,
   seats: eventSeatsRepository,
+  refundRepository: paymentRefundRepository,
   webhookEventRepository: stripeWebhookEventRepository,
   gateway: stripePaymentGateway,
 });

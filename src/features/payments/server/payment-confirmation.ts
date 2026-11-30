@@ -32,6 +32,13 @@ export type SucceededFacts = {
    */
   earlierPaymentSucceeded: boolean;
   /**
+   * The payment already owes or got a refund (pending or succeeded in `refunds`). The payment's
+   * `refundedAmount` only moves once Stripe confirms, so it lags behind: a user or organizer
+   * cancel has queued the refund while `refundedAmount` is still 0. Only asked for a payment that
+   * is already `succeeded`; a late webhook must not refund such a payment a second time.
+   */
+  hasLiveRefund: boolean;
+  /**
    * What is being bought can still be given: for a ticket the event is not cancelled and not
    * over; for a session seat also the session is scheduled (not cancelled) and has not started.
    */
@@ -101,14 +108,17 @@ export function decideSucceeded(facts: SucceededFacts): SucceededDecision {
     return { kind: "nothing_to_do" };
   }
   if (payment.status === "succeeded") {
+    // Money is already on its way back (a refund row is pending or done): refunding again here
+    // would send a second refund for the same charge.
+    const refundOwed = payment.refundedAmount > 0 || facts.hasLiveRefund;
     if (registrationStatus === "registered") {
       // The real payment (nothing to do), or a duplicate whose refund did not finish.
-      return facts.earlierPaymentSucceeded && payment.refundedAmount === 0
+      return facts.earlierPaymentSucceeded && !refundOwed
         ? { kind: "refund_extra", reason: "duplicate" }
         : { kind: "nothing_to_do" };
     }
     // Paid, but no ticket and nothing given back yet: the refund still has to happen.
-    return payment.refundedAmount === 0
+    return !refundOwed
       ? { kind: "refund", reason: "seat_gone" }
       : { kind: "nothing_to_do" };
   }

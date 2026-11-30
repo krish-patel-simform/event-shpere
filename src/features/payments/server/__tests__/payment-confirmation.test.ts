@@ -12,6 +12,7 @@ const facts = (
     intent?: Partial<SucceededFacts["intent"]>;
     registrationStatus?: SucceededFacts["registrationStatus"];
     earlierPaymentSucceeded?: boolean;
+    hasLiveRefund?: boolean;
     eventOpen?: boolean;
     seatFree?: boolean;
   } = {},
@@ -35,6 +36,7 @@ const facts = (
   },
   registrationStatus: overrides.registrationStatus ?? "pending_payment",
   earlierPaymentSucceeded: overrides.earlierPaymentSucceeded ?? false,
+  hasLiveRefund: overrides.hasLiveRefund ?? false,
   eventOpen: overrides.eventOpen ?? true,
   seatFree: overrides.seatFree ?? true,
   at: NOW,
@@ -245,6 +247,32 @@ describe("decideSucceeded", () => {
           facts({
             payment: { status: "succeeded", refundedAmount: 150_000 },
             registrationStatus: "cancelled",
+          }),
+        ),
+      ).toEqual({ kind: "nothing_to_do" });
+    });
+
+    it("does not refund a second time while a refund is already pending (the user or organizer cancelled first)", () => {
+      // refundedAmount is still 0: it only moves once Stripe confirms. The refunds row is the truth.
+      expect(
+        decideSucceeded(
+          facts({
+            payment: { status: "succeeded", refundedAmount: 0 },
+            registrationStatus: "cancelled",
+            hasLiveRefund: true,
+          }),
+        ),
+      ).toEqual({ kind: "nothing_to_do" });
+    });
+
+    it("does not refund a duplicate a second time while its refund is already pending", () => {
+      expect(
+        decideSucceeded(
+          facts({
+            payment: { status: "succeeded", refundedAmount: 0 },
+            registrationStatus: "registered",
+            earlierPaymentSucceeded: true,
+            hasLiveRefund: true,
           }),
         ),
       ).toEqual({ kind: "nothing_to_do" });

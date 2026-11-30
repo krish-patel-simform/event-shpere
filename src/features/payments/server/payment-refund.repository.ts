@@ -76,6 +76,25 @@ export const paymentRefundRepository = {
       .returning();
   },
 
+  /**
+   * Whether the payment already owes or got a refund (pending or succeeded). The payment row's
+   * `refundedAmount` only moves once Stripe confirms, so this is the truth for "is money already on
+   * its way back?". Runs inside the caller's transaction, under the payment's lock.
+   */
+  async hasLiveRefund(tx: DbTransaction, paymentId: string): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: refundsTable.id })
+      .from(refundsTable)
+      .where(
+        and(
+          eq(refundsTable.paymentId, paymentId),
+          inArray(refundsTable.status, ["pending", "succeeded"]),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  },
+
   /** Succeeded payments of an event: its tickets AND the seats of its sessions. */
   async findRefundableForEvent(
     tx: DbTransaction,

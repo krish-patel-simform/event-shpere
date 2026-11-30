@@ -11,6 +11,7 @@ jest.mock("server-only", () => ({}));
 // Stripe. Tests build their own service with fakes.
 jest.mock("../payment-checkout.repository", () => ({}));
 jest.mock("../event-seats.repository", () => ({}));
+jest.mock("../payment-refund.repository", () => ({}));
 jest.mock("../stripe-payment.gateway", () => ({}));
 jest.mock("../stripe-webhook-event.repository", () => ({}));
 
@@ -83,9 +84,13 @@ function setup() {
       .fn()
       .mockResolvedValue({ id: "re_1", status: "pending" }),
   };
+  const refundRepository = {
+    hasLiveRefund: jest.fn().mockResolvedValue(false),
+  };
   const service = createPaymentSettlementService({
     checkoutRepository,
     seats,
+    refundRepository,
     webhookEventRepository,
     gateway,
     now: () => NOW,
@@ -94,6 +99,7 @@ function setup() {
     service,
     checkoutRepository,
     seats,
+    refundRepository,
     webhookEventRepository,
     gateway,
   };
@@ -198,6 +204,63 @@ describe("settleSucceeded from a sync (our own question to Stripe)", () => {
       hasPlatformFee: true,
       idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
     });
+  });
+
+  it("does not refund again when a late webhook finds a payment the buyer already cancelled (a refund is pending)", async () => {
+    // Sync made the payment succeeded, the buyer cancelled (a pending refunds row, refundedAmount
+    // still 0), then Stripe's original webhook arrives with a new event id.
+    const { service, checkoutRepository, refundRepository, gateway } = setup();
+    checkoutRepository.lockById.mockResolvedValue(
+      payment({ status: "succeeded", refundedAmount: 0 }),
+    );
+    checkoutRepository.findRegistrationStatus.mockResolvedValue("cancelled");
+    refundRepository.hasLiveRefund.mockResolvedValue(true);
+
+    await expect(
+      service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: webhook,
+      }),
+    ).resolves.toBe("processed");
+
+    expect(refundRepository.hasLiveRefund).toHaveBeenCalledWith(tx, PAYMENT_ID);
+    expect(gateway.refundFullPayment).not.toHaveBeenCalled();
+  });
+
+  it("still repeats the refund of a paid payment with no ticket when no refund was ever queued", async () => {
+    const { service, checkoutRepository, refundRepository, gateway } = setup();
+    checkoutRepository.lockById.mockResolvedValue(
+      payment({ status: "succeeded", refundedAmount: 0 }),
+    );
+    checkoutRepository.findRegistrationStatus.mockResolvedValue("cancelled");
+    refundRepository.hasLiveRefund.mockResolvedValue(false);
+
+    await expect(
+      service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: webhook,
+      }),
+    ).resolves.toBe("refunded");
+
+    expect(gateway.refundFullPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
+      }),
+    );
+  });
+
+  it("does not look for a refund when the payment is not paid yet", async () => {
+    const { service, refundRepository } = setup();
+
+    await service.settleSucceeded({
+      intent,
+      paymentId: PAYMENT_ID,
+      source: sync,
+    });
+
+    expect(refundRepository.hasLiveRefund).not.toHaveBeenCalled();
   });
 
   it("gives a duplicate back with the duplicate key and leaves the registration alone", async () => {
