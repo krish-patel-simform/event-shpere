@@ -82,7 +82,8 @@ card is only charged when the person confirms a payment: no autopay, the SetupIn
 
 - **Who:** permission `PAYMENT_CHECKOUT`, held only by the `user` and `speaker` roles. An organizer or
   admin cannot register or pay, so they never get a Customer. (A speaker is free for their own event
-  and its sessions; the session-seat free rule comes with Phase 5.)
+  and its sessions: done in Phase 5, where a speaker of the event books its other paid sessions with
+  no payment.)
 - **Customer, race-safe:** `stripeCustomerService.getOrCreateStripeCustomer(userId)` creates the
   Customer with idempotency key `customer:<userId>`, then claims it with `UPDATE users SET
 stripe_customer_id = … WHERE stripe_customer_id IS NULL`. The loser of a race re-reads the winner's

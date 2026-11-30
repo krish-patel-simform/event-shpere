@@ -203,9 +203,11 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
 - [x] **Session booking API, no UI yet.** Done and tested:
       `POST /api/events/[eventId]/sessions/[sessionId]/registrations` (no body, 201 with the
       booking). Needs a live event registration (409 `EVENT_REGISTRATION_REQUIRED`), booking stops
-      when the session starts (409 `SESSION_STARTED`), a repeat is 409 `ALREADY_BOOKED`, a speaker
-      of that session is refused (409 `SPEAKER_CANNOT_BOOK`), a paid session is 409
-      `PAYMENT_NOT_AVAILABLE_YET`, a full hall is 409 `SESSION_FULL`. The limit is the hall's
+      when the session starts (409 `SESSION_STARTED`) or when registration for the event closes (409
+      `REGISTRATION_CLOSED`, the same moment cancelling stops), a repeat is 409 `ALREADY_BOOKED`, a speaker
+      of that session is refused (409 `SPEAKER_CANNOT_BOOK`), a paid session holds the seat (201
+      `pending_payment` with its `payment`, paid on the checkout page; a speaker of the event books
+      it free), a full hall (booked or held seats) is 409 `SESSION_FULL`. The limit is the hall's
       capacity; an online session has no hall and no limit; an in-person or hybrid session with no
       hall yet cannot be booked. A cancelled booking is revived by booking again.
 - [x] **Session cancel API, no UI yet.** Done and tested:
@@ -244,10 +246,16 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       refunds of duplicate and stray payments, "Payment pending" and "Complete payment" on the event
       card and My tickets, held seats shown on the public pages. **Start with the run-through in
       "Start here" of `docs/payment-refund-flow.md`** (`pnpm dev` + `pnpm stripe:listen`), which also
-      recovers two payments that succeeded on Stripe but are still pending here. Still to do: - Phase 5, session seats (the same flow, no platform fee; `PAYMENT_NOT_AVAILABLE_YET` is still
-      what session booking answers for a price above 0). - Phase 7, cancel and refund (a user's cancel returns only the ticket price, an organizer's
-      cancel returns everything; the `charge.refunded` handler; paid tickets cannot be cancelled
-      by the user until then). - Phase 8 (REG-7), "My payments" and receipts, and the "My payments" breadcrumb link. - Phase 10: a Playwright test of the payment (TEST-2; the card form is Stripe's iframe), and the
+      recovers two payments that succeeded on Stripe but are still pending here. **Phase 5 (paid
+      session seats, 2026-11-27) is built and unit-tested too, with the SAME platform fee as a
+      ticket (migration `0016`, applied).** Event speakers book other sessions of their event
+      free. **A speaker's ticket takes no seat** (`event_registrations.ticket_kind =
+    'complimentary'`, migration `0017`, applied). **Phase 7, cancel and refund, is built and
+      unit-tested too (2026-11-27; migration `0018` NOT applied yet: it adds the `refunds` table
+      and the `partially_refunded` status):** a user's cancel of a paid ticket or seat returns the
+      price (the fee stays), an organizer's cancel of an event or session returns everything,
+      confirmed by `charge.refunded`; the job `GET /api/cron/payments/process-refunds` sends what
+      is left. Try it by hand after applying `0018`. Still to do: - Phase 8 (REG-7), "My payments" and receipts, and the "My payments" breadcrumb link. - Phase 10: a Playwright test of the payment (TEST-2; the card form is Stripe's iframe), and the
       Vercel setup (the Dashboard webhook destination with its own `whsec_`, `CRON_SECRET`, daily cron). - Open decisions (see "Start here"): fees on late and duplicate refunds, a user who became a
       speaker after paying, and the platform fee that loses money per ticket at ₹50.
 - [ ] **Payout accounts (PAY-1): built, a few things left.** Done and tested: onboarding,
@@ -271,7 +279,8 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
     the `allowed_payment_method_types` name comes from the SDK types and was never seen working.
   - Webhook `setup_intent.succeeded` to remove a duplicate when the browser never made the
     follow-up call (with the payment webhook).
-  - Speaker is free for their own event and its sessions: the session-seat rule comes with Phase 5.
+  - Speaker is free for their own event and its sessions: done in Phase 5 (a speaker of any session
+    of the event books its other paid sessions with no payment).
   - The "My payments" breadcrumb is a label until REG-7 exists; the cardholder name is not shown.
 - [ ] **Platform fee page `/admin/platform-fee` (REG-8): try it by hand against Neon** (set a
       fee, schedule one, cancel it, schedule at the same time twice for the 409). The repository

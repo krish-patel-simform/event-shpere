@@ -111,7 +111,8 @@ returns the same payment with a new end time.
 Rules, in order: draft or unknown event → 404; already registered → 409 `ALREADY_REGISTERED`;
 cancelled → `EVENT_CANCELLED`; over → `EVENT_ENDED`; before the window → `REGISTRATION_NOT_OPEN`;
 after it → `REGISTRATION_CLOSED` (no closing time means the event start); capacity reached →
-`EVENT_FULL`; for a paid ticket also the organizer has no open Stripe account →
+`EVENT_FULL` (only standard tickets count, and a speaker of the event is never refused: their
+ticket is `complimentary` and takes no seat, on a free event too); for a paid ticket also the organizer has no open Stripe account →
 `ORGANIZER_PAYOUT_UNAVAILABLE`, no platform fee in force → `PLATFORM_FEE_NOT_SET`, a currency other
 than INR → `CURRENCY_NOT_SUPPORTED`, three holds already open → `TOO_MANY_OPEN_HOLDS`. A **cancelled**
 registration is revived by registering again (same row, new ticket code).
@@ -268,9 +269,12 @@ Rules, in order (under the event lock): draft or unknown event → 404; cancelle
 cancelled → `SESSION_CANCELLED`; `requiresRegistration` false → `SESSION_NOT_BOOKABLE`; session already
 started (booking stops at `startAt`, so also after it ended) → `SESSION_STARTED`; in-person or hybrid
 with no hall yet → `SESSION_NOT_BOOKABLE`; **no live event registration** →
-`EVENT_REGISTRATION_REQUIRED`; already booked → `ALREADY_BOOKED`; a speaker of this session →
-`SPEAKER_CANNOT_BOOK`; price above 0 → `PAYMENT_NOT_AVAILABLE_YET`; hall capacity reached →
-`SESSION_FULL`. **Online sessions have no hall and no seat limit.** A cancelled booking is revived.
+`EVENT_REGISTRATION_REQUIRED`; already booked → `ALREADY_BOOKED`; a seat already held for the person
+(live hold) is handed back; **registration for the event closed** (`registrationClosesAt`, or the
+event start when none is set; the same moment cancelling a seat stops) → `REGISTRATION_CLOSED`; a speaker of this session →
+`SPEAKER_CANNOT_BOOK`; price above 0 → the seat is HELD (201 `pending_payment` with its `payment`,
+paid on the checkout page; a speaker of the event books it free); hall capacity (booked plus held
+seats) reached → `SESSION_FULL`. **Online sessions have no hall and no seat limit.** A cancelled booking is revived.
 
 ### 9. `DELETE /api/events/{eventId}/sessions/{sessionId}/registrations/me`
 
@@ -349,7 +353,7 @@ between two days belongs to the next one.
 | `EVENT_CANCELLED`                               | 1, 6, 8, 11 | the event was cancelled                                                |
 | `EVENT_ENDED`                                   | 1           | the event is over                                                      |
 | `EVENT_NOT_PUBLISHED`                           | 6, 11       | draft event                                                            |
-| `REGISTRATION_NOT_OPEN` / `REGISTRATION_CLOSED` | 1           | outside the registration window                                        |
+| `REGISTRATION_NOT_OPEN` / `REGISTRATION_CLOSED` | 1, 8        | outside the registration window (route 8: only `CLOSED`)               |
 | `EVENT_FULL`                                    | 1           | capacity reached                                                       |
 | `PAYMENT_NOT_AVAILABLE_YET`                     | 8           | a session seat with a price above 0 (paid session seats not built)     |
 | `CANCELLATION_CLOSED`                           | 3, 9        | registration has closed, cancelling is over                            |
