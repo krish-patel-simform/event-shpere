@@ -36,7 +36,9 @@ import {
 } from "../../organizer/server";
 import {
   eventSeatsRepository,
+  paymentRefundService,
   type EventSeatsRepository,
+  type PaymentRefundService,
 } from "../../payments/server";
 import {
   EVENT_CREATE_MAX_PER_DAY,
@@ -102,6 +104,7 @@ export type EventServiceDeps = {
     | "getOverviewExtras"
     | "findEventRecord"
     | "countRegistered"
+    | "countSeatedRegistrations"
     | "countSessionsOutside"
     | "countSessionsInOtherVenue"
     | "updateEvent"
@@ -140,6 +143,14 @@ export type EventServiceDeps = {
    * held), by the same rule registering uses, so "seats left" is never more than the truth.
    */
   seatHolds: Pick<EventSeatsRepository, "countHeldByEvent">;
+  /**
+   * The money going back when the organizer cancels the event: owed inside the cancel's
+   * transaction, sent after it (a first few, then by the job).
+   */
+  refunds: Pick<
+    PaymentRefundService,
+    "queueOrganizerCancelForEvent" | "sendSomeNow"
+  >;
   /** Redis counter that caps how many events one organizer creates per day. */
   assertUnderDailyLimit: AssertUnderDailyLimit;
   /** The current time; injected in tests. */
@@ -254,6 +265,7 @@ function assertRegistrationWindow(
  */
 export function createEventService(deps: EventServiceDeps) {
   const repo = deps.eventRepository;
+  const refunds = deps.refunds;
   const now = deps.now ?? (() => new Date());
   const access = createEventAccess(deps);
 
@@ -769,11 +781,16 @@ export function createEventService(deps: EventServiceDeps) {
           "The venue can't change once people have registered",
         );
       }
-      if (newCapacity !== null && newCapacity < registered) {
-        throw new ConflictError(
-          "CAPACITY_BELOW_REGISTERED",
-          `${registered} people have registered, so the capacity can't be lower than that`,
-        );
+      // The capacity is a number of SEATS: speakers' complimentary tickets take none, so only
+      // the standard tickets set the floor.
+      if (newCapacity !== null) {
+        const seated = await repo.countSeatedRegistrations(eventId);
+        if (newCapacity < seated) {
+          throw new ConflictError(
+            "CAPACITY_BELOW_REGISTERED",
+            `${seated} people have registered, so the capacity can't be lower than that`,
+          );
+        }
       }
 
       // The event happens where its venue is: the venue's zone becomes the event's.
@@ -885,8 +902,16 @@ export function createEventService(deps: EventServiceDeps) {
         );
       }
 
-      const cancelled = await repo.cancelEvent(eventId, at);
-      if (cancelled) return toEventDto(cancelled);
+      // Every paid ticket and every paid session seat of the event is owed back IN FULL (price and
+      // platform fee): the refund rows commit with the cancel. Stripe is called after the commit:
+      // a first few now, the rest by the refund job (a big event must not be answered slowly).
+      const cancelled = await repo.cancelEvent(eventId, at, (tx) =>
+        refunds.queueOrganizerCancelForEvent(tx, eventId).then(() => undefined),
+      );
+      if (cancelled) {
+        await refunds.sendSomeNow();
+        return toEventDto(cancelled);
+      }
 
       // Someone cancelled it between the read and the write: the answer is the same.
       const latest = await repo.findEventRecord(eventId);
@@ -1219,5 +1244,6 @@ export const eventService = createEventService({
   mediaClient: strapiMediaClient,
   organizerVerification: organizerService,
   seatHolds: eventSeatsRepository,
+  refunds: paymentRefundService,
   assertUnderDailyLimit,
 });

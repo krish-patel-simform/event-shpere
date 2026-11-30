@@ -197,7 +197,7 @@ export function toPublicEventListItemDto(
           }
         : null,
     ticketPrice: row.ticketPrice,
-    seatsLeft: seatsLeft(row.capacity, row.registered + held),
+    seatsLeft: seatsLeft(row.capacity, row.seatsTaken + held),
     seatsHeld: held,
     tagline: page?.tagline ?? null,
     coverImage: page?.coverImage ? toPublicMediaDto(page.coverImage) : null,
@@ -236,7 +236,7 @@ export function toPublicEventDetailDto(
           }
         : null,
     ticketPrice: row.ticketPrice,
-    seatsLeft: seatsLeft(row.capacity, row.registered + held),
+    seatsLeft: seatsLeft(row.capacity, row.seatsTaken + held),
     seatsHeld: held,
     registrationOpensAt: iso(row.registrationOpensAt),
     registrationClosesAt: iso(row.registrationClosesAt),

@@ -7,6 +7,7 @@ import { createSessionService } from "../session.service";
 // Empty factories: the DB client, Strapi client and env are never loaded.
 jest.mock("../session.repository", () => ({}));
 jest.mock("../hall-booking.repository", () => ({}));
+jest.mock("../../../payments/server", () => ({}));
 jest.mock("../../../cms/server", () =>
   jest.requireActual("../../../cms/server/image-upload"),
 );
@@ -115,6 +116,10 @@ function setup(found: PublicSessionRow | null = row()) {
     speakerBooking: { assertSpeakersFree: jest.fn() },
     strapiClient: strapi,
     mediaClient: { uploadFiles: jest.fn(), deleteFile: jest.fn() },
+    refunds: {
+      queueOrganizerCancelForSession: jest.fn(),
+      sendSomeNow: jest.fn(),
+    },
   });
   return { service, repo, strapi };
 }

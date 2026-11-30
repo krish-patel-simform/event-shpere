@@ -27,6 +27,10 @@ import {
   type EventActor,
   type EventRef,
 } from "../../events/server";
+import {
+  paymentRefundService,
+  type PaymentRefundService,
+} from "../../payments/server";
 import type {
   SessionContentDto,
   SessionCoverDto,
@@ -95,6 +99,14 @@ export type SessionServiceDeps = {
   >;
   /** Strapi's media library: the cover upload and removing replaced files. */
   mediaClient: Pick<StrapiMediaClient, "uploadFiles" | "deleteFile">;
+  /**
+   * The money going back when the organizer cancels a session: owed inside the cancel's
+   * transaction, sent after it (a first few, then by the job).
+   */
+  refunds: Pick<
+    PaymentRefundService,
+    "queueOrganizerCancelForSession" | "sendSomeNow"
+  >;
   /** The current time; injected in tests. */
   now?: () => Date;
 };
@@ -137,6 +149,7 @@ function toStrapiUpdate(
  */
 export function createSessionService(deps: SessionServiceDeps) {
   const repo = deps.sessionRepository;
+  const refunds = deps.refunds;
   const now = deps.now ?? (() => new Date());
 
   /** The empty (published) Session Detail in Strapi. Any failure → 503, nothing saved. */
@@ -696,8 +709,18 @@ export function createSessionService(deps: SessionServiceDeps) {
         );
       }
 
-      const cancelled = await repo.cancelSession(session.id, now());
-      if (cancelled) return toSessionDto(cancelled);
+      // Every paid seat of the session is owed back IN FULL (price and platform fee): the refund
+      // rows commit with the cancel. Stripe is called after the commit (a first few now, the rest
+      // by the refund job).
+      const cancelled = await repo.cancelSession(session.id, now(), (tx) =>
+        refunds
+          .queueOrganizerCancelForSession(tx, session.id)
+          .then(() => undefined),
+      );
+      if (cancelled) {
+        await refunds.sendSomeNow();
+        return toSessionDto(cancelled);
+      }
 
       // Someone cancelled it between the read and the write: the answer is the same.
       const current = await repo.findSessionInEvent(eventId, sessionId);
@@ -801,4 +824,5 @@ export const sessionService = createSessionService({
   speakerBooking: speakerBookingService,
   strapiClient: strapiSessionClient,
   mediaClient: strapiMediaClient,
+  refunds: paymentRefundService,
 });

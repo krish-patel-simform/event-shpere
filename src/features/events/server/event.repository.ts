@@ -119,7 +119,10 @@ export type ManagedEventRow = {
   /** The owner's organizer PROFILE id (organizer_profiles.id) and organisation name. */
   organizerId: string;
   organizerName: string;
+  /** Everyone registered, speakers' complimentary tickets included (the attendee count). */
   registered: number;
+  /** Registered people who take a seat: standard tickets only. "Seats left" is capacity minus this. */
+  seatsTaken: number;
   cancelledRegistrations: number;
   sessionsTotal: number;
   sessionsScheduled: number;
@@ -149,8 +152,11 @@ export type PublicEventRow = {
   registrationClosesAt: Date | null;
   /** Strapi documentId of the Event Page; null until Strapi answered. */
   cmsEventId: string | null;
-  /** Seat bookings that stand (cancelled ones do not count). */
-  registered: number;
+  /**
+   * Seats taken by registrations that stand (cancelled ones do not count). Standard tickets only:
+   * a speaker's complimentary ticket takes no seat.
+   */
+  seatsTaken: number;
   venueName: string | null;
   venueAddressLine: string | null;
   venueCity: string | null;
@@ -267,6 +273,10 @@ async function selectManagedEvents(
         sql<number>`(count(*) filter (where ${eventRegistrationsTable.status} = 'registered'))::int`.as(
           "registrations_registered",
         ),
+      seatsTaken:
+        sql<number>`(count(*) filter (where ${eventRegistrationsTable.status} = 'registered' and ${eventRegistrationsTable.ticketKind} = 'standard'))::int`.as(
+          "registrations_seats_taken",
+        ),
       cancelled:
         sql<number>`(count(*) filter (where ${eventRegistrationsTable.status} = 'cancelled'))::int`.as(
           "registrations_cancelled",
@@ -298,6 +308,7 @@ async function selectManagedEvents(
       organizerId: eventsTable.organizerId,
       organizerName: organizerProfilesTable.organizationName,
       registered,
+      seatsTaken: sql<number>`coalesce(${registrationStats.seatsTaken}, 0)`,
       cancelledRegistrations: sql<number>`coalesce(${registrationStats.cancelled}, 0)`,
       sessionsTotal: sql<number>`coalesce(${sessionStats.total}, 0)`,
       sessionsScheduled: sql<number>`coalesce(${sessionStats.scheduled}, 0)`,
@@ -538,7 +549,7 @@ export const eventRepository = {
         registrationOpensAt: eventsTable.registrationOpensAt,
         registrationClosesAt: eventsTable.registrationClosesAt,
         cmsEventId: eventsTable.cmsEventId,
-        registered: sql<number>`(select count(*)::int from ${eventRegistrationsTable} where ${eventRegistrationsTable.eventId} = ${eventsTable.id} and ${eventRegistrationsTable.status} = 'registered')`,
+        seatsTaken: sql<number>`(select count(*)::int from ${eventRegistrationsTable} where ${eventRegistrationsTable.eventId} = ${eventsTable.id} and ${eventRegistrationsTable.status} = 'registered' and ${eventRegistrationsTable.ticketKind} = 'standard')`,
         venueName: venuesTable.name,
         venueAddressLine: venuesTable.addressLine,
         venueCity: venuesTable.city,
@@ -739,6 +750,24 @@ export const eventRepository = {
     return countOf(rows);
   },
 
+  /**
+   * Registered people who take a SEAT: standard tickets only. A speaker's complimentary ticket
+   * takes no seat, so it does not stop the organizer from lowering the capacity.
+   */
+  async countSeatedRegistrations(eventId: string): Promise<number> {
+    const rows = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(eventRegistrationsTable)
+      .where(
+        and(
+          eq(eventRegistrationsTable.eventId, eventId),
+          eq(eventRegistrationsTable.status, "registered"),
+          eq(eventRegistrationsTable.ticketKind, "standard"),
+        ),
+      );
+    return countOf(rows);
+  },
+
   /** Sessions that would fall outside these dates (cancelled and unplaced ones do not count). */
   async countSessionsOutside(
     eventId: string,
@@ -816,7 +845,16 @@ export const eventRepository = {
    * cancelled. null = the event is no longer published (cancelled a moment ago by another
    * request, or never published): the UPDATE decides, so two cancels cannot both win.
    */
-  async cancelEvent(eventId: string, at: Date): Promise<EventRecord | null> {
+  async cancelEvent(
+    eventId: string,
+    at: Date,
+    /**
+     * Runs INSIDE the cancel's transaction once the event, its registrations and its sessions are
+     * cancelled. The service uses it to owe every paid payment back (the refund rows commit with
+     * the cancel, so a cancel can never lose its refunds).
+     */
+    onCancelled?: (tx: DbTransaction) => Promise<void>,
+  ): Promise<EventRecord | null> {
     return db.transaction(async (tx) => {
       const [event] = await tx
         .update(eventsTable)
@@ -851,6 +889,7 @@ export const eventRepository = {
         open.map((row) => row.id),
         at,
       );
+      await onCancelled?.(tx);
 
       return event;
     });

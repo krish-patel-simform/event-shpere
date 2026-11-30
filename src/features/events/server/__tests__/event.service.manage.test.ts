@@ -742,6 +742,7 @@ describe("eventService.updateEvent", () => {
     it("refuses a capacity below the people already registered (409)", async () => {
       const { service, repo } = setup();
       repo.countRegistered.mockResolvedValue(120);
+      repo.countSeatedRegistrations.mockResolvedValue(120);
 
       const error = await service
         .updateEvent(eventId, body({ capacity: 100 }), organizer)
@@ -752,9 +753,27 @@ describe("eventService.updateEvent", () => {
       expect((error as ConflictError).message).toContain("120");
     });
 
+    it("lets the capacity go below the registrations when the rest are speakers, who take no seat", async () => {
+      const { service, repo } = setup();
+      // 120 registered, 15 of them speakers' complimentary tickets: 105 seats are taken.
+      repo.countRegistered.mockResolvedValue(120);
+      repo.countSeatedRegistrations.mockResolvedValue(105);
+
+      await expect(
+        service.updateEvent(eventId, body({ capacity: 110 }), organizer),
+      ).resolves.toBeDefined();
+
+      const refused = await service
+        .updateEvent(eventId, body({ capacity: 100 }), organizer)
+        .catch((e: unknown) => e);
+      expect((refused as ConflictError).code).toBe("CAPACITY_BELOW_REGISTERED");
+      expect((refused as ConflictError).message).toContain("105");
+    });
+
     it("accepts a capacity equal to the registrations", async () => {
       const { service, repo } = setup();
       repo.countRegistered.mockResolvedValue(120);
+      repo.countSeatedRegistrations.mockResolvedValue(120);
 
       await service.updateEvent(eventId, body({ capacity: 120 }), organizer);
 

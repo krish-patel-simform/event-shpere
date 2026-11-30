@@ -44,11 +44,78 @@ describe("eventService.cancelEvent", () => {
 
     const dto = await service.cancelEvent(eventId, organizer);
 
-    expect(repo.cancelEvent).toHaveBeenCalledWith(eventId, NOW);
+    // The third argument is the hook that owes the refunds inside the cancel's transaction.
+    expect(repo.cancelEvent).toHaveBeenCalledWith(
+      eventId,
+      NOW,
+      expect.any(Function),
+    );
     expect(() => eventResponseSchema.parse(dto)).not.toThrow();
     expect(dto.status).toBe("cancelled");
     expect(dto).not.toHaveProperty("organizerId");
     expect(dto).not.toHaveProperty("cancelledAt");
+  });
+
+  describe("the money going back", () => {
+    it("owes every paid ticket and seat of the event inside the cancel's transaction", async () => {
+      const { service, repo, refunds } = setup();
+      const tx = { marker: "transaction" };
+      repo.cancelEvent.mockImplementation(
+        async (
+          _id: string,
+          _at: Date,
+          onCancelled?: (tx: unknown) => Promise<void>,
+        ) => {
+          await onCancelled?.(tx);
+          return { ...published, status: "cancelled" };
+        },
+      );
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(refunds.queueOrganizerCancelForEvent).toHaveBeenCalledWith(
+        tx,
+        eventId,
+      );
+    });
+
+    it("sends the first few refunds only AFTER the cancel committed", async () => {
+      const { service, repo, refunds } = setup();
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(refunds.sendSomeNow).toHaveBeenCalledTimes(1);
+      expect(repo.cancelEvent.mock.invocationCallOrder[0]).toBeLessThan(
+        refunds.sendSomeNow.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("sends nothing when nothing was cancelled (someone else cancelled it first)", async () => {
+      const { service, repo, refunds } = setup();
+      repo.cancelEvent.mockResolvedValue(null);
+      repo.findEventRecord.mockResolvedValue({
+        ...published,
+        status: "cancelled",
+      });
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(refunds.sendSomeNow).not.toHaveBeenCalled();
+    });
+
+    it("does nothing about money when the event was already cancelled", async () => {
+      const { service, repo, refunds } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        status: "cancelled",
+      });
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+      expect(refunds.queueOrganizerCancelForEvent).not.toHaveBeenCalled();
+      expect(refunds.sendSomeNow).not.toHaveBeenCalled();
+    });
   });
 
   it("leaves the Strapi page alone", async () => {

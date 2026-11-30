@@ -11,6 +11,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { db } from "../../../db/dbClient";
+import { heldSessionSeat } from "../../../db/seat-holds";
 import {
   eventsTable,
   hallsTable,
@@ -33,7 +34,7 @@ export type SpeakerSessionRow = {
   hallCapacity: number | null;
   price: number;
   requiresRegistration: boolean;
-  /** Seats booked right now (cancelled bookings are not counted). */
+  /** Seats booked or held by someone paying right now (cancelled bookings are not counted). */
   booked: number;
 };
 
@@ -159,7 +160,8 @@ export const speakerSessionRepository = {
           booked: sql<number>`(
             select count(*)::int from ${sessionRegistrationsTable}
             where ${sessionRegistrationsTable.sessionId} = ${sessionsTable.id}
-              and ${sessionRegistrationsTable.status} = 'registered'
+              and (${sessionRegistrationsTable.status} = 'registered'
+                or ${heldSessionSeat(new Date())})
           )`,
         })
         .from(sessionsTable)

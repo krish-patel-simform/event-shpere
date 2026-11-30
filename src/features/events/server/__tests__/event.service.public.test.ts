@@ -57,6 +57,7 @@ const row = (overrides: Partial<ManagedEventRow> = {}): ManagedEventRow => ({
   status: "published",
   capacity: 250,
   registered: 100,
+  seatsTaken: 100,
   cmsEventId: "doc-1",
   ...overrides,
 });
@@ -237,10 +238,10 @@ describe("eventService.listPublicEvents", () => {
       ["a full event", 100, 100, 0],
       ["more bookings than a lowered capacity (never below 0)", 100, 130, 0],
       ["an event with no limit", null, 500, null],
-    ])("shows %s", async (_name, capacity, registered, expected) => {
+    ])("shows %s", async (_name, capacity, seatsTaken, expected) => {
       const { service, repo } = setupEventService();
       repo.listPublicEvents.mockResolvedValue({
-        rows: [row({ capacity, registered })],
+        rows: [row({ capacity, seatsTaken })],
         total: 1,
       });
 
@@ -249,11 +250,24 @@ describe("eventService.listPublicEvents", () => {
       expect(items[0]?.seatsLeft).toBe(expected);
     });
 
+    it("does not let a speaker's complimentary ticket use a seat: seats left follow the standard tickets only", async () => {
+      const { service, repo } = setupEventService();
+      // 100 people registered, 10 of them speakers: only 90 take a seat.
+      repo.listPublicEvents.mockResolvedValue({
+        rows: [row({ capacity: 100, registered: 100, seatsTaken: 90 })],
+        total: 1,
+      });
+
+      const { items } = await service.listPublicEvents(query());
+
+      expect(items[0]?.seatsLeft).toBe(10);
+    });
+
     describe("seats held while their buyer pays", () => {
       it("counts them as taken, and says how many they are", async () => {
         const { service, repo, held } = setupEventService();
         repo.listPublicEvents.mockResolvedValue({
-          rows: [row({ capacity: 250, registered: 100 })],
+          rows: [row({ capacity: 250, seatsTaken: 100 })],
           total: 1,
         });
         held.mockResolvedValue(new Map([["e-1", 30]]));
@@ -292,7 +306,7 @@ describe("eventService.listPublicEvents", () => {
       it("shows 0 seats left, with the held ones counted, when the rest are held", async () => {
         const { service, repo, held } = setupEventService();
         repo.listPublicEvents.mockResolvedValue({
-          rows: [row({ capacity: 100, registered: 99 })],
+          rows: [row({ capacity: 100, seatsTaken: 99 })],
           total: 1,
         });
         held.mockResolvedValue(new Map([["e-1", 1]]));
@@ -305,7 +319,7 @@ describe("eventService.listPublicEvents", () => {
       it("never shows less than 0 left, even when more are held than there is room for", async () => {
         const { service, repo, held } = setupEventService();
         repo.listPublicEvents.mockResolvedValue({
-          rows: [row({ capacity: 100, registered: 99 })],
+          rows: [row({ capacity: 100, seatsTaken: 99 })],
           total: 1,
         });
         held.mockResolvedValue(new Map([["e-1", 5]]));
@@ -318,7 +332,7 @@ describe("eventService.listPublicEvents", () => {
       it("leaves an event with no limit unlimited, whatever is held", async () => {
         const { service, repo, held } = setupEventService();
         repo.listPublicEvents.mockResolvedValue({
-          rows: [row({ capacity: null, registered: 500 })],
+          rows: [row({ capacity: null, seatsTaken: 500 })],
           total: 1,
         });
         held.mockResolvedValue(new Map([["e-1", 8]]));
@@ -402,7 +416,7 @@ const detailRow = (
   registrationOpensAt: new Date("2026-11-01T00:00:00.000Z"),
   registrationClosesAt: null,
   cmsEventId: "doc-1",
-  registered: 40,
+  seatsTaken: 40,
   venueName: "Hotel Orchid",
   venueAddressLine: "12 MG Road",
   venueCity: "Pune",
