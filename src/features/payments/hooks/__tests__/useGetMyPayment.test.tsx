@@ -64,6 +64,34 @@ describe("useGetMyPayment: reading", () => {
     expect(result.current.data?.status).toBe("pending");
   });
 
+  it("never shows the copy of an earlier visit: coming back starts empty (the page shows its skeleton)", async () => {
+    // One app-wide cache, like the real one: the second visit shares it with the first.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    // First visit: the payment is open ("ready"), then the buyer leaves the page.
+    api.getMyPayment.mockResolvedValue(payment());
+    const first = renderHook(() => useGetMyPayment(PAYMENT_ID), { wrapper });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    first.unmount();
+    // Time passes while they are elsewhere: the cache drops a copy nobody is watching.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // They come back while the server has not answered yet. The old "ready" copy must not show.
+    api.getMyPayment.mockReturnValue(new Promise(() => undefined));
+    const second = renderHook(() => useGetMyPayment(PAYMENT_ID), { wrapper });
+
+    expect(second.result.current.isPending).toBe(true);
+    expect(second.result.current.data).toBeUndefined();
+    expect(api.getMyPayment).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a failure without retrying it on its own", async () => {
     api.getMyPayment.mockRejectedValue(
       new ApiError(404, "NOT_FOUND", "Payment not found"),
