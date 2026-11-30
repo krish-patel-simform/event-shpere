@@ -433,6 +433,22 @@ describe("PaymentCheckout: paying", () => {
     expect(api.createPaymentIntent).toHaveBeenCalledTimes(1);
   });
 
+  it("says it cannot tell, and lets the buyer look again, when Stripe.js throws instead of answering", async () => {
+    const user = userEvent.setup();
+    confirmCardPayment.mockRejectedValue(new Error("Stripe.js broke"));
+    renderCheckout();
+    await openForm();
+
+    await user.click(payButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We could not check your payment");
+    expect(alert).not.toHaveTextContent("You have not been charged");
+    // Nothing of Stripe's own text reaches the buyer, and the form is usable again.
+    expect(screen.queryByText(/Stripe.js broke/)).not.toBeInTheDocument();
+    expect(payButton()).toBeEnabled();
+  });
+
   it("does not call a broken Stripe call a failure: it says it cannot tell", async () => {
     const user = userEvent.setup();
     confirmCardPayment.mockResolvedValue({
@@ -837,6 +853,43 @@ describe("PaymentCheckout: the hold runs out while money may be on its way", () 
     expect(
       await screen.findByRole("heading", { name: "Your seat hold ended" }),
     ).toBeInTheDocument();
+  });
+
+  it("stops counting the page as 'paying' when Stripe.js throws, so the ended hold can show and the buyer is told we cannot tell", async () => {
+    // A THROWN confirmCardPayment (not a returned error): `StripeCheckout` must still clear the
+    // "paying" flag in its `finally`. If it did not, the page would think money is in flight for
+    // good and never show that the hold ended.
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    let fail!: (error: Error) => void;
+    confirmCardPayment.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    api.getMyPayment.mockImplementation(async () =>
+      status({ expiresAt: endingIn(3) }),
+    );
+    api.syncMyPayment.mockImplementation(async () => status({ expired: true }));
+    renderCheckout();
+    await openForm();
+    await user.click(payButton());
+    expect(
+      screen.getByRole("button", { name: "Processing payment…" }),
+    ).toBeDisabled();
+
+    // The hold runs out while the call is still open, then the call breaks.
+    api.getMyPayment.mockImplementation(async () => status({ expired: true }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(6000);
+    });
+    await act(async () => fail(new Error("Stripe.js broke")));
+
+    expect(
+      await screen.findByRole("heading", { name: "Your seat hold ended" }),
+    ).toBeInTheDocument();
+    // The page is no longer "paying", so before saying "nothing was charged" it asks Stripe once
+    // (the buyer may have paid, since the call broke). A page stuck on "paying" never asks.
+    expect(api.syncMyPayment).toHaveBeenCalledTimes(1);
   });
 });
 

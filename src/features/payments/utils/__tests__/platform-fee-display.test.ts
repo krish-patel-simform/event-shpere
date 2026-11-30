@@ -28,6 +28,23 @@ describe("findNextChange", () => {
       scheduledFee,
     );
   });
+
+  it("is the earliest one wherever it sits in the list", () => {
+    const later = {
+      ...scheduledFee,
+      id: "x",
+      effectiveFrom: "2100-01-01T00:00:00.000Z",
+    };
+
+    expect(findNextChange([scheduledFee, later])).toBe(scheduledFee);
+    expect(findNextChange([later, scheduledFee])).toBe(scheduledFee);
+  });
+
+  it("is that row when it is the only one scheduled", () => {
+    expect(findNextChange([pastFee, scheduledFee, currentFee])).toBe(
+      scheduledFee,
+    );
+  });
 });
 
 describe("dates are shown in India Standard Time", () => {

@@ -36,10 +36,14 @@ export function formatFeeRecorded(iso: string): string {
 export function findNextChange(
   history: readonly PlatformFeeDto[],
 ): PlatformFeeDto | null {
-  const scheduled = history.filter((fee) => fee.status === "scheduled");
-  if (scheduled.length === 0) return null;
-  return scheduled.reduce((first, fee) =>
-    fee.effectiveFrom < first.effectiveFrom ? fee : first,
+  const [firstScheduled, ...otherScheduled] = history.filter(
+    (fee) => fee.status === "scheduled",
+  );
+  if (!firstScheduled) return null;
+  // The first row is the explicit starting value, so the reduce can never run on an empty list.
+  return otherScheduled.reduce(
+    (first, fee) => (fee.effectiveFrom < first.effectiveFrom ? fee : first),
+    firstScheduled,
   );
 }
 

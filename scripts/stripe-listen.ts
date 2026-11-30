@@ -13,13 +13,32 @@
 // environment (STRIPE_API_KEY), never on the command line, so it is not visible in `ps`.
 //
 // Test mode only: a live key is refused, so live events can never reach a local server.
+//
+// The CLI receives the key, so it is NOT looked up through the PATH (a program planted in a folder
+// other people can write to would get the key). It is searched in a short fixed list of folders
+// (see stripe-cli-path.ts) and started by its full path; its own PATH is that same list. A CLI
+// installed somewhere else: set STRIPE_CLI_PATH to its absolute path in .env.
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
+import { delimiter } from "node:path";
+import { findStripeCli, trustedBinDirs } from "./stripe-cli-path";
 
 const key = process.env.STRIPE_SECRET_KEY?.trim();
 if (!key || !key.startsWith("sk_test_")) {
   console.error(
     "[stripe:listen] STRIPE_SECRET_KEY must be a TEST key (sk_test_…) in .env. Live keys are refused.",
+  );
+  process.exit(1);
+}
+
+const binDirs = trustedBinDirs();
+const cli = findStripeCli({
+  override: process.env.STRIPE_CLI_PATH,
+  dirs: binDirs,
+});
+if (!cli) {
+  console.error(
+    `[stripe:listen] Could not find the Stripe CLI in ${binDirs.join(", ")}. Install it first (https://docs.stripe.com/stripe-cli), or set STRIPE_CLI_PATH in .env to its absolute path.`,
   );
   process.exit(1);
 }
@@ -74,8 +93,9 @@ function relay(name: string, stream: NodeJS.ReadableStream | null) {
 }
 
 for (const listener of LISTENERS) {
-  const child = spawn("stripe", [...listener.args, "--skip-update"], {
-    env: { ...process.env, STRIPE_API_KEY: key },
+  const child = spawn(cli, [...listener.args, "--skip-update"], {
+    // Our own fixed PATH, never the inherited one.
+    env: { ...process.env, PATH: binDirs.join(delimiter), STRIPE_API_KEY: key },
     stdio: ["ignore", "pipe", "pipe"],
   });
   children.push(child);
