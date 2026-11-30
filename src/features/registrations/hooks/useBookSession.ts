@@ -8,6 +8,7 @@ import {
   adjustPublicSessionSeatsLeft,
   invalidateMyTickets,
   invalidateSessionBooking,
+  registrationQueryKeys,
   setSessionBooked,
 } from "./registration-cache";
 
@@ -16,7 +17,18 @@ export function useBookSession(eventId: string, sessionId: string) {
   const queryClient = useQueryClient();
   return useMutation<SessionBookingDto, ApiError, void>({
     mutationFn: () => registrationApiService.bookSession(eventId, sessionId),
-    onSuccess: () => {
+    onSuccess: (booking) => {
+      // A paid seat is only HELD while the buyer pays: it is not booked yet, so it is not counted
+      // as booked. The standing is read again (it lists the held seat, so the card says "Payment
+      // pending") and the caller sends the buyer on to the checkout page.
+      if (booking.status === "pending_payment") {
+        return Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: registrationQueryKeys.mine(eventId),
+          }),
+          invalidateMyTickets(queryClient),
+        ]);
+      }
       // One seat fewer on the session page, and the session counts as booked everywhere that
       // reads the standing (this card, the event page's "N sessions booked").
       adjustPublicSessionSeatsLeft(queryClient, sessionId, -1);

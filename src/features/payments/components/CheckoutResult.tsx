@@ -18,7 +18,10 @@ export type CheckoutResultKind = "confirming" | FinishedCheckoutKind;
 
 type Props = {
   kind: CheckoutResultKind;
-  payment: Pick<PaymentStatusDto, "totalAmount" | "event">;
+  payment: Pick<
+    PaymentStatusDto,
+    "totalAmount" | "refundedAmount" | "event" | "kind" | "session"
+  >;
   /** Where the buyer's tickets are listed. */
   myTicketsHref: string;
   /** The event's public page. */
@@ -39,22 +42,31 @@ type Copy = {
   note?: string;
 };
 
-function copyFor(kind: CheckoutResultKind, total: string): Copy {
+function copyFor(
+  kind: CheckoutResultKind,
+  total: string,
+  isSeat: boolean,
+  refunded: string,
+): Copy {
   switch (kind) {
     case "confirming":
       return {
         icon: "spinner",
         iconClass: "text-info",
         title: "We received your payment",
-        body: "We are confirming your registration. This usually takes a few seconds. You do not need to pay again.",
-        note: "Closed the page? Your ticket will still appear under My tickets once the payment is confirmed.",
+        body: `We are confirming your ${isSeat ? "seat" : "registration"}. This usually takes a few seconds. You do not need to pay again.`,
+        note: isSeat
+          ? "Closed the page? Your seat will still be booked once the payment is confirmed. Check the session page."
+          : "Closed the page? Your ticket will still appear under My tickets once the payment is confirmed.",
       };
     case "paid":
       return {
         icon: CircleCheck,
         iconClass: "text-success",
-        title: "You are registered",
-        body: `Paid ${total}. Your ticket is ready.`,
+        title: isSeat ? "Your seat is booked" : "You are registered",
+        body: isSeat
+          ? `Paid ${total}. Show your event ticket at the session door.`
+          : `Paid ${total}. Your ticket is ready.`,
       };
     case "paid_no_seat":
       return {
@@ -70,13 +82,22 @@ function copyFor(kind: CheckoutResultKind, total: string): Copy {
         title: "Your payment was refunded",
         body: `The full ${total} was returned to your card. Your bank may take a few days to show it.`,
       };
+    case "partly_refunded":
+      return {
+        icon: RotateCcw,
+        iconClass: "text-info",
+        title: "Part of your payment was refunded",
+        body: `${refunded} of the ${total} was returned to your card. The platform fee is not refunded. Your bank may take a few days to show it.`,
+      };
     case "hold_ended":
       return {
         icon: Clock,
         iconClass: "text-warning",
         title: "Your seat hold ended",
         body: "Nothing was charged. The seat has gone back to the pool.",
-        note: "If seats are left you can register again and pay.",
+        note: isSeat
+          ? "If seats are left you can book again and pay."
+          : "If seats are left you can register again and pay.",
       };
   }
 }
@@ -96,7 +117,13 @@ export function CheckoutResult({
   onCheckAgain,
   checkingAgain = false,
 }: Props) {
-  const copy = copyFor(kind, formatRupees(payment.totalAmount));
+  const isSeat = payment.kind === "session_seat";
+  const copy = copyFor(
+    kind,
+    formatRupees(payment.totalAmount),
+    isSeat,
+    formatRupees(payment.refundedAmount),
+  );
   const Icon = copy.icon;
   const showSlow = kind === "confirming" && slow;
 
@@ -113,7 +140,12 @@ export function CheckoutResult({
             <Icon aria-hidden="true" className={`size-8 ${copy.iconClass}`} />
           )}
           <h1 className="text-2xl font-semibold">{copy.title}</h1>
-          <p className="font-semibold">{payment.event.title}</p>
+          <p className="font-semibold">
+            {payment.session?.title ?? payment.event.title}
+          </p>
+          {payment.session && (
+            <p className="text-sm text-muted">{payment.event.title}</p>
+          )}
           <p className="max-w-md text-muted">{copy.body}</p>
           {copy.note && (
             <p className="max-w-md text-sm text-muted">{copy.note}</p>

@@ -6,10 +6,24 @@ import { CheckoutResult } from "../CheckoutResult";
 
 const payment = {
   totalAmount: 155000,
+  refundedAmount: 0,
+  kind: "event_ticket" as const,
   event: {
     id: "00000000-0000-4000-8000-0000000000e1",
     slug: "devfest",
     title: "DevFest Gujarat 2027",
+  },
+  session: null,
+};
+
+/** The same screen for a paid session seat. */
+const seatPayment = {
+  ...payment,
+  totalAmount: 54900,
+  kind: "session_seat" as const,
+  session: {
+    id: "00000000-0000-4000-8000-0000000000f1",
+    title: "Building offline-first apps",
   },
 };
 
@@ -94,5 +108,44 @@ describe("CheckoutResult: waiting for the webhook", () => {
     expect(
       screen.queryByRole("button", { name: "Check again" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("CheckoutResult: a paid session seat", () => {
+  it("says the SEAT is booked, under the session and its event", () => {
+    renderResult({ kind: "paid", payment: seatPayment });
+
+    expect(
+      screen.getByRole("heading", { name: "Your seat is booked" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Building offline-first apps")).toBeInTheDocument();
+    expect(screen.getByText("DevFest Gujarat 2027")).toBeInTheDocument();
+    expect(screen.getByText(/Paid ₹549/)).toBeInTheDocument();
+    expect(screen.queryByText("You are registered")).not.toBeInTheDocument();
+  });
+
+  it("confirms the seat, not a registration, while the webhook is awaited", () => {
+    renderResult({ kind: "confirming", payment: seatPayment });
+
+    expect(screen.getByText(/We are confirming your seat/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Your seat will still be booked/),
+    ).toBeInTheDocument();
+  });
+
+  it("offers to book again when the hold ended", () => {
+    renderResult({ kind: "hold_ended", payment: seatPayment });
+
+    expect(
+      screen.getByText("If seats are left you can book again and pay."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the ticket wording for an event ticket", () => {
+    renderResult({ kind: "paid" });
+
+    expect(
+      screen.getByRole("heading", { name: "You are registered" }),
+    ).toBeInTheDocument();
   });
 });

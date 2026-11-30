@@ -8,10 +8,18 @@ import type { PaymentStatusDto } from "../schemas/payment-checkout.schemas";
  * - `paid`: the webhook confirmed the money and the buyer holds the seat.
  * - `paid_no_seat`: money arrived after the seat was lost; it is being given back in full.
  * - `refunded`: the whole payment was given back.
+ * - `partly_refunded`: part of it was given back (the buyer cancelled: the price came back and the
+ *   platform fee stayed).
  * - `hold_ended`: never paid and the hold is over (cancelled, or pending past its end).
  */
 export type CheckoutKind =
-  "ready" | "declined" | "paid" | "paid_no_seat" | "refunded" | "hold_ended";
+  | "ready"
+  | "declined"
+  | "paid"
+  | "paid_no_seat"
+  | "refunded"
+  | "partly_refunded"
+  | "hold_ended";
 
 type CheckoutFacts = Pick<
   PaymentStatusDto,
@@ -22,6 +30,8 @@ export function checkoutKindOf(payment: CheckoutFacts): CheckoutKind {
   switch (payment.status) {
     case "refunded":
       return "refunded";
+    case "partially_refunded":
+      return "partly_refunded";
     case "succeeded":
       return payment.registrationStatus === "registered"
         ? "paid"

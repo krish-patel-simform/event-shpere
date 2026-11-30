@@ -36,6 +36,11 @@ export function CancelTicketDialog({
       eventTitle={ticket.event.title}
       ticketCode={ticket.registration.ticketCode}
       bookedCount={ticket.bookedSessionCount}
+      refundAmount={
+        ticket.registration.reason === "paid"
+          ? ticket.registration.amount
+          : undefined
+      }
     />
   );
 }

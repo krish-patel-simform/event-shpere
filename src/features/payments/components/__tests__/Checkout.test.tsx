@@ -24,11 +24,14 @@ const paymentOf = (over: Partial<PaymentStatusDto> = {}): PaymentStatusDto => ({
   expiresAt: inSeconds(15 * 60),
   failureMessage: null,
   registrationStatus: "pending_payment",
+  refundedAmount: 0,
+  kind: "event_ticket",
   event: {
     id: "00000000-0000-4000-8000-0000000000e1",
     slug: "devfest-gujarat-2027",
     title: "DevFest Gujarat 2027",
   },
+  session: null,
   ...over,
 });
 

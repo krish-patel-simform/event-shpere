@@ -5,7 +5,12 @@ import { formatRupees } from "../utils/platform-fee-money";
 type Props = {
   payment: Pick<
     PaymentStatusDto,
-    "itemAmount" | "platformFeeAmount" | "totalAmount" | "currency" | "event"
+    | "itemAmount"
+    | "platformFeeAmount"
+    | "totalAmount"
+    | "currency"
+    | "event"
+    | "session"
   >;
   /** Who is paying, when known: shown at the bottom so the buyer sees the right account. */
   payer?: { name: string; email: string };
@@ -23,11 +28,18 @@ export function CheckoutSummary({ payment, payer }: Props) {
   return (
     <Card title="Order summary">
       <div className="space-y-4">
-        <p className="font-semibold">{payment.event.title}</p>
+        <div>
+          <p className="font-semibold">
+            {payment.session?.title ?? payment.event.title}
+          </p>
+          {payment.session && (
+            <p className="text-sm text-muted">{payment.event.title}</p>
+          )}
+        </div>
 
         <dl className="space-y-3 text-sm">
           <Line
-            label="Event ticket"
+            label={payment.session ? "Session seat" : "Event ticket"}
             note="Goes to the organiser"
             value={formatRupees(itemAmount)}
           />
@@ -50,9 +62,14 @@ export function CheckoutSummary({ payment, payer }: Props) {
 
         <ul className="space-y-1.5 text-sm text-muted">
           <li>
-            Your ticket code is issued as soon as the payment is confirmed.
+            {payment.session
+              ? "Your seat is booked as soon as the payment is confirmed."
+              : "Your ticket code is issued as soon as the payment is confirmed."}
           </li>
-          <li>If the organiser cancels the event, you get all {total} back.</li>
+          <li>
+            If the organiser cancels the {payment.session ? "session" : "event"}
+            , you get all {total} back.
+          </li>
         </ul>
 
         {payer && (

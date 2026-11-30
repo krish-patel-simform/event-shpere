@@ -166,9 +166,23 @@ describe("registrationCardState", () => {
       });
     });
 
-    it("marks a paid ticket and does not offer to cancel it (a refund is needed, which is not built)", () => {
+    it("marks a paid ticket and offers to cancel it: the price goes back", () => {
       const reg = registration({ reason: "paid", amount: 150000 });
       expect(stateOf({ standing: standing(reg) })).toMatchObject({
+        kind: "registered",
+        paidTicket: true,
+        canCancel: true,
+      });
+    });
+
+    it("stops offering to cancel a paid ticket when registration has closed, like a free one", () => {
+      const reg = registration({ reason: "paid", amount: 150000 });
+      expect(
+        stateOf({
+          standing: standing(reg),
+          now: new Date("2026-12-02T12:30:00.000Z"),
+        }),
+      ).toMatchObject({
         kind: "registered",
         paidTicket: true,
         canCancel: false,
@@ -543,10 +557,6 @@ describe("registrationFailureMessage", () => {
     [conflict("CURRENCY_NOT_SUPPORTED"), /currency/],
     [conflict("TOO_MANY_OPEN_HOLDS"), /several tickets/],
     [conflict("PAYMENT_PENDING"), /held while you pay/],
-    [
-      conflict("PAID_CANCELLATION_NOT_AVAILABLE_YET"),
-      /cannot be cancelled yet/,
-    ],
     [new ApiError(401, "UNAUTHENTICATED", ""), /Sign in again/],
     [new ApiError(404, "NOT_FOUND", ""), /refreshed/],
     [new ApiError(503, "SERVICE_UNAVAILABLE", ""), /busy/],

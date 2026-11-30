@@ -98,7 +98,7 @@ describe("myTicketState", () => {
     });
   });
 
-  it("a paid ticket cannot be cancelled (a refund is needed, which is not built), and says so", () => {
+  it("a paid ticket can be cancelled until registration closes, and is marked paid (the price goes back)", () => {
     expect(
       myTicketState(
         ticket({ registration: { reason: "paid", amount: 150000 } }),
@@ -107,7 +107,7 @@ describe("myTicketState", () => {
     ).toEqual({
       kind: "registered",
       when: "In 13 days",
-      canCancel: false,
+      canCancel: true,
       paidTicket: true,
     });
   });

@@ -1,6 +1,7 @@
 "use client";
 
 import { Alert, Button, Dialog, DialogBody, DialogFooter } from "@/src/core/ui";
+import { formatRupees } from "@/src/features/payments";
 
 function seatsLine(bookedCount: number): string {
   if (bookedCount === 0)
@@ -21,6 +22,7 @@ export function CancelRegistrationDialog({
   eventTitle,
   ticketCode,
   bookedCount,
+  refundAmount,
 }: {
   open: boolean;
   onClose: () => void;
@@ -34,6 +36,11 @@ export function CancelRegistrationDialog({
   /** null when there is no ticket to name (a seat held for a payment). */
   ticketCode: string | null;
   bookedCount: number;
+  /**
+   * The ticket price in paise when the ticket was PAID for: cancelling refunds exactly that (the
+   * platform fee stays). Absent for a free or complimentary ticket.
+   */
+  refundAmount?: number;
 }) {
   return (
     <Dialog
@@ -48,7 +55,23 @@ export function CancelRegistrationDialog({
           <strong className="text-foreground">{eventTitle}</strong>.
         </p>
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          {refundAmount !== undefined && refundAmount > 0 && (
+            <li>
+              You get the ticket price back:{" "}
+              <strong className="text-foreground">
+                {formatRupees(refundAmount)}
+              </strong>
+              . The platform fee is not refunded. Your bank may take a few days
+              to show it.
+            </li>
+          )}
           <li>{seatsLine(bookedCount)}</li>
+          {bookedCount > 0 && (
+            <li>
+              Any session seat you paid for is refunded too: its price, without
+              the platform fee.
+            </li>
+          )}
           <li>
             {ticketCode ? (
               <>

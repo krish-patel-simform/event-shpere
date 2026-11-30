@@ -683,7 +683,7 @@ describe("EventRegistrationCard: paying for a ticket", () => {
     expect(screen.queryByRole("link", { name: /Complete payment/ })).toBeNull();
   });
 
-  it("does not offer to cancel a paid ticket: it says why instead of showing a button that is always refused", async () => {
+  it("offers to cancel a paid ticket and says the price comes back but not the fee", async () => {
     api.getMine.mockResolvedValue({
       registration: { ...ticket, reason: "paid", amount: 150000 },
       bookedSessionIds: [],
@@ -692,11 +692,47 @@ describe("EventRegistrationCard: paying for a ticket", () => {
 
     expect(await screen.findByText("You're registered")).toBeInTheDocument();
     expect(
-      screen.getByText(/Paid tickets cannot be cancelled yet/),
+      screen.getByText(/Cancelling refunds the ticket price/),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Cancel registration" }),
-    ).toBeNull();
+      screen.getByRole("button", { name: "Cancel registration" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows how much is refunded in the cancel dialog of a paid ticket", async () => {
+    api.getMine.mockResolvedValue({
+      registration: { ...ticket, reason: "paid", amount: 150000 },
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Cancel registration" }),
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("₹1,500")).toBeInTheDocument();
+    expect(
+      dialog.getByText(/platform fee is not refunded/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the refund of a ticket that was cancelled earlier", async () => {
+    api.getMine.mockResolvedValue({
+      registration: {
+        ...ticket,
+        status: "cancelled",
+        reason: "paid",
+        amount: 150000,
+        refund: { amount: 150000, status: "succeeded" },
+      },
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+
+    expect(
+      await screen.findByText(/₹1,500 was refunded to your card/),
+    ).toBeInTheDocument();
   });
 
   it.each([

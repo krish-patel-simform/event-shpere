@@ -13,9 +13,42 @@ const payment = {
     slug: "devfest",
     title: "DevFest Gujarat 2027",
   },
+  session: null,
 };
 
 describe("CheckoutSummary", () => {
+  it("shows a session seat under its session, with the event below it", () => {
+    render(
+      <CheckoutSummary
+        payment={{
+          ...payment,
+          itemAmount: 49900,
+          platformFeeAmount: 5000,
+          totalAmount: 54900,
+          session: {
+            id: "00000000-0000-4000-8000-0000000000f1",
+            title: "Building offline-first apps",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Building offline-first apps")).toBeInTheDocument();
+    expect(screen.getByText("DevFest Gujarat 2027")).toBeInTheDocument();
+    expect(screen.getByText("Session seat")).toBeInTheDocument();
+    expect(screen.queryByText("Event ticket")).not.toBeInTheDocument();
+    // The SAME platform fee as a ticket carries.
+    expect(screen.getByText("Platform fee")).toBeInTheDocument();
+    expect(screen.getByText("₹499")).toBeInTheDocument();
+    expect(screen.getByText("₹549")).toBeInTheDocument();
+    expect(
+      screen.getByText(/seat is booked as soon as the payment is confirmed/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/cancels the session, you get all ₹549 back\./),
+    ).toBeInTheDocument();
+  });
+
   it("shows the event, where the ticket price and the fee go, and the total", () => {
     render(<CheckoutSummary payment={payment} />);
 

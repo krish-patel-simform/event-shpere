@@ -25,6 +25,7 @@ import {
 } from "../utils/registration-card-state";
 import { CancelRegistrationDialog } from "./CancelRegistrationDialog";
 import { CardStatus as Status } from "./CardStatus";
+import { RefundNote } from "./RefundNote";
 import { TicketDialog } from "./TicketDialog";
 
 function sessionsBooked(count: number): string {
@@ -212,13 +213,7 @@ export function EventRegistrationCard({
             >
               View ticket
             </Button>
-            {current.paidTicket ? (
-              <p className="flex gap-2 text-sm text-muted">
-                <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                Paid tickets cannot be cancelled yet. Contact the organiser if
-                you cannot attend.
-              </p>
-            ) : current.canCancel ? (
+            {current.canCancel ? (
               <div className="space-y-1">
                 <button
                   type="button"
@@ -232,6 +227,8 @@ export function EventRegistrationCard({
                 </button>
                 <p className="text-xs text-muted">
                   You can cancel until {at(current.cancelUntil)}.
+                  {current.paidTicket &&
+                    " Cancelling refunds the ticket price; the platform fee is not refunded."}
                 </p>
               </div>
             ) : (
@@ -383,6 +380,10 @@ export function EventRegistrationCard({
         </Alert>
       )}
       {body(state)}
+      {/* A ticket cancelled earlier: where its money stands (nothing when it was free). */}
+      {standing.data?.registration?.status === "cancelled" && (
+        <RefundNote refund={standing.data.registration.refund} />
+      )}
 
       {registration && (
         <>
@@ -401,6 +402,9 @@ export function EventRegistrationCard({
             eventTitle={eventTitle}
             ticketCode={registration.ticketCode}
             bookedCount={state.kind === "registered" ? state.bookedCount : 0}
+            refundAmount={
+              registration.reason === "paid" ? registration.amount : undefined
+            }
           />
         </>
       )}

@@ -43,6 +43,10 @@ export function CancelSeatDialog({
           Your seat is released for someone else. You stay registered for the
           event.
         </p>
+        <p className="text-sm">
+          If you paid for this seat, its price is refunded to your card. The
+          platform fee is not refunded.
+        </p>
         {error && (
           <Alert tone="error" title="We couldn't cancel that">
             {error}

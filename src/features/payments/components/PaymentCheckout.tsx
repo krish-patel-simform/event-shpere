@@ -115,7 +115,10 @@ export function PaymentCheckout({
   const refreshed = useRef(false);
   useEffect(() => {
     const moneyMoved =
-      kind === "paid" || kind === "paid_no_seat" || kind === "refunded";
+      kind === "paid" ||
+      kind === "paid_no_seat" ||
+      kind === "refunded" ||
+      kind === "partly_refunded";
     if (moneyMoved && !refreshed.current) {
       refreshed.current = true;
       void refreshAfterPayment(queryClient);

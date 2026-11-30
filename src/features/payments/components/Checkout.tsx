@@ -167,9 +167,15 @@ export function Checkout({
       </Link>
 
       <div>
-        <h1 className="text-2xl font-semibold">Complete your registration</h1>
+        <h1 className="text-2xl font-semibold">
+          {payment.session
+            ? "Complete your booking"
+            : "Complete your registration"}
+        </h1>
         <p className="mt-1 text-muted">
-          Pay {total} to confirm your ticket for {payment.event.title}.
+          {payment.session
+            ? `Pay ${total} to confirm your seat in ${payment.session.title} (${payment.event.title}).`
+            : `Pay ${total} to confirm your ticket for ${payment.event.title}.`}
         </p>
       </div>
 

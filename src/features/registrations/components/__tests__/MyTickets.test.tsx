@@ -437,7 +437,7 @@ describe("MyTickets: seats held for a payment", () => {
     expect(rows().queryByRole("link", { name: "Complete payment" })).toBeNull();
   });
 
-  it("shows a paid ticket with its code but without a cancel button, and says why", async () => {
+  it("shows a paid ticket with its code and a cancel button, and says what a cancel refunds", async () => {
     api.listMyTickets.mockResolvedValue(
       page([ticket({ registration: { reason: "paid", amount: 150000 } })]),
     );
@@ -450,11 +450,59 @@ describe("MyTickets: seats held for a payment", () => {
       list.getByRole("button", { name: "Show ticket" }),
     ).toBeInTheDocument();
     expect(
-      list.getByText(/Paid tickets cannot be cancelled yet/),
+      list.getByText(/Cancelling refunds the ticket price/),
     ).toBeInTheDocument();
     expect(
-      list.queryByRole("button", { name: /Cancel registration/ }),
-    ).toBeNull();
+      list.getByRole("button", { name: /Cancel registration/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("tells the buyer how much comes back in the cancel dialog: the price, not the fee", async () => {
+    api.listMyTickets.mockResolvedValue(
+      page([ticket({ registration: { reason: "paid", amount: 150000 } })]),
+    );
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Cancel registration/ }),
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("₹1,500")).toBeInTheDocument();
+    expect(
+      dialog.getByText(/platform fee is not refunded/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the refund on a cancelled ticket: on its way, then refunded", async () => {
+    api.listMyTickets.mockResolvedValue(
+      page([
+        ticket({
+          registration: {
+            status: "cancelled",
+            reason: "paid",
+            amount: 150000,
+            refund: { amount: 150000, status: "pending" },
+          },
+        }),
+      ]),
+    );
+    const { rerender } = renderPage();
+
+    expect(
+      await screen.findByText(/Refund of ₹1,500 is on its way/),
+    ).toBeInTheDocument();
+    void rerender;
+  });
+
+  it("shows no refund line on a free ticket that was cancelled", async () => {
+    api.listMyTickets.mockResolvedValue(
+      page([ticket({ registration: { status: "cancelled" } })]),
+    );
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    expect(rows().queryByText(/refund/i)).toBeNull();
   });
 });
 

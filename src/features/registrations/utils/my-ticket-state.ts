@@ -26,7 +26,7 @@ export type MyTicketState =
       when: string;
       /** Until registration closes (or the event starts); after that the server says no. */
       canCancel: boolean;
-      /** Paid for: cannot be cancelled yet (a refund is needed), so no cancel button. */
+      /** Paid for: cancelling refunds the ticket price (the platform fee is not refunded). */
       paidTicket: boolean;
     };
 
@@ -76,7 +76,7 @@ export function myTicketState(ticket: MyTicketDto, now: Date): MyTicketState {
   return {
     kind: "registered",
     when: relativeEventDay(event, now),
-    canCancel: !paidTicket && !isPast(registrationClosesAt(event), now),
+    canCancel: !isPast(registrationClosesAt(event), now),
     paidTicket,
   };
 }

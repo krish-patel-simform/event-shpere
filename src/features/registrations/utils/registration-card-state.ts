@@ -62,14 +62,13 @@ export type RegistrationCardState =
       kind: "registered";
       registration: TicketedRegistrationDto;
       bookedCount: number;
-      /** False once registration has closed (CANCELLATION_CLOSED), and for a paid ticket. */
+      /** False once registration has closed (CANCELLATION_CLOSED). */
       canCancel: boolean;
       /** When cancelling stops: registration closing, or the event start. */
       cancelUntil: string;
       /**
-       * A ticket that was paid for. It cannot be cancelled from here yet (a refund is needed, and
-       * the server answers PAID_CANCELLATION_NOT_AVAILABLE_YET), so the card says so instead of
-       * offering a button that is always refused.
+       * A ticket that was paid for: cancelling it refunds the ticket price (the platform fee is
+       * not refunded), and the card says so next to the button.
        */
       paidTicket: boolean;
     }
@@ -179,9 +178,8 @@ export function registrationCardState({
       kind: "registered",
       registration,
       bookedCount: standing.bookedSessionIds.length,
-      // A paid ticket needs a refund to be cancelled, which is not built: never offered.
-      canCancel:
-        !paidTicket && !isPast(cancelUntil, now) && cancelConflict === null,
+      // A paid ticket can be cancelled too: the ticket price goes back (the fee stays).
+      canCancel: !isPast(cancelUntil, now) && cancelConflict === null,
       cancelUntil,
       paidTicket,
     };
@@ -260,8 +258,6 @@ export function registrationFailureMessage(
       return "You are already paying for several tickets. Finish or cancel one first.";
     case "PAYMENT_PENDING":
       return "Your seat is held while you pay. Finish the payment from the checkout page.";
-    case "PAID_CANCELLATION_NOT_AVAILABLE_YET":
-      return "Paid tickets cannot be cancelled yet. Contact the organiser.";
     case "UNAUTHENTICATED":
       return "Your session has ended. Sign in again to continue.";
     case "NOT_FOUND":

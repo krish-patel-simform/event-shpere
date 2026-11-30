@@ -11,6 +11,7 @@ import { checkoutPath } from "@/src/features/payments";
 import { publicEventPath } from "../routes";
 import type { MyTicketDto } from "../schemas/registrations.schemas";
 import { bookedSessionsLabel, myTicketState } from "../utils/my-ticket-state";
+import { RefundNote } from "./RefundNote";
 
 const dot = (
   <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
@@ -135,11 +136,14 @@ export function MyTicketCard({
             )}
           </p>
         )}
-        {state.kind === "registered" && state.paidTicket && (
+        {state.kind === "registered" && state.paidTicket && state.canCancel && (
           <p className="text-sm text-muted">
-            Paid tickets cannot be cancelled yet. Contact the organiser if you
-            cannot attend.
+            Cancelling refunds the ticket price. The platform fee is not
+            refunded.
           </p>
+        )}
+        {(state.kind === "cancelled" || state.kind === "event_cancelled") && (
+          <RefundNote refund={registration.refund} />
         )}
       </div>
 

@@ -105,6 +105,33 @@ describe("useBookSession", () => {
     expect(isStale(sessionPageKey)).toBe(false);
   });
 
+  it("does not count a HELD seat as booked or as taken, and reads the standing again so the card says Payment pending", async () => {
+    api.bookSession.mockResolvedValue({
+      ...booking("registered"),
+      status: "pending_payment",
+      payment: {
+        id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+        expiresAt: "2026-11-12T10:15:00.000Z",
+        itemAmount: 49900,
+        platformFeeAmount: 5000,
+        totalAmount: 54900,
+        currency: "INR",
+      },
+    });
+    const { wrapper, isStale, seatsOf, booked } = setup();
+    const { result } = renderHook(() => useBookSession(eventId, sessionId), {
+      wrapper,
+    });
+
+    await act(() => result.current.mutateAsync());
+
+    // Not booked yet: the money has not been confirmed.
+    expect(booked()).toEqual([otherSessionId]);
+    expect(seatsOf(sessionPageKey)).toBe(32);
+    // The standing lists the held seat, so it is read again.
+    expect(isStale(mineKey)).toBe(true);
+  });
+
   it("never lists the session twice", async () => {
     api.bookSession.mockResolvedValue(booking("registered"));
     const { wrapper, booked } = setup({ mine: standing([sessionId]) });
