@@ -154,9 +154,9 @@ export function formatWeekdayRange(startsAt: string, endsAt: string): string {
   return `${formatWeekdayDayMonth(startsAt)} – ${formatWeekdayDayMonth(endsAt)}`;
 }
 
-/** "Free" or "₹1,500". */
-export function formatPrice(priceInr: number): string {
-  return priceInr === 0 ? "Free" : `₹${formatCount(priceInr)}`;
+/** "Free" or "$1,500". */
+export function formatPrice(priceUsd: number): string {
+  return priceUsd === 0 ? "Free" : `$${formatCount(priceUsd)}`;
 }
 
 /** "1 hour", "2 hours". */

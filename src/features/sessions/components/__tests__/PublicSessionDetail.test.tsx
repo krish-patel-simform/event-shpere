@@ -163,7 +163,7 @@ describe("PublicSessionDetail", () => {
     );
     expect(hero.getByText("Workshop")).toBeInTheDocument();
     expect(hero.getByText("In person")).toBeInTheDocument();
-    expect(hero.getByText("+ ₹500")).toBeInTheDocument();
+    expect(hero.getByText("+ $500")).toBeInTheDocument();
     expect(
       hero.getByText(/Fri 4 Dec 2026 · 10:00 – 12:00 IST/),
     ).toBeInTheDocument();
@@ -353,7 +353,7 @@ describe("booking and attending", () => {
     const box = within(
       screen.getByRole("region", { name: "Book this session" }),
     );
-    expect(box.getByText("₹500")).toBeInTheDocument();
+    expect(box.getByText("$500")).toBeInTheDocument();
     expect(box.getByText("on top of the event ticket")).toBeInTheDocument();
     expect(box.getByText("32 of 120 left")).toBeInTheDocument();
     expect(
@@ -455,7 +455,7 @@ describe("the details", () => {
     expect(box.getByText("12 MG Road, Pune")).toBeInTheDocument();
     expect(box.getByText("120")).toBeInTheDocument();
     expect(box.getByText("In person")).toBeInTheDocument();
-    expect(box.getByText("+ ₹500")).toBeInTheDocument();
+    expect(box.getByText("+ $500")).toBeInTheDocument();
     expect(box.getByRole("link", { name: "Venue directions" })).toHaveAttribute(
       "href",
       "/events/summit#venue",

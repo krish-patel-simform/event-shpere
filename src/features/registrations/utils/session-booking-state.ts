@@ -1,5 +1,8 @@
 import type { ApiError } from "../../../core/api-client/base-api.service";
-import type { MyRegistrationDto } from "../schemas/registrations.schemas";
+import type {
+  MyRegistrationDto,
+  RegistrationPaymentDto,
+} from "../schemas/registrations.schemas";
 import { conflictOf, isPast } from "./api-conflict";
 import {
   registrationClosesAt,
@@ -18,7 +21,7 @@ export type SessionBookingTarget = {
   hallName: string | null;
   /** false = no booking: anyone with an event ticket walks in. */
   requiresRegistration: boolean;
-  /** Paise on top of the event ticket; 0 = included. */
+  /** Cents on top of the event ticket; 0 = included. A paid seat adds the platform fee at checkout. */
   price: number;
   /** null = no seat limit (online) or no booking. */
   seatsLeft: number | null;
@@ -27,6 +30,8 @@ export type SessionBookingTarget = {
 /** What the booking card needs to know about the session's event. */
 export type SessionBookingEvent = {
   id: string;
+  /** The event's public link: the checkout page lives under it (/events/[slug]/checkout/...). */
+  slug: string;
   status: "published" | "cancelled";
   startAt: string;
   registrationClosesAt: string | null;
@@ -49,20 +54,27 @@ export type SessionBookingState =
       canCancel: boolean;
       cancelUntil: string;
     }
+  /** The seat is held while the buyer pays: one way forward, the checkout page. */
+  | { kind: "payment_pending"; payment: RegistrationPaymentDto }
   | { kind: "checked_in" }
   | { kind: "started" }
   /** Bookable later: the organizer has not set the time, or not assigned a hall yet. */
   | { kind: "opens_soon"; reason: "time" | "hall" }
   /** No live event registration: book from it. `cancelledBefore` = it was cancelled. */
   | { kind: "register_first"; cancelledBefore: boolean }
+  /** Registration for the event closed, so seats can no longer be booked (the cancel deadline). */
+  | { kind: "booking_closed"; closedAt: string }
   | { kind: "speaker" }
-  | { kind: "paid_unavailable" }
   | { kind: "full" }
   | {
       kind: "open";
       cancelUntil: string;
       /** Online: no hall, so no seat limit. */
       unlimited: boolean;
+      /** A paid seat: booking holds it and goes on to the checkout page. */
+      paid: boolean;
+      /** Cents; the platform fee is added at checkout. 0 for a free seat. */
+      price: number;
     };
 
 /** 409 codes of route 8 that decide the card's state (the server's clock and seat count win). */
@@ -73,7 +85,7 @@ const BOOK_CONFLICTS = [
   "SESSION_STARTED",
   "EVENT_REGISTRATION_REQUIRED",
   "SPEAKER_CANNOT_BOOK",
-  "PAYMENT_NOT_AVAILABLE_YET",
+  "REGISTRATION_CLOSED",
   "SESSION_FULL",
 ] as const;
 
@@ -96,7 +108,8 @@ export type SessionBookingInput = {
  * Works out what the "Book this session" card shows. A seat the user already holds is shown
  * first (they must be able to see and cancel it); otherwise the checks run in the same order as
  * route 8's: event cancelled → session cancelled → no booking needed → started → no hall →
- * no event registration → speaker → paid → full.
+ * no event registration → registration closed → speaker → full. A paid seat is held first (`payment_pending`) and
+ * the buyer pays on the checkout page; only the verified payment books it.
  */
 export function sessionBookingState({
   session,
@@ -143,6 +156,16 @@ export function sessionBookingState({
     };
   }
 
+  // A seat held while the buyer pays, and the hold is still running: the way forward is the
+  // checkout page. (A hold that has run out falls through: they may start again. A session that
+  // has started also falls through: the checkout page would refuse the payment.)
+  const heldPayment = standing.pendingSessionBookings?.find(
+    (held) => held.sessionId === session.id,
+  )?.payment;
+  if (heldPayment && !started && !isPast(heldPayment.expiresAt, now)) {
+    return { kind: "payment_pending", payment: heldPayment };
+  }
+
   if (started) return { kind: "started" };
   if (session.startAt === null) return { kind: "opens_soon", reason: "time" };
   if (
@@ -162,15 +185,21 @@ export function sessionBookingState({
       cancelledBefore: registration?.status === "cancelled",
     };
   }
-  if (bookConflict === "SPEAKER_CANNOT_BOOK") return { kind: "speaker" };
-  // Every paid seat is refused until paid tickets exist (a speaker cannot book at all).
-  if (session.price > 0 || bookConflict === "PAYMENT_NOT_AVAILABLE_YET") {
-    return { kind: "paid_unavailable" };
+  // Booking follows the window cancelling uses: it stops when registration for the event closes.
+  if (isPast(cancelUntil, now) || bookConflict === "REGISTRATION_CLOSED") {
+    return { kind: "booking_closed", closedAt: cancelUntil };
   }
+  if (bookConflict === "SPEAKER_CANNOT_BOOK") return { kind: "speaker" };
   if (session.seatsLeft === 0 || bookConflict === "SESSION_FULL") {
     return { kind: "full" };
   }
-  return { kind: "open", cancelUntil, unlimited: session.seatsLeft === null };
+  return {
+    kind: "open",
+    cancelUntil,
+    unlimited: session.seatsLeft === null,
+    paid: session.price > 0,
+    price: session.price,
+  };
 }
 
 /**
@@ -193,6 +222,8 @@ export function bookingFailureMessage(error: ApiError | null): string | null {
       return "This session or your seat could not be found any more. Reload the page.";
     case "BOOKING_CHANGED":
       return "Your seat changed while we were cancelling it. Check it and try again.";
+    case "PAYMENT_PENDING":
+      return "Your seat is held while you pay. Finish the payment from the checkout page.";
     default:
       return registrationFailureMessage(error);
   }

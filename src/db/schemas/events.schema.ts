@@ -56,9 +56,21 @@ export const sessionSpeakerRoleEnum = pgEnum("session_speaker_role", [
 ]);
 
 // Shared by event and session registrations. Attendance is never stored here (see event_check_ins).
+// pending_payment = a paid seat is held until the payment's expires_at; no QR and no check-in yet.
 export const registrationStatusEnum = pgEnum("registration_status", [
   "registered",
   "cancelled",
+  "pending_payment",
+]);
+
+// What an EVENT registration is, apart from where it is in its life (registration_status):
+// standard = an ordinary ticket, free or paid, and it takes one seat of the event's capacity;
+// complimentary = a speaker's ticket (speaker, moderator or host of a session of the event). It
+// never takes a seat, so a full event can still let its speakers in and a speaker who registers
+// early does not push a paying guest out.
+export const ticketKindEnum = pgEnum("ticket_kind", [
+  "standard",
+  "complimentary",
 ]);
 
 export const checkInMethodEnum = pgEnum("check_in_method", [
@@ -161,10 +173,10 @@ export const eventsTable = pgTable(
     // Shown only to registered users, never on the public page.
     // Null = no limit.
     capacity: integer("capacity"),
-    // Paise: 150000 = ₹1,500. 0 = free.
+    // Cents: 150000 = $1,500. 0 = free.
     ticketPrice: integer("ticket_price").notNull().default(0),
-    // Three-letter ISO code; Stripe needs it with every amount.
-    currency: varchar("currency", { length: 3 }).notNull().default("INR"),
+    // Three-letter ISO code; Stripe needs it with every amount. USD: the Stripe account is a US one.
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
     // Null = open as soon as published.
     registrationOpensAt: timestamp("registration_opens_at", {
       withTimezone: true,
@@ -279,7 +291,7 @@ export const sessionsTable = pgTable(
     requiresRegistration: boolean("requires_registration")
       .notNull()
       .default(false),
-    // Paise on top of the event ticket; 0 = included. Currency comes from the event.
+    // Cents on top of the event ticket; 0 = included. Currency comes from the event.
     price: integer("price").notNull().default(0),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -346,6 +358,10 @@ export const eventRegistrationsTable = pgTable(
       .notNull()
       .references(() => usersTable.id, { onDelete: "restrict" }),
     status: registrationStatusEnum("status").notNull().default("registered"),
+    // standard counts against the event's capacity; complimentary (a speaker's ticket) does not.
+    // Set when the person registers, so a speaker who is removed from the event later keeps the
+    // ticket they were given (the event can then go slightly over its capacity).
+    ticketKind: ticketKindEnum("ticket_kind").notNull().default("standard"),
     // Random, unambiguous characters (no 0/O, 1/I), e.g. EVT-7K3Q9P. Inside the QR code.
     ticketCode: varchar("ticket_code", { length: 32 }).notNull().unique(),
     // Reset to now when someone re-registers after cancelling (the same row flips back).

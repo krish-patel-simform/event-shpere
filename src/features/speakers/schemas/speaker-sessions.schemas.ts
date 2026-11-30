@@ -31,7 +31,7 @@ export const speakerSessionSchema = z.object({
   endAt: z.iso.datetime(),
   /** null for an online session (no hall). */
   hallName: z.string().nullable(),
-  /** Paise on top of the event ticket; 0 = included. */
+  /** Cents on top of the event ticket; 0 = included. */
   price: z.number().int().min(0),
   requiresRegistration: z.boolean(),
   /** Hall seats minus bookings; null when the session needs no booking. */
@@ -48,7 +48,7 @@ export const speakerSessionGroupSchema = z.object({
     /** IANA zone the times are shown in. */
     timezone: z.string(),
     venue: z.object({ name: z.string(), city: z.string() }).nullable(),
-    /** Paise: 0 = free. */
+    /** Cents: 0 = free. */
     ticketPrice: z.number().int().min(0),
   }),
   /** Only this speaker's sessions in the category, earliest first. */

@@ -99,6 +99,8 @@ describe("registrationService.listMyRegistrations", () => {
             currency: "INR",
             reason: "free",
             registeredAt: "2026-11-01T08:00:00.000Z",
+            payment: null,
+            refund: null,
           },
           event: {
             id: publishedEvent.id,

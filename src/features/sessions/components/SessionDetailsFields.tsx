@@ -216,7 +216,7 @@ export function SessionDetailsFields({
             </span>
           </label>
           <TextField
-            label="Extra price (₹)"
+            label="Extra price ($)"
             inputMode="decimal"
             placeholder="0"
             readOnly={isPending}

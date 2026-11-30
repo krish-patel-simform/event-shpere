@@ -234,7 +234,8 @@ export function MyTickets() {
         soonest first; Past and All show the most recent first.
       </p>
 
-      {showing && (
+      {/* Only a ticket that exists has a code to show: a seat held for a payment has none. */}
+      {showing && showing.registration.ticketCode && (
         <TicketDialog
           open
           onClose={() => setShowing(null)}

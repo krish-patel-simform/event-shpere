@@ -2,10 +2,16 @@
 
 import { CircleCheck, Lock } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { formatZonedDateTime } from "@/src/core/format/format-zoned";
 import { Alert, Button, buttonStyles, Spinner } from "@/src/core/ui";
 import { AUTH_ROUTES } from "@/src/features/auth";
+import {
+  checkoutPath,
+  formatMoney,
+  SEAT_HOLD_MINUTES,
+} from "@/src/features/payments";
 import { useBookSession } from "../hooks/useBookSession";
 import { useCancelSessionBooking } from "../hooks/useCancelSessionBooking";
 import { useGetMyRegistration } from "../hooks/useGetMyRegistration";
@@ -19,6 +25,7 @@ import {
 } from "../utils/session-booking-state";
 import { CancelSeatDialog } from "./CancelSeatDialog";
 import { CardStatus } from "./CardStatus";
+import { RefundNote } from "./RefundNote";
 
 /** "Book session" switched off, with the reason under it. */
 function DisabledBook({ note }: { note?: string }) {
@@ -68,6 +75,7 @@ export function SessionBookingCard({
   const standing = useGetMyRegistration(event.id, {
     enabled: viewer === "attendee",
   });
+  const router = useRouter();
   const book = useBookSession(event.id, session.id);
   const cancel = useCancelSessionBooking(event.id, session.id);
   const [confirming, setConfirming] = useState(false);
@@ -88,7 +96,14 @@ export function SessionBookingCard({
   function startBooking() {
     // A new attempt starts clean: an old "cancel failed" must not decide the new state.
     cancel.reset();
-    book.mutate();
+    book.mutate(undefined, {
+      onSuccess: (booking) => {
+        // A paid seat is held, not booked yet: the buyer goes on to pay.
+        if (booking.status === "pending_payment" && booking.payment) {
+          router.push(checkoutPath(event.slug, booking.payment.id));
+        }
+      },
+    });
   }
 
   function confirmCancel() {
@@ -212,6 +227,27 @@ export function SessionBookingCard({
             )}
           </>
         );
+      case "payment_pending": {
+        const { payment } = current;
+        return (
+          <>
+            <CardStatus title="Payment pending">
+              Your seat is held until {at(payment.expiresAt)}. After that it is
+              released and no money is taken.
+            </CardStatus>
+            <Link
+              href={checkoutPath(event.slug, payment.id)}
+              className={buttonStyles({ fullWidth: true })}
+            >
+              Complete payment · {formatMoney(payment.totalAmount)}
+            </Link>
+            <p className="text-sm text-muted">
+              One pending payment per seat. Coming back here reuses it, so you
+              are never charged twice.
+            </p>
+          </>
+        );
+      }
       case "checked_in":
         return (
           <CardStatus title="You're checked in" icon={checkIcon}>
@@ -254,6 +290,16 @@ export function SessionBookingCard({
             </Link>
           </>
         );
+      case "booking_closed":
+        return (
+          <>
+            <CardStatus title="Booking is closed">
+              Registration for the event closed on {at(current.closedAt)}, so
+              seats can no longer be booked.
+            </CardStatus>
+            <DisabledBook />
+          </>
+        );
       case "speaker":
         return (
           <>
@@ -271,16 +317,6 @@ export function SessionBookingCard({
             </Link>
           </>
         );
-      case "paid_unavailable":
-        return (
-          <>
-            <CardStatus title="Paid sessions can't be booked yet">
-              Only sessions included in the event ticket can be booked right
-              now.
-            </CardStatus>
-            <DisabledBook />
-          </>
-        );
       case "full":
         return (
           <>
@@ -294,8 +330,21 @@ export function SessionBookingCard({
         return (
           <>
             <Button fullWidth onClick={startBooking} isPending={book.isPending}>
-              {book.isPending ? "Booking…" : "Book session"}
+              {book.isPending
+                ? current.paid
+                  ? "Holding your seat…"
+                  : "Booking…"
+                : current.paid
+                  ? "Book and pay"
+                  : "Book session"}
             </Button>
+            {current.paid && (
+              <p className="text-sm text-muted">
+                {formatMoney(current.price)} plus a platform fee, shown at
+                checkout. Your seat is held for {SEAT_HOLD_MINUTES} minutes
+                while you pay. Speakers of this event book for free.
+              </p>
+            )}
             <p className="text-sm text-muted">
               {current.unlimited ? "Online session: no seat limit. " : ""}
               You can cancel until registration for the event closes on{" "}
@@ -314,6 +363,8 @@ export function SessionBookingCard({
         </Alert>
       )}
       {body(state)}
+      {/* The seat the person just cancelled: where its money stands (nothing when it was free). */}
+      {cancel.isSuccess && <RefundNote refund={cancel.data.refund} />}
       {state.kind === "booked" && (
         <CancelSeatDialog
           open={confirming}

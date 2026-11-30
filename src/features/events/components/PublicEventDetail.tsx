@@ -22,8 +22,9 @@ import {
   formatEventDates,
   formatEventTimes,
   formatTicketPrice,
+  heldSeatsNote,
   plural,
-  seatsLeftBadge,
+  publicSeatsBadge,
 } from "../utils/event-display";
 import {
   eventSpeakers,
@@ -62,7 +63,8 @@ function Section({
  */
 function RegistrationBox({ event }: { event: PublicEventDetailDto }) {
   const cancelled = event.status === "cancelled";
-  const seats = seatsLeftBadge(event.seatsLeft);
+  const seats = publicSeatsBadge(event.seatsLeft, event.seatsHeld);
+  const heldNote = heldSeatsNote(event.seatsHeld);
 
   return (
     <aside
@@ -77,8 +79,11 @@ function RegistrationBox({ event }: { event: PublicEventDetailDto }) {
       </div>
       {/* A cancelled event has no seats to offer: the card says it was cancelled. */}
       {!cancelled && (
-        <div className="flex items-center justify-between gap-2">
-          <Badge tone={seats.tone}>{seats.text}</Badge>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Badge tone={seats.tone}>{seats.text}</Badge>
+          </div>
+          {heldNote && <p className="text-sm text-muted">{heldNote}</p>}
         </div>
       )}
       <EventRegistrationCard event={event} eventTitle={event.title} />

@@ -5,8 +5,10 @@ import {
   cancelledRegistration,
   eventId,
   heldBooking,
+  heldPayment,
   heldRegistration,
   NOW,
+  pendingBooking,
   publishedEvent,
   sessionId,
   setupRegistrationService,
@@ -58,6 +60,8 @@ describe("registrationService.bookSession", () => {
         sessionId,
         status: "registered",
         registeredAt: NOW.toISOString(),
+        payment: null,
+        refund: null,
       });
     });
 
@@ -82,6 +86,8 @@ describe("registrationService.bookSession", () => {
       expect(() => sessionBookingResponseSchema.parse(booking)).not.toThrow();
       expect(Object.keys(booking).sort()).toEqual([
         "id",
+        "payment",
+        "refund",
         "registeredAt",
         "sessionId",
         "status",
@@ -176,10 +182,14 @@ describe("registrationService.bookSession", () => {
       );
     });
 
-    it("is open until the session starts", async () => {
-      const { service } = setupRegistered(
+    it("is open until the session starts, when the registration window lasts that long", async () => {
+      const { service, repo } = setupRegistered(
         new Date(bookableSession.startAt!.getTime() - 1000),
       );
+      repo.lockEvent.mockResolvedValue({
+        ...publishedEvent,
+        registrationClosesAt: bookableSession.startAt,
+      });
 
       await expect(
         service.bookSession(eventId, sessionId, actor),
@@ -240,6 +250,120 @@ describe("registrationService.bookSession", () => {
         "EVENT_CANCELLED",
         repo.upsertSessionBooking,
       );
+    });
+  });
+
+  describe("the event's registration window (the same one cancelling a seat uses)", () => {
+    const closesAt = new Date("2026-12-10T12:00:00.000Z");
+    const eventClosingAt = {
+      ...publishedEvent,
+      registrationClosesAt: closesAt,
+    };
+
+    it("is open until the closing moment", async () => {
+      const { service, repo } = setupRegistered(
+        new Date(closesAt.getTime() - 1000),
+      );
+      repo.lockEvent.mockResolvedValue(eventClosingAt);
+
+      await expect(
+        service.bookSession(eventId, sessionId, actor),
+      ).resolves.toMatchObject({ status: "registered" });
+    });
+
+    it("answers 409 REGISTRATION_CLOSED at the closing moment, even though the session has not started", async () => {
+      const { service, repo } = setupRegistered(closesAt);
+      repo.lockEvent.mockResolvedValue(eventClosingAt);
+
+      await expectRefused(
+        service.bookSession(eventId, sessionId, actor),
+        "REGISTRATION_CLOSED",
+        repo.upsertSessionBooking,
+      );
+    });
+
+    it("closes at the event start when no closing time is set", async () => {
+      const { service, repo } = setupRegistered(publishedEvent.startAt);
+      repo.lockEvent.mockResolvedValue({
+        ...publishedEvent,
+        registrationClosesAt: null,
+      });
+
+      await expectRefused(
+        service.bookSession(eventId, sessionId, actor),
+        "REGISTRATION_CLOSED",
+        repo.upsertSessionBooking,
+      );
+    });
+
+    it("refuses a paid seat too, and holds nothing", async () => {
+      const { service, repo, paymentHolds } = setupRegistered(closesAt);
+      repo.lockEvent.mockResolvedValue(eventClosingAt);
+      repo.findSessionForBooking.mockResolvedValue({
+        ...bookableSession,
+        price: 49_900,
+      });
+
+      await expectRefused(
+        service.bookSession(eventId, sessionId, actor),
+        "REGISTRATION_CLOSED",
+        repo.upsertSessionBooking,
+      );
+      expect(paymentHolds.holdSessionSeat).not.toHaveBeenCalled();
+    });
+
+    it("refuses a speaker of the event too: the window is the same for everyone", async () => {
+      const { service, repo } = setupRegistered(closesAt);
+      repo.lockEvent.mockResolvedValue(eventClosingAt);
+      repo.isSpeakerOfEvent.mockResolvedValue(true);
+
+      await expectRefused(
+        service.bookSession(eventId, sessionId, actor),
+        "REGISTRATION_CLOSED",
+        repo.upsertSessionBooking,
+      );
+    });
+
+    it("still tells a person who already booked that they did (ALREADY_BOOKED), not that it closed", async () => {
+      const { service, repo } = setupRegistered(closesAt);
+      repo.lockEvent.mockResolvedValue(eventClosingAt);
+      repo.findSessionBooking.mockResolvedValue(heldBooking);
+
+      await expect(
+        service.bookSession(eventId, sessionId, actor),
+      ).rejects.toMatchObject({ code: "ALREADY_BOOKED" });
+    });
+
+    it("keeps a seat the person is already paying for, even if the window closed during the hold", async () => {
+      const { service, repo, paymentHolds } = setupRegistered(closesAt);
+      repo.lockEvent.mockResolvedValue(eventClosingAt);
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+      paymentHolds.findLiveSessionHold.mockResolvedValue(heldPayment);
+
+      await expect(
+        service.bookSession(eventId, sessionId, actor),
+      ).resolves.toMatchObject({
+        status: "pending_payment",
+        payment: { id: heldPayment.id },
+      });
+    });
+
+    it("does not start a new hold once the window closed, when the earlier hold has ended", async () => {
+      const { service, repo, paymentHolds } = setupRegistered(closesAt);
+      repo.lockEvent.mockResolvedValue(eventClosingAt);
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+      paymentHolds.findLiveSessionHold.mockResolvedValue(null);
+      repo.findSessionForBooking.mockResolvedValue({
+        ...bookableSession,
+        price: 49_900,
+      });
+
+      await expectRefused(
+        service.bookSession(eventId, sessionId, actor),
+        "REGISTRATION_CLOSED",
+        repo.upsertSessionBooking,
+      );
+      expect(paymentHolds.holdSessionSeat).not.toHaveBeenCalled();
     });
   });
 
@@ -338,17 +462,171 @@ describe("registrationService.bookSession", () => {
     });
   });
 
-  describe("the price", () => {
-    it("answers 409 PAYMENT_NOT_AVAILABLE_YET for a paid session", async () => {
-      const { service, repo } = setupRegistered();
-      repo.findSessionForBooking.mockResolvedValue({
-        ...bookableSession,
-        price: 50000,
+  describe("a paid session", () => {
+    const paidSession = { ...bookableSession, price: 49_900 };
+
+    /** A registered person, a paid session, and the booking row a held seat writes. */
+    function setupPaid(now: Date = NOW) {
+      const setup = setupRegistered(now);
+      setup.repo.findSessionForBooking.mockResolvedValue(paidSession);
+      setup.repo.upsertSessionBooking.mockResolvedValue(pendingBooking);
+      return setup;
+    }
+
+    it("holds the seat instead of booking it: pending_payment and the payment to finish", async () => {
+      const { service, repo, paymentHolds, tx } = setupPaid();
+
+      const booking = await service.bookSession(eventId, sessionId, actor);
+
+      expect(repo.upsertSessionBooking).toHaveBeenCalledWith(tx, {
+        sessionId,
+        userId,
+        at: NOW,
+        status: "pending_payment",
       });
+      expect(booking).toMatchObject({
+        id: pendingBooking.id,
+        status: "pending_payment",
+        payment: {
+          id: heldPayment.id,
+          itemAmount: heldPayment.itemAmount,
+          platformFeeAmount: heldPayment.platformFeeAmount,
+          totalAmount: heldPayment.totalAmount,
+          expiresAt: heldPayment.expiresAt.toISOString(),
+        },
+      });
+      expect(() => sessionBookingResponseSchema.parse(booking)).not.toThrow();
+      expect(paymentHolds.holdSessionSeat).toHaveBeenCalledTimes(1);
+      expect(paymentHolds.holdSeat).not.toHaveBeenCalled();
+    });
+
+    it("sends the price from the SESSION row, the event's organizer and currency, never anything from the client", async () => {
+      const { service, paymentHolds, tx } = setupPaid();
+
+      await service.bookSession(eventId, sessionId, actor);
+
+      expect(paymentHolds.holdSessionSeat).toHaveBeenCalledWith(tx, {
+        userId,
+        organizerId: publishedEvent.organizerId,
+        sessionRegistrationId: pendingBooking.id,
+        itemAmount: 49_900,
+        currency: publishedEvent.currency,
+        at: NOW,
+      });
+    });
+
+    it("hands back the same hold when the person asks again while it is open", async () => {
+      const { service, repo, paymentHolds } = setupPaid();
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+      paymentHolds.findLiveSessionHold.mockResolvedValue(heldPayment);
+
+      const booking = await service.bookSession(eventId, sessionId, actor);
+
+      expect(booking).toMatchObject({
+        id: pendingBooking.id,
+        status: "pending_payment",
+        payment: { id: heldPayment.id },
+      });
+      expect(repo.upsertSessionBooking).not.toHaveBeenCalled();
+      expect(paymentHolds.holdSessionSeat).not.toHaveBeenCalled();
+    });
+
+    it("holds the seat again on the same row when the earlier hold ran out", async () => {
+      const { service, repo, paymentHolds } = setupPaid();
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+      paymentHolds.findLiveSessionHold.mockResolvedValue(null);
+
+      const booking = await service.bookSession(eventId, sessionId, actor);
+
+      expect(booking).toMatchObject({ id: pendingBooking.id });
+      expect(repo.upsertSessionBooking).not.toHaveBeenCalled();
+      expect(paymentHolds.holdSessionSeat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ sessionRegistrationId: pendingBooking.id }),
+      );
+    });
+
+    it("counts held seats against the hall: a full session refuses a paid booking too", async () => {
+      const { service, repo, paymentHolds } = setupPaid();
+      repo.countSessionSeatsTaken.mockResolvedValue(30);
 
       await expectRefused(
         service.bookSession(eventId, sessionId, actor),
-        "PAYMENT_NOT_AVAILABLE_YET",
+        "SESSION_FULL",
+        repo.upsertSessionBooking,
+      );
+      expect(paymentHolds.holdSessionSeat).not.toHaveBeenCalled();
+    });
+
+    it("books a speaker of the EVENT for nothing: no hold, no payment", async () => {
+      const { service, repo, paymentHolds } = setupPaid();
+      repo.isSpeakerOfEvent.mockResolvedValue(true);
+      repo.upsertSessionBooking.mockResolvedValue(heldBooking);
+
+      const booking = await service.bookSession(eventId, sessionId, actor);
+
+      expect(booking).toMatchObject({ status: "registered", payment: null });
+      expect(repo.upsertSessionBooking).toHaveBeenCalledWith(
+        expect.anything(),
+        { sessionId, userId, at: NOW },
+      );
+      expect(paymentHolds.holdSessionSeat).not.toHaveBeenCalled();
+    });
+
+    it("lets go of an old hold when the person no longer has to pay, then books free", async () => {
+      const { service, repo, paymentHolds } = setupPaid();
+      repo.isSpeakerOfEvent.mockResolvedValue(true);
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+      repo.upsertSessionBooking.mockResolvedValue(heldBooking);
+
+      await service.bookSession(eventId, sessionId, actor);
+
+      expect(repo.cancelPendingSessionBooking).toHaveBeenCalledWith(
+        expect.anything(),
+        pendingBooking.id,
+        NOW,
+      );
+      expect(paymentHolds.releaseSessionHold).toHaveBeenCalledWith(
+        expect.anything(),
+        pendingBooking.id,
+      );
+    });
+
+    it("still refuses a speaker of THIS session, paid or not", async () => {
+      const { service, repo } = setupPaid();
+      repo.isSpeakerOfSession.mockResolvedValue(true);
+
+      await expectRefused(
+        service.bookSession(eventId, sessionId, actor),
+        "SPEAKER_CANNOT_BOOK",
+        repo.upsertSessionBooking,
+      );
+    });
+
+    it("answers what the hold says when the seat cannot be held (no fee, organizer cannot be paid)", async () => {
+      const { service, paymentHolds } = setupPaid();
+      paymentHolds.holdSessionSeat.mockRejectedValue(
+        new ConflictError(
+          "ORGANIZER_PAYOUT_UNAVAILABLE",
+          "This organizer cannot take payments right now",
+        ),
+      );
+
+      await expect(
+        service.bookSession(eventId, sessionId, actor),
+      ).rejects.toMatchObject({ code: "ORGANIZER_PAYOUT_UNAVAILABLE" });
+    });
+
+    it("is refused once the session has started, even with a hold", async () => {
+      const { service, repo, paymentHolds } = setupPaid(
+        bookableSession.startAt!,
+      );
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+      paymentHolds.findLiveSessionHold.mockResolvedValue(heldPayment);
+
+      await expectRefused(
+        service.bookSession(eventId, sessionId, actor),
+        "SESSION_STARTED",
         repo.upsertSessionBooking,
       );
     });
@@ -380,7 +658,12 @@ describe("registrationService.bookSession", () => {
 
       await service.bookSession(eventId, sessionId, actor);
 
-      expect(repo.countSessionSeatsTaken).toHaveBeenCalledWith(tx, sessionId);
+      // Held seats count too, so the clock is part of the question.
+      expect(repo.countSessionSeatsTaken).toHaveBeenCalledWith(
+        tx,
+        sessionId,
+        NOW,
+      );
     });
 
     it("books an online session, which has no hall and no seat limit", async () => {

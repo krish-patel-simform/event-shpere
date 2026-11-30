@@ -34,6 +34,7 @@ const card: PublicEventListItemDto = {
   venue: { name: "Hotel Orchid", city: "Pune", state: "Maharashtra" },
   ticketPrice: 0,
   seatsLeft: 250,
+  seatsHeld: 0,
   tagline: "Where payments meet product",
   coverImage: null,
 };

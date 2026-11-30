@@ -38,14 +38,14 @@ export const createEventBodySchema = z
       .int("Capacity must be a whole number")
       .positive("Capacity must be above 0")
       .optional(),
-    // Paise: 150000 = ₹1,500. 0 = free.
+    // Cents: 150000 = $1,500. 0 = free.
     ticketPrice: z.number().int().min(0, "Price cannot be negative").default(0),
     currency: z
       .string()
       .trim()
       .toUpperCase()
       .regex(/^[A-Z]{3}$/, "Use a 3-letter currency code")
-      .default("INR"),
+      .default("USD"),
     registrationOpensAt: isoDate.optional(),
     registrationClosesAt: isoDate.optional(),
   })

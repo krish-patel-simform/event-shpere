@@ -105,7 +105,7 @@ async function fillInPersonSession(user: User) {
     await screen.findByRole("combobox", { name: "Add a speaker" }),
     "Ananya Rao",
   );
-  await user.type(screen.getByLabelText("Extra price (₹)"), "0");
+  await user.type(screen.getByLabelText("Extra price ($)"), "0");
 }
 
 const submit = (user: User) =>
@@ -305,13 +305,13 @@ describe("AddSession: saving", () => {
     );
   });
 
-  it("sends the price in paise and the registration choice", async () => {
+  it("sends the price in cents and the registration choice", async () => {
     const user = userEvent.setup();
     api.create.mockResolvedValue(talk);
     await renderPage();
     await fillInPersonSession(user);
-    await user.clear(screen.getByLabelText("Extra price (₹)"));
-    await user.type(screen.getByLabelText("Extra price (₹)"), "499.50");
+    await user.clear(screen.getByLabelText("Extra price ($)"));
+    await user.type(screen.getByLabelText("Extra price ($)"), "499.50");
     await user.click(screen.getByLabelText(/Attendees must book a seat/));
 
     await submit(user);
@@ -389,7 +389,7 @@ describe("AddSession: how it is attended", () => {
       await screen.findByRole("combobox", { name: "Add a speaker" }),
       "Ananya Rao",
     );
-    await user.type(screen.getByLabelText("Extra price (₹)"), "0");
+    await user.type(screen.getByLabelText("Extra price ($)"), "0");
     await submit(user);
 
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));

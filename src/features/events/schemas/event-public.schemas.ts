@@ -66,10 +66,12 @@ export const publicEventListItemSchema = z.object({
       state: z.string().nullable(),
     })
     .nullable(),
-  /** Paise: 0 = free. */
+  /** Cents: 0 = free. */
   ticketPrice: z.number().int().min(0),
-  /** Seats not taken yet; null = no limit. */
+  /** Seats still free: not registered and not held by someone paying. null = no limit. */
   seatsLeft: z.number().int().min(0).nullable(),
+  /** Seats held right now while their buyer pays; 0 when none (see the event page). */
+  seatsHeld: z.number().int().min(0),
   /** From the CMS: null when the organizer wrote none, or the CMS did not answer. */
   tagline: z.string().nullable(),
   coverImage: publicMediaSchema.nullable(),
@@ -99,7 +101,7 @@ export const publicSessionSchema = z.object({
   endAt: z.iso.datetime().nullable(),
   /** null for an online session (no hall). The join link is never public. */
   hallName: z.string().nullable(),
-  /** Paise on top of the event ticket; 0 = included. */
+  /** Cents on top of the event ticket; 0 = included. */
   price: z.number().int().min(0),
   requiresRegistration: z.boolean(),
   speakers: z.array(
@@ -152,8 +154,13 @@ export const publicEventDetailSchema = z.object({
     })
     .nullable(),
   ticketPrice: z.number().int().min(0),
-  /** Seats not taken yet; null = no limit. */
+  /** Seats still free: not registered and not held by someone paying. null = no limit. */
   seatsLeft: z.number().int().min(0).nullable(),
+  /**
+   * Seats held right now while their buyer pays (they count as taken, and are released if the buyer
+   * does not pay in time). 0 when none. Shown so a full event can say "held", not just "taken".
+   */
+  seatsHeld: z.number().int().min(0),
   registrationOpensAt: z.iso.datetime().nullable(),
   registrationClosesAt: z.iso.datetime().nullable(),
   /**

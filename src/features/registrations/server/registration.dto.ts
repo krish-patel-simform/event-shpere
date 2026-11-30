@@ -19,33 +19,75 @@ import type {
 import type {
   MyTicketDto,
   RegistrationDto,
+  RegistrationPaymentDto,
   RegistrationReason,
+  RegistrationRefundDto,
   SessionBookingDto,
 } from "../schemas/registrations.schemas";
 import type {
   AttendeeRow,
   CheckInLogRow,
   MyRegistrationRow,
+  RegistrationPayment,
   SessionAttendeeRow,
 } from "./registration.repository";
 
 /** What the ticket costs this user, worked out by the service (the table does not store it). */
 export type RegistrationPrice = {
-  /** Paise. */
+  /** Cents. */
   amount: number;
   currency: string;
   reason: RegistrationReason;
 };
 
 /**
- * What a ticket the user already holds cost. Every ticket so far cost nothing: free on a free
- * event, complimentary on a paid one (only a speaker of the event gets in without paying). Once
- * tickets are paid this reads the payment instead. One rule, so registering and reading the
- * status always agree.
+ * What the DTO helpers read of a payment: the repository's summary, or a plain payment row (the
+ * hold service answers one). The refund fields are optional because a row that was just made
+ * has no refund.
+ */
+export type PaymentFacts = Omit<
+  RegistrationPayment,
+  "refundedAmount" | "pendingRefundAmount"
+> & {
+  refundedAmount?: number;
+  pendingRefundAmount?: number | null;
+};
+
+/**
+ * The money going back for a cancelled ticket or seat, for the screens: confirmed (the payment
+ * shows that much refunded) or owed and on its way (a pending refund). null = nothing was
+ * refunded and none is owed.
+ */
+export function refundOf(
+  payment?: PaymentFacts | null,
+): RegistrationRefundDto | null {
+  if (!payment) return null;
+  if ((payment.refundedAmount ?? 0) > 0) {
+    return { amount: payment.refundedAmount ?? 0, status: "succeeded" };
+  }
+  if ((payment.pendingRefundAmount ?? 0) > 0) {
+    return { amount: payment.pendingRefundAmount ?? 0, status: "pending" };
+  }
+  return null;
+}
+
+/**
+ * What a ticket the user already holds cost. With a payment behind it (pending, paid or
+ * refunded) it is that payment's ticket price, "paid"; without one it cost nothing: free on a
+ * free event, complimentary on a paid one (only a speaker of the event gets in without paying).
+ * One rule, so registering and reading the status always agree.
  */
 export function heldTicketPrice(
   event: Pick<EventRecord, "ticketPrice" | "currency">,
+  payment?: PaymentFacts | null,
 ): RegistrationPrice {
+  if (payment) {
+    return {
+      amount: payment.itemAmount,
+      currency: payment.currency,
+      reason: "paid",
+    };
+  }
   return {
     amount: 0,
     currency: event.currency,
@@ -55,33 +97,71 @@ export function heldTicketPrice(
 
 /**
  * The user's own ticket, field by field: never the user id, `updatedAt` or `cancelledAt`, and
- * the dates as ISO strings.
+ * the dates as ISO strings. While the seat is only HELD for a payment there is no ticket yet: the
+ * code is withheld (null) and the payment to finish is sent instead (never a Stripe id).
  */
 export function toRegistrationDto(
   row: EventRegistration,
   price: RegistrationPrice,
+  payment?: PaymentFacts | null,
 ): RegistrationDto {
+  const waitingForPayment = row.status === "pending_payment";
   return {
     id: row.id,
     eventId: row.eventId,
     status: row.status,
-    ticketCode: row.ticketCode,
+    ticketCode: waitingForPayment ? null : row.ticketCode,
     amount: price.amount,
     currency: price.currency,
     reason: price.reason,
     registeredAt: row.registeredAt.toISOString(),
+    payment:
+      waitingForPayment && payment
+        ? {
+            id: payment.id,
+            expiresAt: payment.expiresAt.toISOString(),
+            itemAmount: payment.itemAmount,
+            platformFeeAmount: payment.platformFeeAmount,
+            totalAmount: payment.totalAmount,
+            currency: payment.currency,
+          }
+        : null,
+    // Only a cancelled ticket can have money going back.
+    refund: row.status === "cancelled" ? refundOf(payment) : null,
   };
 }
 
 /** The user's own seat booking, field by field: never the user id, `updatedAt` or `cancelledAt`. */
 export function toSessionBookingDto(
   row: SessionRegistration,
+  payment?: PaymentFacts | null,
 ): SessionBookingDto {
   return {
     id: row.id,
     sessionId: row.sessionId,
     status: row.status,
     registeredAt: row.registeredAt.toISOString(),
+    // The payment to finish, only while the seat is held for it (never a Stripe id).
+    payment:
+      row.status === "pending_payment" && payment
+        ? toRegistrationPaymentDto(payment)
+        : null,
+    // Only a cancelled seat can have money going back.
+    refund: row.status === "cancelled" ? refundOf(payment) : null,
+  };
+}
+
+/** The payment a held seat is waiting for, in the fields the checkout page needs. */
+export function toRegistrationPaymentDto(
+  payment: PaymentFacts,
+): RegistrationPaymentDto {
+  return {
+    id: payment.id,
+    expiresAt: payment.expiresAt.toISOString(),
+    itemAmount: payment.itemAmount,
+    platformFeeAmount: payment.platformFeeAmount,
+    totalAmount: payment.totalAmount,
+    currency: payment.currency,
   };
 }
 
@@ -220,7 +300,8 @@ export function toMyTicketDto(row: MyRegistrationRow): MyTicketDto {
   return {
     registration: toRegistrationDto(
       row.registration,
-      heldTicketPrice(row.event),
+      heldTicketPrice(row.event, row.payment),
+      row.payment,
     ),
     event: {
       id: row.event.id,

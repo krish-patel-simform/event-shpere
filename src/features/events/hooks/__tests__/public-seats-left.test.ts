@@ -24,6 +24,7 @@ const page: PublicEventDetailDto = {
   venue: null,
   ticketPrice: 0,
   seatsLeft: 120,
+  seatsHeld: 0,
   registrationOpensAt: null,
   registrationClosesAt: null,
   content: null,

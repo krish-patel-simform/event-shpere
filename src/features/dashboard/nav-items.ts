@@ -4,10 +4,13 @@ import {
   CalendarCheck,
   CalendarDays,
   Clock,
+  CreditCard,
+  Landmark,
   LayoutDashboard,
   ListChecks,
   MapPin,
   Mic,
+  Percent,
   ShieldCheck,
   SlidersHorizontal,
   Ticket,
@@ -21,6 +24,7 @@ import type { PermissionCode } from "@/src/core/auth/permission-catalog";
 import { EVENT_ROUTES } from "@/src/features/events";
 import { NOTIFICATION_ROUTES } from "@/src/features/notifications";
 import { ORGANIZER_ROUTES } from "@/src/features/organizer";
+import { PAYMENT_ROUTES } from "@/src/features/payments";
 import { POLL_ROUTES } from "@/src/features/polls";
 import { PROFILE_ROUTES } from "@/src/features/profile";
 import { REGISTRATION_ROUTES } from "@/src/features/registrations";
@@ -56,6 +60,8 @@ export const ADMIN_ROUTES = {
   sessions: SESSION_ROUTES.manage,
   users: USER_ROUTES.list,
   venues: VENUE_ROUTES.list,
+  platformFee: PAYMENT_ROUTES.platformFee,
+  payoutAccounts: PAYMENT_ROUTES.payoutAccounts,
 } as const;
 
 /**
@@ -105,6 +111,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: SCHEDULE_ROUTES.mine,
         icon: Clock,
         access: "SCHEDULE_MANAGE",
+      },
+      {
+        // The cards an attendee keeps for checkout (user and speaker, who can pay).
+        label: "Saved cards",
+        href: PAYMENT_ROUTES.savedCards,
+        icon: CreditCard,
+        access: "PAYMENT_CHECKOUT",
       },
     ],
   },
@@ -182,8 +195,33 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
+    // Admin money pages. "Payout accounts" is read-only, so it needs only PAYMENT_VIEW_ALL.
+    heading: "Payments",
+    items: [
+      {
+        label: "Platform fee",
+        href: ADMIN_ROUTES.platformFee,
+        icon: Percent,
+        access: "PLATFORM_FEE_MANAGE",
+      },
+      {
+        label: "Payout accounts",
+        href: ADMIN_ROUTES.payoutAccounts,
+        icon: Landmark,
+        access: "PAYMENT_VIEW_ALL",
+      },
+    ],
+  },
+  {
     heading: "Account",
     items: [
+      {
+        // Where the organizer connects their own Stripe account to get paid.
+        label: "Payout account",
+        href: PAYMENT_ROUTES.organizerPayout,
+        icon: Landmark,
+        access: "PAYOUT_ACCOUNT_MANAGE_OWN",
+      },
       {
         label: "Notifications",
         href: NOTIFICATION_ROUTES.list,

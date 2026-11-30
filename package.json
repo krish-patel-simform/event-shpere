@@ -13,7 +13,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:update": "drizzle-kit generate && drizzle-kit migrate",
     "db:seed": "tsx --conditions=react-server scripts/seed.ts",
-    "worker:email": "tsx --conditions=react-server scripts/email-worker.ts"
+    "worker:email": "tsx --conditions=react-server scripts/email-worker.ts",
+    "stripe:listen": "tsx scripts/stripe-listen.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -22,6 +23,8 @@
     "@neondatabase/serverless": "^1.2.0",
     "@node-rs/argon2": "^2.2.2",
     "@reduxjs/toolkit": "^2.13.0",
+    "@stripe/react-stripe-js": "^7.1.0",
+    "@stripe/stripe-js": "^10.3.0",
     "@tanstack/react-query": "^5.104.3",
     "axios": "^1.20.0",
     "bullmq": "^6.3.16",
@@ -41,6 +44,7 @@
     "redux-persist": "^6.0.0",
     "resend": "^6.34.1",
     "server-only": "^0.0.1",
+    "stripe": "^23.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

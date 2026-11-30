@@ -38,6 +38,12 @@ jest.mock("../../api/registration-api.service", () => ({
     cancelSessionBooking: jest.fn(),
   },
 }));
+// The event card (rendered beside the booking card in one test) sends a paying buyer on to the
+// checkout page: the router is a stand-in.
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
+}));
 const getMe = jest.mocked(authApiService.getMe);
 const api = jest.mocked(registrationApiService);
 
@@ -52,6 +58,7 @@ const event = (
   overrides: Partial<SessionBookingEvent> = {},
 ): SessionBookingEvent => ({
   id: EVENT_ID,
+  slug: "devfest-gujarat-2027",
   status: "published",
   startAt: fromNow(11),
   registrationClosesAt: fromNow(10),
@@ -78,7 +85,7 @@ const ticket: RegistrationDto = {
   status: "registered",
   ticketCode: "ESEVT7K3Q9P",
   amount: 0,
-  currency: "INR",
+  currency: "USD",
   reason: "free",
   registeredAt: fromNow(-2),
 };
@@ -313,6 +320,33 @@ describe("SessionBookingCard: booking a seat (route 8)", () => {
     ).toHaveAttribute("href", "/speaker/sessions");
   });
 
+  it("says booking is closed, with the date, once registration for the event has closed, and the button is off", async () => {
+    // The window closed yesterday; the session is still 12 days away.
+    renderCard({}, { registrationClosesAt: fromNow(-1) });
+
+    expect(await screen.findByText("Booking is closed")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Registration for the event closed on/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Book session" })).toBeDisabled();
+    expect(api.bookSession).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's REGISTRATION_CLOSED answer when the page still thought it was open", async () => {
+    api.bookSession.mockRejectedValue(
+      new ApiError(409, "REGISTRATION_CLOSED", "closed"),
+    );
+    renderCard();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Book session" }),
+    );
+
+    expect(
+      await screen.findByText(/Registration for the event closed on/),
+    ).toBeInTheDocument();
+  });
+
   it.each([
     ["EVENT_REGISTRATION_REQUIRED", "Register for the event first"],
     ["SESSION_STARTED", "Booking is closed"],
@@ -348,13 +382,118 @@ describe("SessionBookingCard: booking a seat (route 8)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("switches a paid session off without calling the server", async () => {
-    renderCard({ price: 50000 });
+  describe("a paid session", () => {
+    const PAYMENT_ID = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
+    const payment = {
+      id: PAYMENT_ID,
+      expiresAt: fromNow(0.01),
+      itemAmount: 49900,
+      platformFeeAmount: 5000,
+      totalAmount: 54900,
+      currency: "USD",
+    };
 
-    expect(
-      await screen.findByText("Paid sessions can't be booked yet"),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Book session" })).toBeDisabled();
+    it("offers Book and pay, with the price and the fee note, and does not call the server yet", async () => {
+      renderCard({ price: 49900 });
+
+      expect(
+        await screen.findByRole("button", { name: "Book and pay" }),
+      ).toBeEnabled();
+      expect(screen.getByText(/\$499 plus a platform fee/)).toBeInTheDocument();
+      expect(api.bookSession).not.toHaveBeenCalled();
+    });
+
+    it("holds the seat and sends the buyer to the checkout page of THIS payment", async () => {
+      api.bookSession.mockResolvedValue({
+        ...booking("registered"),
+        status: "pending_payment",
+        payment,
+      });
+      renderCard({ price: 49900 });
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Book and pay" }),
+      );
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith(
+          `/events/devfest-gujarat-2027/checkout/${PAYMENT_ID}`,
+        ),
+      );
+      // Held, not booked: it must never say the seat is booked.
+      expect(screen.queryByText("Your seat is booked")).toBeNull();
+    });
+
+    it("does not go to checkout when the booking is free after all (a speaker of the event)", async () => {
+      api.bookSession.mockResolvedValue(booking("registered"));
+      renderCard({ price: 49900 });
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Book and pay" }),
+      );
+
+      expect(
+        await screen.findByText("Your seat is booked"),
+      ).toBeInTheDocument();
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it("shows Payment pending with a way back to the checkout while the hold runs", async () => {
+      api.getMine.mockResolvedValue({
+        ...REGISTERED,
+        pendingSessionBookings: [{ sessionId: SESSION_ID, payment }],
+      });
+      renderCard({ price: 49900 });
+
+      expect(await screen.findByText("Payment pending")).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: /Complete payment · \$549/ }),
+      ).toHaveAttribute(
+        "href",
+        `/events/devfest-gujarat-2027/checkout/${PAYMENT_ID}`,
+      );
+    });
+
+    it("says in the cancel dialog that the seat price is refunded and the fee is not", async () => {
+      api.getMine.mockResolvedValue(BOOKED);
+      renderCard({ price: 49900 });
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Cancel seat" }),
+      );
+
+      expect(
+        within(screen.getByRole("dialog")).getByText(
+          /its price is refunded to your card/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("shows the refund on its way after a paid seat is cancelled", async () => {
+      api.getMine.mockResolvedValue(BOOKED);
+      api.cancelSessionBooking.mockResolvedValue({
+        ...booking("cancelled"),
+        refund: { amount: 49900, status: "pending" },
+      });
+      renderCard({ price: 49900 });
+
+      await confirmCancelSeat();
+
+      expect(
+        await screen.findByText(/Refund of \$499 is on its way/),
+      ).toBeInTheDocument();
+    });
+
+    it("shows no refund line after a FREE seat is cancelled", async () => {
+      api.getMine.mockResolvedValue(BOOKED);
+      api.cancelSessionBooking.mockResolvedValue(booking("cancelled"));
+      renderCard();
+
+      await confirmCancelSeat();
+
+      await waitFor(() => expect(api.cancelSessionBooking).toHaveBeenCalled());
+      expect(screen.queryByText(/refund/i)).toBeNull();
+    });
   });
 
   it("says an online session has no seat limit", async () => {
@@ -500,12 +639,14 @@ describe("the event card and the booking card share one standing", () => {
         <EventRegistrationCard
           event={{
             id: EVENT_ID,
+            slug: "summit",
             status: "published",
             startAt: fromNow(11),
             endAt: fromNow(13),
             timezone: "Asia/Kolkata",
             ticketPrice: 0,
             seatsLeft: 100,
+            seatsHeld: 0,
             registrationOpensAt: fromNow(-10),
             registrationClosesAt: fromNow(10),
           }}

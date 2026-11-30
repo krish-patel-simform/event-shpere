@@ -1,5 +1,6 @@
 import "server-only";
 
+export { assertCronRequest } from "./cron-auth";
 export * from "./errors";
 export * from "./parse";
 export * from "./response";

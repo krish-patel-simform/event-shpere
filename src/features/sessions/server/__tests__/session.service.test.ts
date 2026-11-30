@@ -39,6 +39,8 @@ jest.mock("../../../cms/server", () =>
   jest.requireActual("../../../cms/server/image-upload"),
 );
 jest.mock("../../../events/server", () => ({}));
+// The payments server code (Stripe, the database client) is never loaded.
+jest.mock("../../../payments/server", () => ({}));
 
 const eventId = "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10";
 const venueId = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -182,6 +184,11 @@ function setup(eventRow: typeof event = event) {
     uploadFiles: jest.fn().mockResolvedValue({ ok: true, files: [newFile] }),
     deleteFile: jest.fn().mockResolvedValue(undefined),
   };
+  // The money going back when the organizer cancels a session (payments feature).
+  const refunds = {
+    queueOrganizerCancelForSession: jest.fn().mockResolvedValue(0),
+    sendSomeNow: jest.fn().mockResolvedValue(null),
+  };
   const service = createSessionService({
     eventAccess: access,
     sessionRepository: repo,
@@ -189,9 +196,19 @@ function setup(eventRow: typeof event = event) {
     speakerBooking,
     strapiClient: strapi,
     mediaClient: media,
+    refunds,
     now: () => NOW,
   });
-  return { service, access, repo, hallBooking, speakerBooking, strapi, media };
+  return {
+    service,
+    access,
+    repo,
+    hallBooking,
+    speakerBooking,
+    strapi,
+    media,
+    refunds,
+  };
 }
 
 describe("sessionService.createSession", () => {
@@ -1766,11 +1783,65 @@ describe("sessionService.cancelSession", () => {
     expect(access.getEventIfOrgOwns).toHaveBeenCalledWith(eventId, organizer, {
       write: true,
     });
-    expect(repo.cancelSession).toHaveBeenCalledWith(sessionId, NOW);
+    // The third argument is the hook that owes the refunds inside the cancel's transaction.
+    expect(repo.cancelSession).toHaveBeenCalledWith(
+      sessionId,
+      NOW,
+      expect.any(Function),
+    );
     expect(() => sessionResponseSchema.parse(dto)).not.toThrow();
     expect(dto.status).toBe("cancelled");
     expect(dto).not.toHaveProperty("cancelledAt");
     expect(dto).not.toHaveProperty("cmsSessionId");
+  });
+
+  describe("the money going back", () => {
+    it("owes every paid seat of the session inside the cancel's transaction", async () => {
+      const { service, repo, refunds } = cancelSetup();
+      const tx = { marker: "transaction" };
+      repo.cancelSession.mockImplementation(
+        async (
+          _id: string,
+          _at: Date,
+          onCancelled?: (tx: unknown) => Promise<void>,
+        ) => {
+          await onCancelled?.(tx);
+          return { ...sessionRow, status: "cancelled" };
+        },
+      );
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(refunds.queueOrganizerCancelForSession).toHaveBeenCalledWith(
+        tx,
+        sessionId,
+      );
+    });
+
+    it("sends the first few refunds only AFTER the cancel committed", async () => {
+      const { service, repo, refunds } = cancelSetup();
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(refunds.sendSomeNow).toHaveBeenCalledTimes(1);
+      expect(repo.cancelSession.mock.invocationCallOrder[0]).toBeLessThan(
+        refunds.sendSomeNow.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("owes and sends nothing for a session that was already cancelled", async () => {
+      const { service, repo, refunds } = cancelSetup();
+      repo.findSessionInEvent.mockResolvedValue({
+        ...sessionRow,
+        status: "cancelled",
+      });
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(repo.cancelSession).not.toHaveBeenCalled();
+      expect(refunds.queueOrganizerCancelForSession).not.toHaveBeenCalled();
+      expect(refunds.sendSomeNow).not.toHaveBeenCalled();
+    });
   });
 
   it("asks the event access for a WRITE, so an admin cannot cancel a session (403 EVENT_READ_ONLY)", async () => {
@@ -1839,6 +1910,47 @@ describe("sessionService.cancelSession", () => {
     await expect(
       service.cancelSession(eventId, sessionId, organizer),
     ).rejects.toMatchObject({ code: "SESSION_ENDED" });
+    expect(repo.cancelSession).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 SESSION_STARTED for a session that is running right now", async () => {
+    const { service, repo } = cancelSetup();
+    repo.findSessionInEvent.mockResolvedValue({
+      ...sessionRow,
+      startAt: new Date("2026-11-03T09:30:00.000Z"), // before NOW (10:00)
+      endAt: new Date("2026-11-03T11:00:00.000Z"), // after NOW: not ended
+    });
+
+    await expect(
+      service.cancelSession(eventId, sessionId, organizer),
+    ).rejects.toMatchObject({ code: "SESSION_STARTED" });
+    expect(repo.cancelSession).not.toHaveBeenCalled();
+  });
+
+  it("can cancel a session that is not scheduled yet (it has no start time)", async () => {
+    const { service, repo } = cancelSetup();
+    repo.findSessionInEvent.mockResolvedValue({
+      ...sessionRow,
+      startAt: null,
+      endAt: null,
+    });
+
+    const dto = await service.cancelSession(eventId, sessionId, organizer);
+
+    expect(dto.status).toBe("cancelled");
+    expect(repo.cancelSession).toHaveBeenCalled();
+  });
+
+  it("answers 409 CANCELLATION_CLOSED once the event's registration has closed", async () => {
+    const { service, access, repo } = cancelSetup();
+    access.getEventIfOrgOwns.mockResolvedValue({
+      ...event,
+      registrationClosesAt: new Date("2026-11-03T09:00:00.000Z"), // before NOW
+    });
+
+    await expect(
+      service.cancelSession(eventId, sessionId, organizer),
+    ).rejects.toMatchObject({ code: "CANCELLATION_CLOSED" });
     expect(repo.cancelSession).not.toHaveBeenCalled();
   });
 

@@ -4,10 +4,14 @@ import { getClientIp } from "./client-ip";
 import { consumeRateLimit } from "./rate-limit";
 import { errorResponse } from "./response";
 
-// Paths the guard never counts. Monitoring must always get an answer. A future webhook route
-// (Stripe, Strapi) belongs here too: providers call in bursts from a few IPs and a dropped
-// webhook is a lost payment, so those are verified by their signature instead.
-const UNLIMITED_PATHS = new Set(["/api/health"]);
+// Paths the guard never counts. Monitoring must always get an answer. So do the Stripe webhooks:
+// Stripe calls in bursts from a few IPs, and a dropped webhook is a lost payment, so they are
+// verified by their signature instead. (A future Strapi webhook belongs here too.)
+const UNLIMITED_PATHS = new Set([
+  "/api/health",
+  "/api/webhooks/stripe-payment",
+  "/api/webhooks/stripe-connect",
+]);
 
 /**
  * The first line of defense, run by proxy.ts before any route code: a loose limit per IP on every

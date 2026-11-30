@@ -98,8 +98,8 @@ describe("EventForm: creating", () => {
     expect(
       screen.getByRole("combobox", { name: /End time/ }),
     ).toHaveTextContent("5:00 PM");
-    expect(screen.getByLabelText("Ticket price (₹)")).toHaveValue("");
-    expect(screen.getByLabelText("Ticket price (₹)")).toHaveAttribute(
+    expect(screen.getByLabelText("Ticket price ($)")).toHaveValue("");
+    expect(screen.getByLabelText("Ticket price ($)")).toHaveAttribute(
       "placeholder",
       "0",
     );
@@ -302,8 +302,8 @@ describe("EventForm: creating", () => {
     await setValue("Start date", dayFromNow(30));
     await setValue("End date", dayFromNow(30));
     await user.type(screen.getByLabelText(/Event capacity/), "0");
-    await user.clear(screen.getByLabelText("Ticket price (₹)"));
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "abc");
+    await user.clear(screen.getByLabelText("Ticket price ($)"));
+    await user.type(screen.getByLabelText("Ticket price ($)"), "abc");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     expect(
@@ -327,7 +327,7 @@ describe("EventForm: creating", () => {
     await pick(user, stateSelect(), "Maharashtra");
     await pick(user, venueSelect(), "Hotel Orchid");
     await user.type(screen.getByLabelText(/Event capacity/), "250");
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "0");
+    await user.type(screen.getByLabelText("Ticket price ($)"), "0");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -354,7 +354,7 @@ describe("EventForm: creating", () => {
     await user.type(screen.getByLabelText("Event title"), "Tech Conf");
     await setValue("Start date", start);
     await setValue("End date", start);
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "0");
+    await user.type(screen.getByLabelText("Ticket price ($)"), "0");
     await user.click(screen.getByRole("button", { name: "Create event" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -931,7 +931,7 @@ describe("EventForm: which halls are available", () => {
     await statesLoaded();
     await user.type(screen.getByLabelText("Event title"), "Tech Conf");
     await chooseVenueAndDates(user, start);
-    await user.type(screen.getByLabelText("Ticket price (₹)"), "0");
+    await user.type(screen.getByLabelText("Ticket price ($)"), "0");
 
     expect(
       await screen.findByText(/No hall is available for all of these dates/),

@@ -53,7 +53,57 @@ describe("registrationResponseSchema", () => {
         .success,
     ).toBe(false);
     expect(
-      registrationResponseSchema.safeParse({ ...valid, reason: "paid" })
+      registrationResponseSchema.safeParse({ ...valid, reason: "gift" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("accepts a seat held for a payment: no ticket code yet, and the payment to finish", () => {
+    const pending = {
+      ...valid,
+      status: "pending_payment",
+      ticketCode: null,
+      amount: 150_000,
+      reason: "paid",
+      payment: {
+        id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+        expiresAt: "2026-11-02T10:15:00.000Z",
+        itemAmount: 150_000,
+        platformFeeAmount: 5_000,
+        totalAmount: 155_000,
+        currency: "INR",
+      },
+    };
+
+    expect(registrationResponseSchema.safeParse(pending).success).toBe(true);
+    // A free ticket still parses without the payment field at all.
+    expect(registrationResponseSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("rejects a payment with a fractional or zero total, or a non-uuid id", () => {
+    const withPayment = (payment: Record<string, unknown>) => ({
+      ...valid,
+      payment: {
+        id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+        expiresAt: "2026-11-02T10:15:00.000Z",
+        itemAmount: 150_000,
+        platformFeeAmount: 5_000,
+        totalAmount: 155_000,
+        currency: "INR",
+        ...payment,
+      },
+    });
+
+    expect(
+      registrationResponseSchema.safeParse(withPayment({ totalAmount: 0 }))
+        .success,
+    ).toBe(false);
+    expect(
+      registrationResponseSchema.safeParse(withPayment({ totalAmount: 1.5 }))
+        .success,
+    ).toBe(false);
+    expect(
+      registrationResponseSchema.safeParse(withPayment({ id: "not-a-uuid" }))
         .success,
     ).toBe(false);
   });

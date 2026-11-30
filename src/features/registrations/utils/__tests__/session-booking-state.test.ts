@@ -20,6 +20,7 @@ const event = (
   overrides: Partial<SessionBookingEvent> = {},
 ): SessionBookingEvent => ({
   id: EVENT_ID,
+  slug: "devfest-gujarat-2027",
   status: "published",
   startAt: "2026-12-03T03:30:00.000Z",
   registrationClosesAt: "2026-12-02T12:30:00.000Z",
@@ -232,6 +233,8 @@ describe("sessionBookingState", () => {
         kind: "open",
         cancelUntil: "2026-12-02T12:30:00.000Z",
         unlimited: false,
+        paid: false,
+        price: 0,
       });
     });
 
@@ -311,16 +314,150 @@ describe("sessionBookingState", () => {
       });
     });
 
-    it("switches a paid session off before any click", () => {
-      expect(stateOf({ session: session({ price: 50000 }) })).toEqual({
-        kind: "paid_unavailable",
+    it("is open to book and pay for a paid session, with its price", () => {
+      expect(stateOf({ session: session({ price: 50000 }) })).toMatchObject({
+        kind: "open",
+        paid: true,
+        price: 50000,
       });
     });
 
-    it("shows the server's PAYMENT_NOT_AVAILABLE_YET", () => {
-      expect(
-        stateOf({ bookError: conflict("PAYMENT_NOT_AVAILABLE_YET") }),
-      ).toEqual({ kind: "paid_unavailable" });
+    describe("a seat held while the buyer pays", () => {
+      const held = {
+        sessionId: SESSION_ID,
+        payment: {
+          id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+          // Held until after NOW (2026-11-20 10:00Z).
+          expiresAt: "2026-11-20T10:15:00.000Z",
+          itemAmount: 49900,
+          platformFeeAmount: 5000,
+          totalAmount: 54900,
+          currency: "INR",
+        },
+      };
+      const paying: MyRegistrationDto = {
+        ...REGISTERED,
+        pendingSessionBookings: [held],
+      };
+
+      it("shows Payment pending with the payment to finish", () => {
+        expect(
+          stateOf({
+            session: session({ price: 49900 }),
+            standing: paying,
+          }),
+        ).toEqual({ kind: "payment_pending", payment: held.payment });
+      });
+
+      it("ignores a hold for ANOTHER session", () => {
+        expect(
+          stateOf({
+            session: session({ price: 49900 }),
+            standing: {
+              ...REGISTERED,
+              pendingSessionBookings: [
+                { ...held, sessionId: OTHER_SESSION_ID },
+              ],
+            },
+          }),
+        ).toMatchObject({ kind: "open", paid: true });
+      });
+
+      it("lets the buyer start again once the hold has ended", () => {
+        expect(
+          stateOf({
+            session: session({ price: 49900 }),
+            standing: paying,
+            now: new Date("2026-11-20T10:15:00.000Z"),
+          }),
+        ).toMatchObject({ kind: "open", paid: true });
+      });
+
+      it("says booking is closed once the session has started, hold or not", () => {
+        expect(
+          stateOf({
+            session: session({ price: 49900 }),
+            standing: paying,
+            now: new Date("2026-12-04T04:30:00.000Z"),
+          }),
+        ).toEqual({ kind: "started" });
+      });
+
+      it("a booked seat wins over a leftover hold", () => {
+        expect(
+          stateOf({
+            session: session({ price: 49900 }),
+            standing: { ...BOOKED, pendingSessionBookings: [held] },
+          }),
+        ).toMatchObject({ kind: "booked" });
+      });
+    });
+
+    describe("when registration for the event has closed", () => {
+      // Registration closes 2 Dec 12:30Z; the session is on 4 Dec, so it has not started.
+      const AFTER_CLOSE = new Date("2026-12-02T12:30:00.000Z");
+
+      it("closes booking at the closing moment, before the session starts", () => {
+        expect(stateOf({ now: AFTER_CLOSE })).toEqual({
+          kind: "booking_closed",
+          closedAt: "2026-12-02T12:30:00.000Z",
+        });
+      });
+
+      it("is still open one moment before it closes", () => {
+        expect(
+          stateOf({ now: new Date("2026-12-02T12:29:59.000Z") }),
+        ).toMatchObject({ kind: "open" });
+      });
+
+      it("closes at the event start when no closing time is set", () => {
+        expect(
+          stateOf({
+            event: event({ registrationClosesAt: null }),
+            now: new Date("2026-12-03T03:30:00.000Z"),
+          }),
+        ).toEqual({
+          kind: "booking_closed",
+          closedAt: "2026-12-03T03:30:00.000Z",
+        });
+      });
+
+      it("shows the server's REGISTRATION_CLOSED even when the page thought it was open", () => {
+        expect(
+          stateOf({ bookError: conflict("REGISTRATION_CLOSED") }),
+        ).toMatchObject({ kind: "booking_closed" });
+      });
+
+      it("still tells a person with no event ticket to register first (the server checks that first)", () => {
+        expect(
+          stateOf({
+            now: AFTER_CLOSE,
+            standing: { registration: null, bookedSessionIds: [] },
+          }),
+        ).toMatchObject({ kind: "register_first" });
+      });
+
+      it("beats a full session and a speaker, in the server's order", () => {
+        expect(
+          stateOf({
+            now: AFTER_CLOSE,
+            session: session({ seatsLeft: 0 }),
+          }),
+        ).toMatchObject({ kind: "booking_closed" });
+        expect(
+          stateOf({
+            now: AFTER_CLOSE,
+            bookError: conflict("SPEAKER_CANNOT_BOOK"),
+          }),
+        ).toMatchObject({ kind: "booking_closed" });
+      });
+
+      it("never hides a seat the person already holds", () => {
+        expect(stateOf({ now: AFTER_CLOSE, standing: BOOKED })).toMatchObject({
+          kind: "booked",
+          canCancel: false,
+        });
+      });
     });
 
     it("is full with no seats left, or when the server says SESSION_FULL", () => {
@@ -362,10 +499,10 @@ describe("sessionBookingState", () => {
       ).toMatchObject({ kind: "register_first" });
     });
 
-    it("paid beats full", () => {
+    it("a paid session with no seats left is full, not payable", () => {
       expect(
         stateOf({ session: session({ price: 100, seatsLeft: 0 }) }),
-      ).toEqual({ kind: "paid_unavailable" });
+      ).toEqual({ kind: "full" });
     });
   });
 
@@ -394,7 +531,7 @@ describe("bookingFailureMessage", () => {
     "SESSION_STARTED",
     "EVENT_REGISTRATION_REQUIRED",
     "SPEAKER_CANNOT_BOOK",
-    "PAYMENT_NOT_AVAILABLE_YET",
+    "REGISTRATION_CLOSED",
     "SESSION_FULL",
     "CANCELLATION_CLOSED",
     "ALREADY_CHECKED_IN",
@@ -405,6 +542,10 @@ describe("bookingFailureMessage", () => {
 
   it.each([
     [conflict("BOOKING_CHANGED"), /seat changed while we were cancelling/],
+    [conflict("PAYMENT_PENDING"), /held while you pay/],
+    [conflict("ORGANIZER_PAYOUT_UNAVAILABLE"), /cannot take payments/],
+    [conflict("PLATFORM_FEE_NOT_SET"), /not available yet/],
+    [conflict("TOO_MANY_OPEN_HOLDS"), /already paying for several/],
     [new ApiError(404, "NOT_FOUND", ""), /could not be found any more/],
     [new ApiError(429, "RATE_LIMITED", ""), /too often/],
     [new ApiError(0, "NETWORK_ERROR", ""), /reach the server/],

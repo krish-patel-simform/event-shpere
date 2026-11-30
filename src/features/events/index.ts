@@ -42,10 +42,10 @@ export {
   SESSIONS_QUERY_ROOT,
 } from "./hooks/event-cache";
 // Pure helpers other features reuse instead of copying: an event's times are typed and shown in
-// its own zone (India for now), and prices are typed in rupees and sent in paise.
+// its own zone (India for now), and prices are typed in dollars and sent in cents.
 export {
+  dollarsToCents,
   istInstant,
-  rupeesToPaise,
   toIsoWithOffset,
 } from "./schemas/event-form.schemas";
 export {

@@ -1,6 +1,9 @@
 import type { ApiError } from "../../../core/api-client/base-api.service";
 import { zonedDayKey } from "../../../core/format/format-zoned";
-import type { MyTicketDto } from "../schemas/registrations.schemas";
+import type {
+  MyTicketDto,
+  RegistrationPaymentDto,
+} from "../schemas/registrations.schemas";
 import { isPast } from "./api-conflict";
 import {
   registrationClosesAt,
@@ -13,12 +16,18 @@ export type MyTicketState =
   | { kind: "event_cancelled" }
   /** The user cancelled. They may register again while the event has not ended. */
   | { kind: "cancelled"; canRegisterAgain: boolean }
+  /** The seat is held while the buyer pays: no ticket code yet, and "Complete payment". */
+  | { kind: "payment_pending"; payment: RegistrationPaymentDto }
+  /** The hold ran out unpaid: nothing was charged, and they may register again. */
+  | { kind: "hold_ended"; canRegisterAgain: boolean }
   | {
       kind: "registered";
       /** "In 13 days", "Tomorrow", "Today", "Happening now", "Ended". */
       when: string;
       /** Until registration closes (or the event starts); after that the server says no. */
       canCancel: boolean;
+      /** Paid for: cancelling refunds the ticket price (the platform fee is not refunded). */
+      paidTicket: boolean;
     };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,13 +57,27 @@ export function myTicketState(ticket: MyTicketDto, now: Date): MyTicketState {
   const { registration, event } = ticket;
   // A cancelled event cancelled every registration with it: say why, whatever the row says.
   if (event.status === "cancelled") return { kind: "event_cancelled" };
+  if (registration.status === "pending_payment") {
+    const { payment } = registration;
+    // An event that has ended cannot be paid for any more: the checkout page would refuse it.
+    if (
+      payment &&
+      !isPast(payment.expiresAt, now) &&
+      !isPast(event.endAt, now)
+    ) {
+      return { kind: "payment_pending", payment };
+    }
+    return { kind: "hold_ended", canRegisterAgain: !isPast(event.endAt, now) };
+  }
   if (registration.status !== "registered") {
     return { kind: "cancelled", canRegisterAgain: !isPast(event.endAt, now) };
   }
+  const paidTicket = registration.reason === "paid";
   return {
     kind: "registered",
     when: relativeEventDay(event, now),
     canCancel: !isPast(registrationClosesAt(event), now),
+    paidTicket,
   };
 }
 

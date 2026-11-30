@@ -6,7 +6,7 @@ import type { PublicEventListItemDto } from "../schemas/event-public.schemas";
 import {
   formatEventDates,
   formatTicketPrice,
-  seatsLeftBadge,
+  publicSeatsBadge,
   thumbDate,
 } from "../utils/event-display";
 
@@ -16,7 +16,7 @@ import {
  */
 export function PublicEventCard({ event }: { event: PublicEventListItemDto }) {
   const date = thumbDate(event.startAt, event.timezone);
-  const seats = seatsLeftBadge(event.seatsLeft);
+  const seats = publicSeatsBadge(event.seatsLeft, event.seatsHeld);
   const place = event.venue
     ? `${event.venue.name}, ${event.venue.city}`
     : "Venue to be announced";

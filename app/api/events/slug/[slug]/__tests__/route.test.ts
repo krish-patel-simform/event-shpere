@@ -40,6 +40,7 @@ const detail: PublicEventDetailDto = {
   },
   ticketPrice: 0,
   seatsLeft: 250,
+  seatsHeld: 0,
   registrationOpensAt: "2026-11-01T04:30:00.000Z",
   registrationClosesAt: "2026-12-11T18:30:00.000Z",
   content: null,

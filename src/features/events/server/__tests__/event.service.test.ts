@@ -26,6 +26,7 @@ jest.mock("../../../cms/server", () =>
   jest.requireActual("../../../cms/server/image-upload"),
 );
 jest.mock("../../../organizer/server", () => ({}));
+jest.mock("../../../payments/server", () => ({}));
 
 const hoursFromNow = (hours: number) =>
   new Date(Date.now() + hours * 3_600_000).toISOString();
@@ -61,7 +62,7 @@ describe("eventService.createEvent", () => {
         venueId: null,
         capacity: null,
         ticketPrice: 0,
-        currency: "INR",
+        currency: "USD",
         timezone: "Asia/Kolkata",
       }),
     );

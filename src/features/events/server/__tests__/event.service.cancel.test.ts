@@ -21,6 +21,7 @@ jest.mock("../../../cms/server", () =>
   jest.requireActual("../../../cms/server/image-upload"),
 );
 jest.mock("../../../organizer/server", () => ({}));
+jest.mock("../../../payments/server", () => ({}));
 
 /** A published event that has not started: the one an organizer may cancel. */
 const published = {
@@ -43,11 +44,78 @@ describe("eventService.cancelEvent", () => {
 
     const dto = await service.cancelEvent(eventId, organizer);
 
-    expect(repo.cancelEvent).toHaveBeenCalledWith(eventId, NOW);
+    // The third argument is the hook that owes the refunds inside the cancel's transaction.
+    expect(repo.cancelEvent).toHaveBeenCalledWith(
+      eventId,
+      NOW,
+      expect.any(Function),
+    );
     expect(() => eventResponseSchema.parse(dto)).not.toThrow();
     expect(dto.status).toBe("cancelled");
     expect(dto).not.toHaveProperty("organizerId");
     expect(dto).not.toHaveProperty("cancelledAt");
+  });
+
+  describe("the money going back", () => {
+    it("owes every paid ticket and seat of the event inside the cancel's transaction", async () => {
+      const { service, repo, refunds } = setup();
+      const tx = { marker: "transaction" };
+      repo.cancelEvent.mockImplementation(
+        async (
+          _id: string,
+          _at: Date,
+          onCancelled?: (tx: unknown) => Promise<void>,
+        ) => {
+          await onCancelled?.(tx);
+          return { ...published, status: "cancelled" };
+        },
+      );
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(refunds.queueOrganizerCancelForEvent).toHaveBeenCalledWith(
+        tx,
+        eventId,
+      );
+    });
+
+    it("sends the first few refunds only AFTER the cancel committed", async () => {
+      const { service, repo, refunds } = setup();
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(refunds.sendSomeNow).toHaveBeenCalledTimes(1);
+      expect(repo.cancelEvent.mock.invocationCallOrder[0]).toBeLessThan(
+        refunds.sendSomeNow.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("sends nothing when nothing was cancelled (someone else cancelled it first)", async () => {
+      const { service, repo, refunds } = setup();
+      repo.cancelEvent.mockResolvedValue(null);
+      repo.findEventRecord.mockResolvedValue({
+        ...published,
+        status: "cancelled",
+      });
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(refunds.sendSomeNow).not.toHaveBeenCalled();
+    });
+
+    it("does nothing about money when the event was already cancelled", async () => {
+      const { service, repo, refunds } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        status: "cancelled",
+      });
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+      expect(refunds.queueOrganizerCancelForEvent).not.toHaveBeenCalled();
+      expect(refunds.sendSomeNow).not.toHaveBeenCalled();
+    });
   });
 
   it("leaves the Strapi page alone", async () => {
@@ -137,12 +205,48 @@ describe("eventService.cancelEvent", () => {
       expect(repo.cancelEvent).not.toHaveBeenCalled();
     });
 
-    it("can still cancel an event that is running right now (it has not ended)", async () => {
+    it("answers 409 EVENT_STARTED for an event that is running right now", async () => {
       const { service, repo } = setup();
       repo.findEventById.mockResolvedValue({
         ...published,
-        startAt: new Date("2026-11-02T04:00:00.000Z"),
-        endAt: new Date("2026-11-02T18:00:00.000Z"), // after NOW (10:00)
+        startAt: new Date("2026-11-02T04:00:00.000Z"), // before NOW (10:00)
+        endAt: new Date("2026-11-02T18:00:00.000Z"), // after NOW: not ended
+      });
+
+      await expect(
+        service.cancelEvent(eventId, organizer),
+      ).rejects.toMatchObject({ code: "EVENT_STARTED" });
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 EVENT_STARTED at the very moment the event starts", async () => {
+      const { service, repo } = setup();
+      repo.findEventById.mockResolvedValue({ ...published, startAt: NOW });
+
+      await expect(
+        service.cancelEvent(eventId, organizer),
+      ).rejects.toMatchObject({ code: "EVENT_STARTED" });
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 CANCELLATION_CLOSED once registration has closed, even before the start", async () => {
+      const { service, repo } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        registrationClosesAt: new Date("2026-11-02T09:00:00.000Z"), // before NOW
+      });
+
+      await expect(
+        service.cancelEvent(eventId, organizer),
+      ).rejects.toMatchObject({ code: "CANCELLATION_CLOSED" });
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+    });
+
+    it("can cancel while registration is still open, with a closing time set", async () => {
+      const { service, repo } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        registrationClosesAt: new Date("2026-11-03T09:00:00.000Z"), // after NOW
       });
 
       await expect(

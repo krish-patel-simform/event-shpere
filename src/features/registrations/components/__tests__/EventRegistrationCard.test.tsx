@@ -30,10 +30,16 @@ jest.mock("../../api/registration-api.service", () => ({
     cancel: jest.fn(),
   },
 }));
+// The card sends a buyer on to the checkout page: the router is a stand-in that records where.
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
+}));
 const getMe = jest.mocked(authApiService.getMe);
 const api = jest.mocked(registrationApiService);
 
 const EVENT_ID = "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d";
+const PAYMENT_ID = "9f8e7d6c-5b4a-4321-8abc-0123456789ab";
 const DAY = 24 * 60 * 60 * 1000;
 const fromNow = (days: number) =>
   new Date(Date.now() + days * DAY).toISOString();
@@ -43,12 +49,14 @@ const event = (
   overrides: Partial<RegistrationCardEvent> = {},
 ): RegistrationCardEvent => ({
   id: EVENT_ID,
+  slug: "product-summit",
   status: "published",
   startAt: fromNow(11),
   endAt: fromNow(13),
   timezone: "Asia/Kolkata",
   ticketPrice: 0,
   seatsLeft: 120,
+  seatsHeld: 0,
   registrationOpensAt: fromNow(-10),
   registrationClosesAt: fromNow(10),
   ...overrides,
@@ -60,7 +68,7 @@ const ticket: RegistrationDto = {
   status: "registered",
   ticketCode: "ESEVT7K3Q9P",
   amount: 0,
-  currency: "INR",
+  currency: "USD",
   reason: "free",
   registeredAt: fromNow(-2),
 };
@@ -286,23 +294,6 @@ describe("EventRegistrationCard: registering (route 1)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/too often/);
   });
 
-  it("on a paid event offers 'Register' and explains, then shows the server's PAYMENT_NOT_AVAILABLE_YET", async () => {
-    api.register.mockRejectedValue(
-      new ApiError(409, "PAYMENT_NOT_AVAILABLE_YET", "Paid tickets later"),
-    );
-    renderCard({ ticketPrice: 150000 });
-
-    expect(
-      await screen.findByText(/Speakers of this event can register for free/),
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Register" }));
-
-    expect(
-      await screen.findByText("Paid tickets are not available yet"),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Register" })).toBeDisabled();
-  });
-
   it("switches the button off before registration opens", async () => {
     renderCard({ registrationOpensAt: fromNow(2) });
 
@@ -319,6 +310,45 @@ describe("EventRegistrationCard: registering (route 1)", () => {
 
     expect(await screen.findByText("This event is full")).toBeInTheDocument();
     expect(api.register).not.toHaveBeenCalled();
+  });
+
+  it("says the seats are held, not gone, when people who are paying hold the last ones", async () => {
+    renderCard({ seatsLeft: 0, seatsHeld: 2, ticketPrice: 150000 });
+
+    expect(
+      await screen.findByText("No seats left right now"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/taken or held by people who are paying/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/released if they do not pay within 15 minutes/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Check back in a few minutes/)).toBeInTheDocument();
+    expect(screen.queryByText("This event is full")).toBeNull();
+    expect(screen.getByRole("button", { name: "Register" })).toBeDisabled();
+  });
+
+  it("keeps the plain 'full' message when no seat is held", async () => {
+    renderCard({ seatsLeft: 0, seatsHeld: 0 });
+
+    expect(await screen.findByText("This event is full")).toBeInTheDocument();
+    expect(screen.queryByText(/held by people who are paying/)).toBeNull();
+  });
+
+  it("shows the server's EVENT_FULL answer as the full state, with the held wording when seats are held", async () => {
+    api.register.mockRejectedValue(
+      new ApiError(409, "EVENT_FULL", "This event is full"),
+    );
+    renderCard({ seatsLeft: 1, seatsHeld: 1, ticketPrice: 150000 });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Register and pay" }),
+    );
+
+    expect(
+      await screen.findByText("No seats left right now"),
+    ).toBeInTheDocument();
   });
 
   it("offers 'Register again' after a cancelled registration", async () => {
@@ -542,4 +572,188 @@ describe("EventRegistrationCard: the ticket and cancelling (route 3)", () => {
       screen.queryByRole("button", { name: "Cancel registration" }),
     ).toBeNull();
   });
+});
+
+describe("EventRegistrationCard: paying for a ticket", () => {
+  const heldPayment = (expiresAt: string) => ({
+    id: PAYMENT_ID,
+    expiresAt,
+    itemAmount: 150000,
+    platformFeeAmount: 5000,
+    totalAmount: 155000,
+    currency: "USD",
+  });
+  /** A paid registration still waiting for its payment: there is no ticket code yet. */
+  const pending = (expiresAt: string): RegistrationDto => ({
+    ...ticket,
+    status: "pending_payment",
+    ticketCode: null,
+    amount: 150000,
+    reason: "paid",
+    payment: heldPayment(expiresAt),
+  });
+  const inMinutes = (minutes: number) =>
+    new Date(Date.now() + minutes * 60 * 1000).toISOString();
+
+  it("offers 'Register and pay' on a paid event, and explains the hold in the server's own number of minutes", async () => {
+    renderCard({ ticketPrice: 150000 });
+
+    expect(
+      await screen.findByRole("button", { name: "Register and pay" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByText(/held for 15 minutes while you pay/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Speakers of this event get a complimentary ticket/),
+    ).toBeInTheDocument();
+  });
+
+  it("sends the buyer to the checkout page of THEIR payment once the seat is held", async () => {
+    api.register.mockResolvedValue(pending(inMinutes(15)));
+    renderCard({ ticketPrice: 150000 });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Register and pay" }),
+    );
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(
+        `/events/product-summit/checkout/${PAYMENT_ID}`,
+      ),
+    );
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send a free registration anywhere", async () => {
+    api.register.mockResolvedValue(ticket);
+    renderCard();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Register for free" }),
+    );
+
+    expect(await screen.findByText("You're registered")).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("shows 'Payment pending' with a way to complete the payment while the hold is running", async () => {
+    api.getMine.mockResolvedValue({
+      registration: pending(inMinutes(10)),
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+
+    expect(await screen.findByText("Payment pending")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Complete payment/ }),
+    ).toHaveAttribute("href", `/events/product-summit/checkout/${PAYMENT_ID}`);
+    expect(screen.getByRole("link", { name: /\$1,550/ })).toBeInTheDocument();
+    expect(screen.getByText(/never charged twice/)).toBeInTheDocument();
+  });
+
+  it("shows no ticket, no cancel and no way to register again while the payment is pending", async () => {
+    api.getMine.mockResolvedValue({
+      registration: pending(inMinutes(10)),
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+    await screen.findByText("Payment pending");
+
+    expect(screen.queryByText("You're registered")).toBeNull();
+    expect(screen.queryByText("Ticket code")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Cancel registration" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Register/ })).toBeNull();
+  });
+
+  it("says the hold ended, and offers to register again, once it has run out", async () => {
+    api.getMine.mockResolvedValue({
+      registration: pending(inMinutes(-5)),
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+
+    expect(await screen.findByText("Your seat hold ended")).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was charged/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Register again" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("link", { name: /Complete payment/ })).toBeNull();
+  });
+
+  it("offers to cancel a paid ticket and says the price comes back but not the fee", async () => {
+    api.getMine.mockResolvedValue({
+      registration: { ...ticket, reason: "paid", amount: 150000 },
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+
+    expect(await screen.findByText("You're registered")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Cancelling refunds the ticket price/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cancel registration" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows how much is refunded in the cancel dialog of a paid ticket", async () => {
+    api.getMine.mockResolvedValue({
+      registration: { ...ticket, reason: "paid", amount: 150000 },
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Cancel registration" }),
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("$1,500")).toBeInTheDocument();
+    expect(
+      dialog.getByText(/platform fee is not refunded/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the refund of a ticket that was cancelled earlier", async () => {
+    api.getMine.mockResolvedValue({
+      registration: {
+        ...ticket,
+        status: "cancelled",
+        reason: "paid",
+        amount: 150000,
+        refund: { amount: 150000, status: "succeeded" },
+      },
+      bookedSessionIds: [],
+    });
+    renderCard({ ticketPrice: 150000 });
+
+    expect(
+      await screen.findByText(/\$1,500 was refunded to your card/),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["ORGANIZER_PAYOUT_UNAVAILABLE", /cannot take payments right now/],
+    ["PLATFORM_FEE_NOT_SET", /Paid tickets are not available yet/],
+    ["TOO_MANY_OPEN_HOLDS", /already paying for several tickets/],
+  ])(
+    "explains the server's %s above the button, which stays usable",
+    async (code, message) => {
+      api.register.mockRejectedValue(new ApiError(409, code, code));
+      renderCard({ ticketPrice: 150000 });
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Register and pay" }),
+      );
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(
+        screen.getByRole("button", { name: "Register and pay" }),
+      ).toBeEnabled();
+      expect(mockPush).not.toHaveBeenCalled();
+    },
+  );
 });

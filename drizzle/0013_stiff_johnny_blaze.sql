@@ -1,0 +1,1 @@
+ALTER TABLE "organizer_payout_accounts" ADD COLUMN "disconnected_at" timestamp with time zone;

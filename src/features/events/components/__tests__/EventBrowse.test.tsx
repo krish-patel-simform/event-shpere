@@ -25,6 +25,7 @@ const event = (
   venue: { name: "Convention Centre", city: "Pune", state: "Maharashtra" },
   ticketPrice: 0,
   seatsLeft: 120,
+  seatsHeld: 0,
   tagline: null,
   coverImage: null,
   ...overrides,
@@ -46,6 +47,13 @@ const SAMPLE: PublicEventListItemDto[] = [
     title: "Cloud Native Engineering Meetup",
     seatsLeft: 0,
     venue: null,
+  }),
+  // Every seat that is not registered is held by someone who is paying: not "sold out".
+  event({
+    slug: "held-seats-workshop",
+    title: "Workshop With Held Seats",
+    seatsLeft: 0,
+    seatsHeld: 3,
   }),
 ];
 
@@ -103,7 +111,7 @@ describe("EventBrowse", () => {
     expect(summit.getByText("120 seats left")).toBeInTheDocument();
 
     const design = within(cards[1]);
-    expect(design.getByText("₹1,500")).toBeInTheDocument();
+    expect(design.getByText("$1,500")).toBeInTheDocument();
     expect(design.getByText("12 seats left")).toBeInTheDocument();
     expect(
       design.getByText("A day on tokens and components"),
@@ -112,13 +120,17 @@ describe("EventBrowse", () => {
     const meetup = within(cards[2]);
     expect(meetup.getByText("Sold out")).toBeInTheDocument();
     expect(meetup.getByText("Venue to be announced")).toBeInTheDocument();
+
+    const heldOnly = within(cards[3]);
+    expect(heldOnly.getByText("All seats taken or held")).toBeInTheDocument();
+    expect(heldOnly.queryByText("Sold out")).not.toBeInTheDocument();
   });
 
   it("says how many events there are", async () => {
     renderWithClient(<EventBrowse />);
 
     expect(
-      await screen.findByRole("heading", { name: /3 events/ }),
+      await screen.findByRole("heading", { name: /4 events/ }),
     ).toBeInTheDocument();
   });
 

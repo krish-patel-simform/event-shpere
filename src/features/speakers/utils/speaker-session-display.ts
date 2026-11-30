@@ -135,7 +135,7 @@ const MODE_LABELS: Record<SpeakerSessionDto["mode"], string | null> = {
   hybrid: "Hybrid",
 };
 
-/** "Hall A · Talk", "Online room · Workshop · Online", "Main Hall · Panel · ₹500 extra". */
+/** "Hall A · Talk", "Online room · Workshop · Online", "Main Hall · Panel · $500 extra". */
 export function sessionDetails(session: SpeakerSessionDto): string {
   return [
     session.hallName ?? "Online",

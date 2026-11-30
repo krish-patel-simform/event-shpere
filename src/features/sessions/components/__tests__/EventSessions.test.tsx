@@ -180,7 +180,7 @@ describe("EventSessions: the list", () => {
     );
     expect(row.getByText("Hall B + online")).toBeInTheDocument();
     expect(row.getByText("Ananya Rao, Rohan Mehta")).toBeInTheDocument();
-    expect(row.getByText("₹499.50")).toBeInTheDocument();
+    expect(row.getByText("$499.50")).toBeInTheDocument();
     expect(row.getByText("Draft")).toBeInTheDocument();
   });
 

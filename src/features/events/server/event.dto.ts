@@ -172,10 +172,15 @@ export function seatsLeft(
   return capacity === null ? null : Math.max(capacity - registered, 0);
 }
 
-/** One card of the public list. `page` is the event's CMS page, null when there is none. */
+/**
+ * One card of the public list. `page` is the event's CMS page, null when there is none. `held` is
+ * the seats held while their buyer pays: they count as taken, so "seats left" is what is really
+ * free.
+ */
 export function toPublicEventListItemDto(
   row: ManagedEventRow,
   page: CmsEventPage | null,
+  held = 0,
 ): PublicEventListItemDto {
   return {
     slug: row.slug,
@@ -192,7 +197,8 @@ export function toPublicEventListItemDto(
           }
         : null,
     ticketPrice: row.ticketPrice,
-    seatsLeft: seatsLeft(row.capacity, row.registered),
+    seatsLeft: seatsLeft(row.capacity, row.seatsTaken + held),
+    seatsHeld: held,
     tagline: page?.tagline ?? null,
     coverImage: page?.coverImage ? toPublicMediaDto(page.coverImage) : null,
   };
@@ -201,11 +207,14 @@ export function toPublicEventListItemDto(
 /**
  * The event's public page: the event's facts from Postgres, the written content from the CMS
  * (null content = the CMS did not answer, so the facts still show) and its scheduled sessions.
+ * `held` is the seats held while their buyer pays: they count as taken, and the page also says how
+ * many they are, so a full event can say "held" and not just "taken".
  */
 export function toPublicEventDetailDto(
   row: PublicEventRow,
   page: CmsEventPage | null,
   sessions: PublicSessionRow[],
+  held = 0,
 ): PublicEventDetailDto {
   return {
     id: row.id,
@@ -227,7 +236,8 @@ export function toPublicEventDetailDto(
           }
         : null,
     ticketPrice: row.ticketPrice,
-    seatsLeft: seatsLeft(row.capacity, row.registered),
+    seatsLeft: seatsLeft(row.capacity, row.seatsTaken + held),
+    seatsHeld: held,
     registrationOpensAt: iso(row.registrationOpensAt),
     registrationClosesAt: iso(row.registrationClosesAt),
     content: page

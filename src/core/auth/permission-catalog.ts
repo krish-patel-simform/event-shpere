@@ -83,6 +83,16 @@ export const PERMISSIONS = [
   },
   { code: "PAYMENT_REFUND_ALL", description: "Issue refunds for any ticket" },
   {
+    code: "PLATFORM_FEE_MANAGE",
+    description:
+      "View the platform fee history and set a new fee charged on event tickets",
+  },
+  {
+    code: "PAYOUT_ACCOUNT_MANAGE_OWN",
+    description:
+      "Connect, view and open the dashboard of own Stripe payout account (where ticket money is paid)",
+  },
+  {
     code: "SPEAKER_CREATE",
     description:
       "Add or invite speakers to events (Organizer: events they organize; Admin: any event)",

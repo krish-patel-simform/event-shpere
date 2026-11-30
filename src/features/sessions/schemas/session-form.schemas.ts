@@ -5,8 +5,8 @@ import {
   type SessionStatus,
 } from "../../../db/schemas";
 import {
+  dollarsToCents,
   istInstant,
-  rupeesToPaise,
   toFormDateTime,
   toIsoWithOffset,
 } from "../../events";
@@ -56,7 +56,7 @@ const sessionFormFields = z.object({
   startTime: z.string().trim().regex(TIME_PATTERN, "Start time is required"),
   endTime: z.string().trim().regex(TIME_PATTERN, "End time is required"),
   requiresRegistration: z.boolean(),
-  /** In rupees; 0 = included in the event ticket. */
+  /** In dollars; 0 = included in the event ticket. */
   price: z
     .string()
     .trim()
@@ -192,7 +192,7 @@ export function toCreateSessionRequest(
     startAt: toIsoWithOffset(values.date, values.startTime),
     endAt: toIsoWithOffset(values.date, values.endTime),
     requiresRegistration: values.requiresRegistration,
-    price: rupeesToPaise(values.price),
+    price: dollarsToCents(values.price),
     speakers,
   };
 }
@@ -214,7 +214,7 @@ export function toUpdateSessionRequest(
     startAt: toIsoWithOffset(values.date, values.startTime),
     endAt: toIsoWithOffset(values.date, values.endTime),
     requiresRegistration: values.requiresRegistration,
-    price: rupeesToPaise(values.price),
+    price: dollarsToCents(values.price),
   };
 }
 

@@ -90,15 +90,15 @@ export function toFormDateTime(
 
 //* Other text
 
-/** "Free" or "₹1,500" (the price is in paise). */
-export function formatTicketPrice(paise: number): string {
-  if (paise === 0) return "Free";
-  const rupees = paise / 100;
-  return new Intl.NumberFormat("en-IN", {
+/** "Free" or "$1,500" (the price is in cents). */
+export function formatTicketPrice(cents: number): string {
+  if (cents === 0) return "Free";
+  const dollars = cents / 100;
+  return new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: "INR",
-    maximumFractionDigits: Number.isInteger(rupees) ? 0 : 2,
-  }).format(rupees);
+    currency: "USD",
+    maximumFractionDigits: Number.isInteger(dollars) ? 0 : 2,
+  }).format(dollars);
 }
 
 /** 0–100, for a progress bar. No capacity (no limit) is 0. */
@@ -182,6 +182,28 @@ export function seatsLeftBadge(seatsLeft: number | null): {
     text: `${plural(seatsLeft, "seat")} left`,
     tone: seatsLeft <= FEW_SEATS_LEFT ? "warning" : "success",
   };
+}
+
+/**
+ * The seats badge of the PUBLIC pages, which know how many seats are held while their buyer pays.
+ * When every seat that is not registered is held, "Sold out" would be untrue (a held seat comes
+ * back if the buyer does not pay in time), so the badge says the seats are taken or held.
+ */
+export function publicSeatsBadge(
+  seatsLeft: number | null,
+  seatsHeld: number,
+): ReturnType<typeof seatsLeftBadge> {
+  if (seatsLeft === 0 && seatsHeld > 0) {
+    return { text: "All seats taken or held", tone: "warning" };
+  }
+  return seatsLeftBadge(seatsLeft);
+}
+
+/** The line under the badge that says how many seats are held; null when none are. */
+export function heldSeatsNote(seatsHeld: number): string | null {
+  if (seatsHeld <= 0) return null;
+  const who = seatsHeld === 1 ? "1 seat is" : `${seatsHeld} seats are`;
+  return `${who} held by people who are paying. A held seat is released if they do not pay in time.`;
 }
 
 /** Whether the organizer can still change the event: not once it is completed or cancelled. */

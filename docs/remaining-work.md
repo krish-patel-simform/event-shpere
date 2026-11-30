@@ -161,8 +161,8 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       unique registration in one transaction, 409 `ALREADY_REGISTERED` on a repeat), my standing
       in one event `GET …/registrations/me`, cancel `DELETE …/registrations/me` (until
       registration closes, also frees the user's session seats), and my tickets
-      `GET /api/me/registrations` (paged, `status` and `when` filters). A price above 0 is a 409
-      `PAYMENT_NOT_AVAILABLE_YET` until Stripe is added.
+      `GET /api/me/registrations` (paged, `status` and `when` filters). A paid ticket holds the
+      seat for 15 minutes and goes on to checkout (see `docs/payment-refund-flow.md`).
 - [ ] **Registration UI**: Register / Cancel buttons on the event page, a My tickets page, loading,
       empty and error states, and their tests. Hide the My tickets link from organizers and admins
       (they have no `REGISTRATION_VIEW_OWN`; they use a separate user account to attend).
@@ -203,9 +203,11 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
 - [x] **Session booking API, no UI yet.** Done and tested:
       `POST /api/events/[eventId]/sessions/[sessionId]/registrations` (no body, 201 with the
       booking). Needs a live event registration (409 `EVENT_REGISTRATION_REQUIRED`), booking stops
-      when the session starts (409 `SESSION_STARTED`), a repeat is 409 `ALREADY_BOOKED`, a speaker
-      of that session is refused (409 `SPEAKER_CANNOT_BOOK`), a paid session is 409
-      `PAYMENT_NOT_AVAILABLE_YET`, a full hall is 409 `SESSION_FULL`. The limit is the hall's
+      when the session starts (409 `SESSION_STARTED`) or when registration for the event closes (409
+      `REGISTRATION_CLOSED`, the same moment cancelling stops), a repeat is 409 `ALREADY_BOOKED`, a speaker
+      of that session is refused (409 `SPEAKER_CANNOT_BOOK`), a paid session holds the seat (201
+      `pending_payment` with its `payment`, paid on the checkout page; a speaker of the event books
+      it free), a full hall (booked or held seats) is 409 `SESSION_FULL`. The limit is the hall's
       capacity; an online session has no hall and no limit; an in-person or hybrid session with no
       hall yet cannot be booked. A cancelled booking is revived by booking again.
 - [x] **Session cancel API, no UI yet.** Done and tested:
@@ -237,9 +239,58 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       does not accept it yet, so a mistake cannot be fixed) and show the window on the
       organizer's overview Details card. Events published before this have empty dates (open when
       published, close at the start).
-- [ ] Stripe Checkout in test mode from the database price, payments table, webhook with signature
-      check and idempotent confirmation, confirmation page, transaction history. The `stripe`
-      package is not installed yet.
+- [ ] **Paid registration (REG-2, 3, 5, 6; `payment-refund-flow.md` phases 3, 4, 6): built and
+      unit-tested, NOT yet run on real Stripe.** Done: the 15-minute seat hold, the checkout page
+      (PaymentIntent + Payment Element, saved card or new card, 3-D Secure), the verified webhook,
+      the "ask Stripe" sync, the daily sweep that also settles a payment whose webhook was lost,
+      refunds of duplicate and stray payments, "Payment pending" and "Complete payment" on the event
+      card and My tickets, held seats shown on the public pages. **Start with the run-through in
+      "Start here" of `docs/payment-refund-flow.md`** (`pnpm dev` + `pnpm stripe:listen`), which also
+      recovers two payments that succeeded on Stripe but are still pending here. **Phase 5 (paid
+      session seats, 2026-11-27) is built and unit-tested too, with the SAME platform fee as a
+      ticket (migration `0016`, applied).** Event speakers book other sessions of their event
+      free. **A speaker's ticket takes no seat** (`event_registrations.ticket_kind =
+  'complimentary'`, migration `0017`, applied). **Phase 7, cancel and refund, is built and
+      unit-tested (2026-11-27), migration `0018` applied; first real Stripe check done
+      2026-11-30:** a user cancelled a paid session seat and the job
+      `GET /api/cron/payments/process-refunds` confirmed the refund (the local `stripe listen` had
+      closed, so the webhook did not arrive: the payment stays `succeeded` until the webhook or the
+      job confirms, then becomes `partially_refunded`). A user's cancel of a paid ticket or seat
+      returns the price (the fee stays); an organizer's cancel of an event or session returns
+      everything, and is allowed only before the start and while registration is open
+      (`EVENT_STARTED`, `SESSION_STARTED`, `CANCELLATION_CLOSED`). **Still to try by hand:** the
+      `charge.refunded` webhook path (with `pnpm stripe:listen` running), an organizer's cancel
+      with the full refund (price and fee), and a refused refund (`refund.failed`). Still to do: - Phase 8 (REG-7), "My payments" and receipts, and the "My payments" breadcrumb link. - Phase 10: a Playwright test of the payment (TEST-2; the card form is Stripe's iframe), and the
+      Vercel setup (the Dashboard webhook destination with its own `whsec_`, `CRON_SECRET`, daily cron). - Open decisions (see "Start here"): fees on late and duplicate refunds, a user who became a
+      speaker after paying, and the platform fee that loses money per ticket at ₹50.
+- [ ] **Payout accounts (PAY-1): built, a few things left.** Done and tested: onboarding,
+      sync on return, the thin-event webhook (tried locally with `stripe listen`), the organizer
+      page `/organizer/payout` (connect, continue, fix, refresh, dashboard in a new tab,
+      disconnect, connect again, replace), the admin page `/admin/payout-accounts` (real API,
+      five tabs), the public `GET /api/platform-fee` for the "How you get paid" card. Still to do: - Run migration `0015_payout_account_history` everywhere (adds `closed_at`, allows many
+      rows per organizer with one open). - Try **Replace** once in test mode: Stripe needs `applied_configurations` to close a v2
+      account (fixed in the gateway, not yet seen working). - Refuse disconnect and replace with 409 while payments are waiting (TODO in the service);
+      needs the checkout service. - Disconnect only pauses in our database. Mirroring it to Stripe (deactivate the recipient
+      configuration) is optional and untested. - Register the thin-event destination on the deployed Vercel URL and set
+      `STRIPE_CONNECT_WEBHOOK_SECRET` there. - The paid-events card on the design was left out on purpose (no API, counts removed). - Sentry is not set up (MON-*): Stripe failures go to the console with `describeError`.
+- [ ] **Stripe Customer and saved cards (PAY-2): built, tried only in tests.** Done and tested: the
+      Customer made on first need (race-safe), `GET/POST/DELETE /api/me/payment-methods`,
+      `…/setup` and `…/setup/complete` (same-card check by fingerprint), the page `/saved-cards`
+      (Payment Element in our style, remove, limit of 5, no default card), the 3-D Secure pop-up and
+      full-page return, the sidebar link for `PAYMENT_CHECKOUT`. Still to do:
+  - Try it by hand in test mode: `4242…`, the 3-D Secure card `4000 0027 6000 3184`, the same card
+    twice, remove, and a user with no Customer (empty list).
+  - Check in the Stripe dashboard logs that the SetupIntent is card-only (no Bank tab in the form);
+    the `allowed_payment_method_types` name comes from the SDK types and was never seen working.
+  - Webhook `setup_intent.succeeded` to remove a duplicate when the browser never made the
+    follow-up call (with the payment webhook).
+  - Speaker is free for their own event and its sessions: done in Phase 5 (a speaker of any session
+    of the event books its other paid sessions with no payment).
+  - The "My payments" breadcrumb is a label until REG-7 exists; the cardholder name is not shown.
+- [ ] **Platform fee page `/admin/platform-fee` (REG-8): try it by hand against Neon** (set a
+      fee, schedule one, cancel it, schedule at the same time twice for the 409). The repository
+      SQL has never run against Postgres. "Fees collected this month" on it is a Static figure
+      until the payments report exists.
 
 ### Personal agenda (AGD-1, 2, 3, 5)
 

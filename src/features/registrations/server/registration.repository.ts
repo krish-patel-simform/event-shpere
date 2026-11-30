@@ -19,11 +19,14 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../../../db/dbClient";
 import { escapeLike } from "../../../db/escape-like";
+import { eventSeatsRepository } from "../../payments/server";
 import {
   eventCheckInsTable,
   eventRegistrationsTable,
   eventsTable,
   hallsTable,
+  paymentsTable,
+  refundsTable,
   sessionCheckInsTable,
   sessionRegistrationsTable,
   sessionsTable,
@@ -34,6 +37,8 @@ import {
   type EventCheckIn,
   type EventRecord,
   type EventRegistration,
+  type Payment,
+  type PaymentStatus,
   type SessionCheckIn,
   type SessionMode,
   type SessionRegistration,
@@ -73,14 +78,63 @@ export type SessionForBooking = {
   startAt: Date | null;
   endAt: Date | null;
   requiresRegistration: boolean;
-  /** Paise on top of the event ticket; 0 = included. */
+  /** Cents on top of the event ticket; 0 = included. */
   price: number;
   hallCapacity: number | null;
+};
+
+/**
+ * What a ticket needs to know about the payment behind it: how much, and (while it is pending)
+ * until when the seat is held. Never a Stripe id.
+ */
+export type RegistrationPayment = Pick<
+  Payment,
+  | "id"
+  | "status"
+  | "itemAmount"
+  | "platformFeeAmount"
+  | "totalAmount"
+  | "currency"
+  | "expiresAt"
+  | "refundedAmount"
+> & {
+  /** A refund that is owed and not confirmed yet (cents); null when there is none. */
+  pendingRefundAmount: number | null;
+};
+
+/**
+ * The payments that still count for a registration: pending (being paid), succeeded, and the two
+ * refunded ones. A cancelled payment (a hold that ended) never counts.
+ */
+const COUNTED_PAYMENT_STATUSES: PaymentStatus[] = [
+  "pending",
+  "succeeded",
+  "partially_refunded",
+  "refunded",
+];
+
+const paymentSummaryColumns = {
+  id: paymentsTable.id,
+  status: paymentsTable.status,
+  itemAmount: paymentsTable.itemAmount,
+  platformFeeAmount: paymentsTable.platformFeeAmount,
+  totalAmount: paymentsTable.totalAmount,
+  currency: paymentsTable.currency,
+  expiresAt: paymentsTable.expiresAt,
+  refundedAmount: paymentsTable.refundedAmount,
+  // "Refund on the way": the amount of the refund row that is still pending, if any.
+  pendingRefundAmount: sql<number | null>`(
+    select ${refundsTable.amount} from ${refundsTable}
+    where ${refundsTable.paymentId} = ${paymentsTable.id} and ${refundsTable.status} = 'pending'
+    limit 1
+  )`.as("pending_refund_amount"),
 };
 
 /** One row of "My tickets": the registration, the event it is for, and the user's booked sessions. */
 export type MyRegistrationRow = {
   registration: EventRegistration;
+  /** The payment behind a paid ticket; null for a free or complimentary one. */
+  payment: RegistrationPayment | null;
   event: Pick<
     EventRecord,
     | "id"
@@ -305,6 +359,8 @@ export const registrationRepository = {
   ): Promise<{
     registration: EventRegistration;
     event: Pick<EventRecord, "ticketPrice" | "currency">;
+    /** The payment behind a paid ticket (pending, succeeded or refunded); null otherwise. */
+    payment: RegistrationPayment | null;
   } | null> {
     const [row] = await db
       .select({
@@ -324,9 +380,21 @@ export const registrationRepository = {
         ),
       );
     if (!row) return null;
+    const [payment] = await db
+      .select(paymentSummaryColumns)
+      .from(paymentsTable)
+      .where(
+        and(
+          eq(paymentsTable.eventRegistrationId, row.registration.id),
+          inArray(paymentsTable.status, COUNTED_PAYMENT_STATUSES),
+        ),
+      )
+      .orderBy(desc(paymentsTable.createdAt))
+      .limit(1);
     return {
       registration: row.registration,
       event: { ticketPrice: row.ticketPrice, currency: row.currency },
+      payment: payment ?? null,
     };
   },
 
@@ -388,6 +456,19 @@ export const registrationRepository = {
       .groupBy(sessionsTable.eventId)
       .as("booked_seats");
 
+    // The newest payment that still counts for each registration (a cancelled one never does),
+    // built once and joined, like the seat counts. `distinct on` keeps the first row per
+    // registration of the order below: the newest.
+    const latestPayments = db
+      .selectDistinctOn([paymentsTable.eventRegistrationId], {
+        registrationId: paymentsTable.eventRegistrationId,
+        ...paymentSummaryColumns,
+      })
+      .from(paymentsTable)
+      .where(inArray(paymentsTable.status, COUNTED_PAYMENT_STATUSES))
+      .orderBy(paymentsTable.eventRegistrationId, desc(paymentsTable.createdAt))
+      .as("latest_payments");
+
     const where = and(
       eq(eventRegistrationsTable.userId, params.userId),
       params.status === "all"
@@ -420,6 +501,16 @@ export const registrationRepository = {
           venueName: venuesTable.name,
           venueCity: venuesTable.city,
           bookedSessionCount: sql<number>`coalesce(${bookedSeats.n}, 0)::int`,
+          // Flat and nullable (a free ticket has no payment); folded into `payment` below.
+          paymentId: latestPayments.id,
+          paymentStatus: latestPayments.status,
+          paymentItemAmount: latestPayments.itemAmount,
+          paymentFeeAmount: latestPayments.platformFeeAmount,
+          paymentTotalAmount: latestPayments.totalAmount,
+          paymentCurrency: latestPayments.currency,
+          paymentExpiresAt: latestPayments.expiresAt,
+          paymentRefundedAmount: latestPayments.refundedAmount,
+          paymentPendingRefund: latestPayments.pendingRefundAmount,
         })
         .from(eventRegistrationsTable)
         .innerJoin(
@@ -428,6 +519,10 @@ export const registrationRepository = {
         )
         .leftJoin(venuesTable, eq(venuesTable.id, eventsTable.venueId))
         .leftJoin(bookedSeats, eq(bookedSeats.eventId, eventsTable.id))
+        .leftJoin(
+          latestPayments,
+          eq(latestPayments.registrationId, eventRegistrationsTable.id),
+        )
         .where(where)
         .orderBy(...orderBy)
         .limit(params.limit)
@@ -441,7 +536,46 @@ export const registrationRepository = {
         )
         .where(where),
     ]);
-    return { rows, total: totals[0]?.n ?? 0 };
+    return {
+      rows: rows.map(
+        ({
+          paymentId,
+          paymentStatus,
+          paymentItemAmount,
+          paymentFeeAmount,
+          paymentTotalAmount,
+          paymentCurrency,
+          paymentExpiresAt,
+          paymentRefundedAmount,
+          paymentPendingRefund,
+          ...row
+        }): MyRegistrationRow => ({
+          ...row,
+          payment:
+            paymentId === null ||
+            paymentStatus === null ||
+            paymentItemAmount === null ||
+            paymentFeeAmount === null ||
+            paymentTotalAmount === null ||
+            paymentCurrency === null ||
+            paymentExpiresAt === null ||
+            paymentRefundedAmount === null
+              ? null
+              : {
+                  id: paymentId,
+                  status: paymentStatus,
+                  itemAmount: paymentItemAmount,
+                  platformFeeAmount: paymentFeeAmount,
+                  totalAmount: paymentTotalAmount,
+                  currency: paymentCurrency,
+                  expiresAt: paymentExpiresAt,
+                  refundedAmount: paymentRefundedAmount,
+                  pendingRefundAmount: paymentPendingRefund,
+                },
+        }),
+      ),
+      total: totals[0]?.n ?? 0,
+    };
   },
 
   /**
@@ -468,8 +602,9 @@ export const registrationRepository = {
 
     const where = and(
       eq(eventRegistrationsTable.eventId, params.eventId),
+      // A seat still being paid for is not an attendee yet: it shows up once it is confirmed.
       params.status === "all"
-        ? undefined
+        ? ne(eventRegistrationsTable.status, "pending_payment")
         : eq(eventRegistrationsTable.status, params.status),
       params.checkedIn === "yes" ? isNotNull(latest.checkedInAt) : undefined,
       params.checkedIn === "no" ? isNull(latest.checkedInAt) : undefined,
@@ -819,21 +954,16 @@ export const registrationRepository = {
   },
 
   /**
-   * Seats taken for the event right now: the registrations that hold a seat. Only `registered`
-   * does today; when paid tickets arrive, a seat held while the person is paying counts too, and
-   * this is the one place to change.
+   * Seats taken for the event at `at`: registered people plus seats held while someone pays
+   * (an unexpired pending payment). The definition lives in the payments feature, because the
+   * hold is the pending payment's `expires_at`, and the payment webhook uses the very same one.
    */
-  async countSeatsTaken(tx: DbTransaction, eventId: string): Promise<number> {
-    const [row] = await tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(eventRegistrationsTable)
-      .where(
-        and(
-          eq(eventRegistrationsTable.eventId, eventId),
-          eq(eventRegistrationsTable.status, "registered"),
-        ),
-      );
-    return row?.n ?? 0;
+  async countSeatsTaken(
+    tx: DbTransaction,
+    eventId: string,
+    at: Date,
+  ): Promise<number> {
+    return eventSeatsRepository.countSeatsTaken(tx, eventId, at);
   },
 
   /** Is the user on a session of this event that is not cancelled (speaker, moderator or host)? */
@@ -940,21 +1070,17 @@ export const registrationRepository = {
     return rows.length > 0;
   },
 
-  /** How many seats of the session are held right now (cancelled bookings free their seat). */
+  /**
+   * Seats of the session taken at `at`: booked ones plus seats still HELD while their buyer pays
+   * (cancelled bookings and ended holds free their seat). The one definition of "taken" lives in
+   * the payments feature, shared with the payment webhook and the public pages.
+   */
   async countSessionSeatsTaken(
     tx: DbTransaction,
     sessionId: string,
+    at: Date,
   ): Promise<number> {
-    const [row] = await tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(sessionRegistrationsTable)
-      .where(
-        and(
-          eq(sessionRegistrationsTable.sessionId, sessionId),
-          eq(sessionRegistrationsTable.status, "registered"),
-        ),
-      );
-    return row?.n ?? 0;
+    return eventSeatsRepository.countSessionSeatsTaken(tx, sessionId, at);
   },
 
   /**
@@ -965,14 +1091,24 @@ export const registrationRepository = {
    */
   async upsertSessionBooking(
     tx: DbTransaction,
-    input: { sessionId: string; userId: string; at: Date },
+    input: {
+      sessionId: string;
+      userId: string;
+      at: Date;
+      /**
+       * `registered` for a free seat; `pending_payment` for a paid one, whose seat is held until
+       * the payment is confirmed. Default `registered`.
+       */
+      status?: "registered" | "pending_payment";
+    },
   ): Promise<SessionRegistration | null> {
+    const status = input.status ?? "registered";
     const [booking] = await tx
       .insert(sessionRegistrationsTable)
       .values({
         sessionId: input.sessionId,
         userId: input.userId,
-        status: "registered",
+        status,
         registeredAt: input.at,
       })
       .onConflictDoUpdate({
@@ -981,7 +1117,7 @@ export const registrationRepository = {
           sessionRegistrationsTable.userId,
         ],
         set: {
-          status: "registered",
+          status,
           registeredAt: input.at,
           cancelledAt: null,
           updatedAt: input.at,
@@ -1004,7 +1140,22 @@ export const registrationRepository = {
    */
   async upsertRegistration(
     tx: DbTransaction,
-    input: { eventId: string; userId: string; ticketCode: string; at: Date },
+    input: {
+      eventId: string;
+      userId: string;
+      ticketCode: string;
+      at: Date;
+      /**
+       * `registered` for a free ticket; `pending_payment` for a paid one, whose seat is held
+       * until the payment is confirmed (no QR and no check-in while it is pending).
+       */
+      status: "registered" | "pending_payment";
+      /**
+       * `complimentary` for a speaker of the event (takes no seat); `standard` for everybody else.
+       * Written on a revived row too, so it always follows the person's situation at this moment.
+       */
+      ticketKind: "standard" | "complimentary";
+    },
   ): Promise<UpsertRegistrationResult> {
     try {
       const rows = await tx.transaction((savepoint) =>
@@ -1013,7 +1164,8 @@ export const registrationRepository = {
           .values({
             eventId: input.eventId,
             userId: input.userId,
-            status: "registered",
+            status: input.status,
+            ticketKind: input.ticketKind,
             ticketCode: input.ticketCode,
             registeredAt: input.at,
           })
@@ -1023,7 +1175,8 @@ export const registrationRepository = {
               eventRegistrationsTable.userId,
             ],
             set: {
-              status: "registered",
+              status: input.status,
+              ticketKind: input.ticketKind,
               ticketCode: input.ticketCode,
               registeredAt: input.at,
               cancelledAt: null,
@@ -1205,6 +1358,223 @@ export const registrationRepository = {
       )
       .returning();
     return registration ?? null;
+  },
+
+  /**
+   * Flips a `pending_payment` registration to cancelled, in one UPDATE guarded by the status: null
+   * = it was not waiting for payment any more. The caller ends the pending payment in the same
+   * transaction.
+   */
+  async cancelPendingRegistration(
+    tx: DbTransaction,
+    registrationId: string,
+    at: Date,
+  ): Promise<EventRegistration | null> {
+    const [registration] = await tx
+      .update(eventRegistrationsTable)
+      .set({ status: "cancelled", cancelledAt: at, updatedAt: at })
+      .where(
+        and(
+          eq(eventRegistrationsTable.id, registrationId),
+          eq(eventRegistrationsTable.status, "pending_payment"),
+        ),
+      )
+      .returning();
+    return registration ?? null;
+  },
+
+  /**
+   * The registration's newest payment that still counts: pending (being paid), succeeded or
+   * refunded. A cancelled payment (a hold that ended) never counts. Null for a free or
+   * complimentary ticket, which has no payment.
+   */
+  async findLatestPayment(
+    tx: DbTransaction,
+    registrationId: string,
+  ): Promise<RegistrationPayment | null> {
+    const [row] = await tx
+      .select(paymentSummaryColumns)
+      .from(paymentsTable)
+      .where(
+        and(
+          eq(paymentsTable.eventRegistrationId, registrationId),
+          inArray(paymentsTable.status, COUNTED_PAYMENT_STATUSES),
+        ),
+      )
+      .orderBy(desc(paymentsTable.createdAt))
+      .limit(1);
+    return row ?? null;
+  },
+
+  /**
+   * The seat's newest payment that still counts: pending (being paid), succeeded or refunded. A
+   * cancelled payment (a hold that ended) never counts. Null for a free seat (a free session, or
+   * a speaker of the event).
+   */
+  async findLatestSessionPayment(
+    tx: DbTransaction,
+    sessionRegistrationId: string,
+  ): Promise<RegistrationPayment | null> {
+    const [row] = await tx
+      .select(paymentSummaryColumns)
+      .from(paymentsTable)
+      .where(
+        and(
+          eq(paymentsTable.sessionRegistrationId, sessionRegistrationId),
+          inArray(paymentsTable.status, COUNTED_PAYMENT_STATUSES),
+        ),
+      )
+      .orderBy(desc(paymentsTable.createdAt))
+      .limit(1);
+    return row ?? null;
+  },
+
+  /**
+   * The seats of this event's sessions the user is paying for right now: a `pending_payment`
+   * seat whose payment is pending and whose hold has not ended at `at`. The session page shows
+   * "Payment pending" from it. Only the user's own rows (the id is the signed-in user's).
+   */
+  async findHeldSessionSeats(
+    eventId: string,
+    userId: string,
+    at: Date,
+  ): Promise<{ sessionId: string; payment: RegistrationPayment }[]> {
+    const rows = await db
+      .select({
+        sessionId: sessionRegistrationsTable.sessionId,
+        payment: paymentSummaryColumns,
+      })
+      .from(sessionRegistrationsTable)
+      .innerJoin(
+        sessionsTable,
+        eq(sessionsTable.id, sessionRegistrationsTable.sessionId),
+      )
+      .innerJoin(
+        paymentsTable,
+        eq(paymentsTable.sessionRegistrationId, sessionRegistrationsTable.id),
+      )
+      .where(
+        and(
+          eq(sessionsTable.eventId, eventId),
+          eq(sessionRegistrationsTable.userId, userId),
+          eq(sessionRegistrationsTable.status, "pending_payment"),
+          eq(paymentsTable.status, "pending"),
+          sql`${paymentsTable.expiresAt} > ${at.toISOString()}::timestamptz`,
+        ),
+      )
+      .orderBy(asc(sessionRegistrationsTable.registeredAt));
+    return rows;
+  },
+
+  /**
+   * The PAID payments (status succeeded: money received, nothing given back) that cancelling the
+   * user's event ticket ends: the ticket's own, and the payment of every session seat they hold in
+   * this event, because those seats are cancelled with the ticket. Each one is owed a refund. Read
+   * BEFORE the seats are cancelled (it looks at the seats that are still booked).
+   */
+  async findPaymentsEndedByTicketCancel(
+    tx: DbTransaction,
+    params: { eventId: string; userId: string; eventRegistrationId: string },
+  ): Promise<Pick<Payment, "id" | "itemAmount" | "status">[]> {
+    return tx
+      .select({
+        id: paymentsTable.id,
+        itemAmount: paymentsTable.itemAmount,
+        status: paymentsTable.status,
+      })
+      .from(paymentsTable)
+      .where(
+        and(
+          eq(paymentsTable.status, "succeeded"),
+          or(
+            eq(paymentsTable.eventRegistrationId, params.eventRegistrationId),
+            inArray(
+              paymentsTable.sessionRegistrationId,
+              tx
+                .select({ id: sessionRegistrationsTable.id })
+                .from(sessionRegistrationsTable)
+                .innerJoin(
+                  sessionsTable,
+                  eq(sessionsTable.id, sessionRegistrationsTable.sessionId),
+                )
+                .where(
+                  and(
+                    eq(sessionsTable.eventId, params.eventId),
+                    eq(sessionRegistrationsTable.userId, params.userId),
+                    eq(sessionRegistrationsTable.status, "registered"),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      );
+  },
+
+  /**
+   * Lets go of every seat the user is still PAYING for in this event's sessions (the hold is
+   * ended in the database; a PaymentIntent already open on Stripe that gets paid later reaches the
+   * webhook as a late payment and is refunded). Used when the event ticket is cancelled, so no
+   * held seat outlives it. Returns how many holds were released.
+   */
+  async releaseSessionHolds(
+    tx: DbTransaction,
+    eventId: string,
+    userId: string,
+    at: Date,
+  ): Promise<number> {
+    const held = await tx
+      .select({ id: sessionRegistrationsTable.id })
+      .from(sessionRegistrationsTable)
+      .innerJoin(
+        sessionsTable,
+        eq(sessionsTable.id, sessionRegistrationsTable.sessionId),
+      )
+      .where(
+        and(
+          eq(sessionsTable.eventId, eventId),
+          eq(sessionRegistrationsTable.userId, userId),
+          eq(sessionRegistrationsTable.status, "pending_payment"),
+        ),
+      );
+    if (held.length === 0) return 0;
+    const ids = held.map((row) => row.id);
+    await tx
+      .update(paymentsTable)
+      .set({ status: "cancelled" })
+      .where(
+        and(
+          inArray(paymentsTable.sessionRegistrationId, ids),
+          eq(paymentsTable.status, "pending"),
+        ),
+      );
+    await tx
+      .update(sessionRegistrationsTable)
+      .set({ status: "cancelled", cancelledAt: at, updatedAt: at })
+      .where(inArray(sessionRegistrationsTable.id, ids));
+    return ids.length;
+  },
+
+  /**
+   * Flips a `pending_payment` seat to cancelled, in one UPDATE guarded by the status: null = it
+   * was not waiting for payment any more. The caller ends the pending payment in the same
+   * transaction.
+   */
+  async cancelPendingSessionBooking(
+    tx: DbTransaction,
+    bookingId: string,
+    at: Date,
+  ): Promise<SessionRegistration | null> {
+    const [booking] = await tx
+      .update(sessionRegistrationsTable)
+      .set({ status: "cancelled", cancelledAt: at, updatedAt: at })
+      .where(
+        and(
+          eq(sessionRegistrationsTable.id, bookingId),
+          eq(sessionRegistrationsTable.status, "pending_payment"),
+        ),
+      )
+      .returning();
+    return booking ?? null;
   },
 
   /** Has this seat been used to check in to the session? */

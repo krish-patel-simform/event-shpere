@@ -58,6 +58,21 @@ describe("SidebarNav", () => {
     );
   });
 
+  it("shows Saved cards only to someone who can pay (PAYMENT_CHECKOUT)", () => {
+    renderNavFor("user", ["REGISTRATION_VIEW_OWN", "PAYMENT_CHECKOUT"]);
+
+    expect(screen.getByRole("link", { name: "Saved cards" })).toHaveAttribute(
+      "href",
+      "/saved-cards",
+    );
+  });
+
+  it("hides Saved cards from an organizer or admin, who cannot pay", () => {
+    renderNavFor("organizer", ["EVENT_MANAGE_OWN", "PROFILE_VIEW"]);
+
+    expect(links()).not.toContain("Saved cards");
+  });
+
   it("drops links without the permission, and a section left empty loses its heading", () => {
     // An organizer does not register for events: no "My activity" links.
     renderNavFor("organizer", ["NOTIFICATION_VIEW", "PROFILE_VIEW"]);

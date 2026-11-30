@@ -249,6 +249,213 @@ describe("registrationService.cancelMyRegistration", () => {
     });
   });
 
+  describe("a paid ticket", () => {
+    const payment = {
+      id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+      status: "pending" as const,
+      itemAmount: 150_000,
+      platformFeeAmount: 5_000,
+      totalAmount: 155_000,
+      currency: "INR",
+      expiresAt: new Date(NOW.getTime() + 15 * 60 * 1000),
+    };
+
+    it("refuses to cancel a seat that is held for a payment (that is done from the payment side, so Stripe is told too)", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.findRegistration.mockResolvedValue({
+        ...heldRegistration,
+        status: "pending_payment",
+      });
+      repo.findLatestPayment.mockResolvedValue(payment);
+
+      await expect(
+        service.cancelMyRegistration(eventId, actor),
+      ).rejects.toMatchObject({ status: 409, code: "PAYMENT_PENDING" });
+      expect(repo.cancelRegistration).not.toHaveBeenCalled();
+      expect(repo.cancelPendingRegistration).not.toHaveBeenCalled();
+    });
+
+    const paidPayment = {
+      ...payment,
+      status: "succeeded" as const,
+      refundedAmount: 0,
+      pendingRefundAmount: null,
+    };
+    const refundRow = {
+      id: "refund-1",
+      paymentId: payment.id,
+      amount: 150_000,
+      reason: "user_cancelled",
+      status: "pending",
+    };
+
+    /** A person who paid for their ticket: the cancel owes the price back. */
+    function setupPaidCancel() {
+      const ctx = setupHolder();
+      ctx.repo.findLatestPayment
+        .mockResolvedValueOnce(paidPayment)
+        // Read again after the debt was written: it shows the refund that is on its way.
+        .mockResolvedValueOnce({
+          ...paidPayment,
+          pendingRefundAmount: 150_000,
+        });
+      ctx.repo.findPaymentsEndedByTicketCancel.mockResolvedValue([
+        { id: payment.id, itemAmount: 150_000, status: "succeeded" },
+      ]);
+      ctx.paymentRefunds.queueUserCancel.mockResolvedValue([refundRow]);
+      return ctx;
+    }
+
+    it("cancels a PAID ticket and owes the buyer the PRICE back, written in the same transaction", async () => {
+      const { service, repo, tx, paymentRefunds } = setupPaidCancel();
+
+      const result = await service.cancelMyRegistration(eventId, actor);
+
+      expect(repo.findPaymentsEndedByTicketCancel).toHaveBeenCalledWith(tx, {
+        eventId,
+        userId,
+        eventRegistrationId: heldRegistration.id,
+      });
+      expect(paymentRefunds.queueUserCancel).toHaveBeenCalledWith(tx, [
+        { id: payment.id, itemAmount: 150_000, status: "succeeded" },
+      ]);
+      expect(result.registration).toMatchObject({
+        status: "cancelled",
+        refund: { amount: 150_000, status: "pending" },
+      });
+      expect(() => myRegistrationResponseSchema.parse(result)).not.toThrow();
+    });
+
+    it("sends the refund to Stripe only AFTER the transaction, never inside it", async () => {
+      const { service, repo, tx, paymentRefunds } = setupPaidCancel();
+      let committed = false;
+      repo.transaction.mockImplementationOnce(async (work) => {
+        const value = await work(tx);
+        committed = true;
+        return value;
+      });
+      paymentRefunds.sendRefunds.mockImplementation(async () => {
+        expect(committed).toBe(true);
+        return {
+          found: 1,
+          requested: 1,
+          confirmed: 0,
+          failed: 0,
+          waiting: 0,
+          errors: 0,
+        };
+      });
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(paymentRefunds.sendRefunds).toHaveBeenCalledWith(["refund-1"]);
+    });
+
+    it("reads what the cancel ends BEFORE the seats are cancelled, so the paid seats are found", async () => {
+      const { service, repo } = setupPaidCancel();
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      const [read] =
+        repo.findPaymentsEndedByTicketCancel.mock.invocationCallOrder;
+      const [cancel] = repo.cancelRegistration.mock.invocationCallOrder;
+      const [seats] = repo.cancelSessionBookings.mock.invocationCallOrder;
+      expect(read).toBeLessThan(cancel);
+      expect(read).toBeLessThan(seats);
+    });
+
+    it("owes the price of every PAID session seat cancelled with the ticket too", async () => {
+      const { service, repo, tx, paymentRefunds } = setupPaidCancel();
+      const seatPayment = {
+        id: "pay-seat",
+        itemAmount: 49_900,
+        status: "succeeded",
+      };
+      repo.findPaymentsEndedByTicketCancel.mockResolvedValue([
+        { id: payment.id, itemAmount: 150_000, status: "succeeded" },
+        seatPayment,
+      ]);
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(paymentRefunds.queueUserCancel).toHaveBeenCalledWith(
+        tx,
+        expect.arrayContaining([seatPayment]),
+      );
+    });
+
+    it("sends nothing and shows no refund for a free ticket", async () => {
+      const { service, paymentRefunds } = setupHolder();
+
+      const result = await service.cancelMyRegistration(eventId, actor);
+
+      expect(paymentRefunds.sendRefunds).not.toHaveBeenCalled();
+      expect(result.registration).toMatchObject({
+        status: "cancelled",
+        refund: null,
+      });
+    });
+
+    it("no longer refuses a paid ticket or a paid seat: the old 409 is gone", async () => {
+      const { service } = setupPaidCancel();
+
+      await expect(
+        service.cancelMyRegistration(eventId, actor),
+      ).resolves.toMatchObject({ registration: { status: "cancelled" } });
+    });
+
+    it("shows a refund that was confirmed on an already cancelled ticket", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.findRegistration.mockResolvedValue(cancelledRegistration);
+      repo.findLatestPayment.mockResolvedValue({
+        ...payment,
+        status: "partially_refunded",
+        refundedAmount: 150_000,
+        pendingRefundAmount: null,
+      });
+
+      const result = await service.cancelMyRegistration(eventId, actor);
+
+      expect(result.registration).toMatchObject({
+        status: "cancelled",
+        refund: { amount: 150_000, status: "succeeded" },
+      });
+    });
+
+    it("lets go of the session seats the person is still paying for, in the same transaction", async () => {
+      const { service, repo, tx } = setupHolder();
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(repo.releaseSessionHolds).toHaveBeenCalledWith(
+        tx,
+        eventId,
+        userId,
+        NOW,
+      );
+      const [bookings] = repo.cancelSessionBookings.mock.invocationCallOrder;
+      const [holds] = repo.releaseSessionHolds.mock.invocationCallOrder;
+      expect(bookings).toBeLessThan(holds);
+    });
+
+    it("answers an already cancelled registration again, whatever its old payment", async () => {
+      const { service, repo } = setupRegistrationService();
+      repo.findRegistration.mockResolvedValue(cancelledRegistration);
+      repo.findLatestPayment.mockResolvedValue({
+        ...payment,
+        status: "refunded" as never,
+      });
+
+      const result = await service.cancelMyRegistration(eventId, actor);
+
+      expect(result.registration).toMatchObject({
+        status: "cancelled",
+        reason: "paid",
+        payment: null,
+      });
+    });
+  });
+
   describe("when the registration changed under it", () => {
     it("answers 409 REGISTRATION_CHANGED and does not touch the session seats", async () => {
       const { service, repo } = setupHolder();

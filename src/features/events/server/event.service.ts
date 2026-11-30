@@ -1,6 +1,5 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { createByteLimit } from "../../../core/http/byte-limit";
 import {
   assertUnderDailyLimit,
   type AssertUnderDailyLimit,
@@ -35,9 +34,14 @@ import {
   type OrganizerService,
 } from "../../organizer/server";
 import {
+  eventSeatsRepository,
+  paymentRefundService,
+  type EventSeatsRepository,
+  type PaymentRefundService,
+} from "../../payments/server";
+import {
   EVENT_CREATE_MAX_PER_DAY,
   EVENT_GALLERY_MAX_IMAGES,
-  EVENT_IMAGE_MAX_BODY_BYTES,
 } from "../constants";
 import type {
   EventContentDto,
@@ -98,6 +102,7 @@ export type EventServiceDeps = {
     | "getOverviewExtras"
     | "findEventRecord"
     | "countRegistered"
+    | "countSeatedRegistrations"
     | "countSessionsOutside"
     | "countSessionsInOtherVenue"
     | "updateEvent"
@@ -131,6 +136,19 @@ export type EventServiceDeps = {
   mediaClient: Pick<StrapiMediaClient, "uploadFiles" | "deleteFile">;
   /** An organizer may manage events only while an admin's approval stands. */
   organizerVerification: Pick<OrganizerService, "assertVerifiedOrganizer">;
+  /**
+   * Seats held while their buyer pays. The public pages count them as taken (and say how many are
+   * held), by the same rule registering uses, so "seats left" is never more than the truth.
+   */
+  seatHolds: Pick<EventSeatsRepository, "countHeldByEvent">;
+  /**
+   * The money going back when the organizer cancels the event: owed inside the cancel's
+   * transaction, sent after it (a first few, then by the job).
+   */
+  refunds: Pick<
+    PaymentRefundService,
+    "queueOrganizerCancelForEvent" | "sendSomeNow"
+  >;
   /** Redis counter that caps how many events one organizer creates per day. */
   assertUnderDailyLimit: AssertUnderDailyLimit;
   /** The current time; injected in tests. */
@@ -245,6 +263,7 @@ function assertRegistrationWindow(
  */
 export function createEventService(deps: EventServiceDeps) {
   const repo = deps.eventRepository;
+  const refunds = deps.refunds;
   const now = deps.now ?? (() => new Date());
   const access = createEventAccess(deps);
 
@@ -516,12 +535,17 @@ export function createEventService(deps: EventServiceDeps) {
         deps.strapiClient.findEventPagesByIds(documentIds),
       );
       const pageById = new Map(pages.map((item) => [item.documentId, item]));
+      const held = await deps.seatHolds.countHeldByEvent(
+        rows.map((row) => row.id),
+        now(),
+      );
 
       return {
         items: rows.map((row) =>
           toPublicEventListItemDto(
             row,
             (row.cmsEventId && pageById.get(row.cmsEventId)) || null,
+            held.get(row.id) ?? 0,
           ),
         ),
         meta: { page, pageSize, total },
@@ -539,15 +563,16 @@ export function createEventService(deps: EventServiceDeps) {
       if (!row) throw new NotFoundError("Event not found");
 
       const { cmsEventId } = row;
-      const [page, sessions] = await Promise.all([
+      const [page, sessions, held] = await Promise.all([
         cmsEventId
           ? withoutCmsOnFailure(`event ${cmsEventId}`, null, () =>
               deps.strapiClient.findEventPageById(cmsEventId),
             )
           : Promise.resolve(null),
         repo.listPublicSessions(row.id),
+        deps.seatHolds.countHeldByEvent([row.id], now()),
       ]);
-      return toPublicEventDetailDto(row, page, sessions);
+      return toPublicEventDetailDto(row, page, sessions, held.get(row.id) ?? 0);
     },
 
     //* The event itself
@@ -754,11 +779,16 @@ export function createEventService(deps: EventServiceDeps) {
           "The venue can't change once people have registered",
         );
       }
-      if (newCapacity !== null && newCapacity < registered) {
-        throw new ConflictError(
-          "CAPACITY_BELOW_REGISTERED",
-          `${registered} people have registered, so the capacity can't be lower than that`,
-        );
+      // The capacity is a number of SEATS: speakers' complimentary tickets take none, so only
+      // the standard tickets set the floor.
+      if (newCapacity !== null) {
+        const seated = await repo.countSeatedRegistrations(eventId);
+        if (newCapacity < seated) {
+          throw new ConflictError(
+            "CAPACITY_BELOW_REGISTERED",
+            `${seated} people have registered, so the capacity can't be lower than that`,
+          );
+        }
       }
 
       // The event happens where its venue is: the venue's zone becomes the event's.
@@ -843,6 +873,8 @@ export function createEventService(deps: EventServiceDeps) {
      * - already cancelled: answered as it is (cancelling twice is harmless)
      * - a draft: 409 EVENT_NOT_PUBLISHED (a draft is deleted, not cancelled)
      * - ended (completed, read-only): 409 EVENT_ENDED
+     * - started but not over: 409 EVENT_STARTED (only an event that has not started can be cancelled)
+     * - registration closed (the same window as a user cancelling): 409 CANCELLATION_CLOSED
      * The Strapi page stays. Refunds and messages to attendees are not done here.
      */
     async cancelEvent(eventId: string, actor: EventActor): Promise<EventDto> {
@@ -869,9 +901,32 @@ export function createEventService(deps: EventServiceDeps) {
           "A completed event can no longer be cancelled",
         );
       }
+      // Once it has started people are attending, so a full refund of everyone is no longer fair.
+      if (current.startAt <= at) {
+        throw new ConflictError(
+          "EVENT_STARTED",
+          "An event that has already started can no longer be cancelled",
+        );
+      }
+      // The same window as cancelling a registration: until registration closes. No closing time
+      // set means it closes when the event starts.
+      if (at >= (current.registrationClosesAt ?? current.startAt)) {
+        throw new ConflictError(
+          "CANCELLATION_CLOSED",
+          "Registration has closed, so the event can no longer be cancelled",
+        );
+      }
 
-      const cancelled = await repo.cancelEvent(eventId, at);
-      if (cancelled) return toEventDto(cancelled);
+      // Every paid ticket and every paid session seat of the event is owed back IN FULL (price and
+      // platform fee): the refund rows commit with the cancel. Stripe is called after the commit:
+      // a first few now, the rest by the refund job (a big event must not be answered slowly).
+      const cancelled = await repo.cancelEvent(eventId, at, (tx) =>
+        refunds.queueOrganizerCancelForEvent(tx, eventId).then(() => undefined),
+      );
+      if (cancelled) {
+        await refunds.sendSomeNow();
+        return toEventDto(cancelled);
+      }
 
       // Someone cancelled it between the read and the write: the answer is the same.
       const latest = await repo.findEventRecord(eventId);
@@ -1203,5 +1258,7 @@ export const eventService = createEventService({
   sessionStrapiClient: strapiSessionClient,
   mediaClient: strapiMediaClient,
   organizerVerification: organizerService,
+  seatHolds: eventSeatsRepository,
+  refunds: paymentRefundService,
   assertUnderDailyLimit,
 });

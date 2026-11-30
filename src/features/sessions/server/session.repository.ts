@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "../../../db/dbClient";
+import { heldSessionSeat } from "../../../db/seat-holds";
 import {
   eventsTable,
   hallsTable,
@@ -13,6 +14,9 @@ import {
   type EventSession,
   type SessionSpeaker,
 } from "../../../db/schemas";
+
+/** What `db.transaction` hands to its callback: the same queries, inside the transaction. */
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type SpeakerRole = SessionSpeaker["role"];
 
@@ -152,7 +156,7 @@ export type PublicSessionRow = Pick<
   hallName: string | null;
   /** Seats in the hall; null = no hall (online). */
   hallCapacity: number | null;
-  /** Seats booked right now (cancelled bookings are not counted). */
+  /** Seats booked or held by someone paying right now (cancelled bookings are not counted). */
   booked: number;
   /** Where the event is held; null = no venue (an online event). */
   venue: { name: string; addressLine: string; city: string } | null;
@@ -234,10 +238,13 @@ export const sessionRepository = {
         cmsSessionId: sessionsTable.cmsSessionId,
         hallName: hallsTable.name,
         hallCapacity: hallsTable.capacity,
+        // Booked seats plus seats held by someone who is paying (a display figure: the click
+        // that books decides exactly).
         booked: sql<number>`(
           select count(*)::int from ${sessionRegistrationsTable}
           where ${sessionRegistrationsTable.sessionId} = ${sessionsTable.id}
-            and ${sessionRegistrationsTable.status} = 'registered'
+            and (${sessionRegistrationsTable.status} = 'registered'
+              or ${heldSessionSeat(new Date())})
         )`,
         venueName: venuesTable.name,
         venueAddress: venuesTable.addressLine,
@@ -426,8 +433,31 @@ export const sessionRepository = {
   async cancelSession(
     sessionId: string,
     at: Date,
+    /**
+     * Runs INSIDE the cancel's transaction once the session and its seats are cancelled. The
+     * service uses it to owe every paid seat back in full (the refund rows commit with the
+     * cancel, so a cancel can never lose its refunds).
+     */
+    onCancelled?: (tx: DbTransaction) => Promise<void>,
   ): Promise<SessionWithSpeakers | null> {
     return db.transaction(async (tx) => {
+      // Take the event lock FIRST, the one a payment confirmation and a booking take ("no key
+      // update"). A payment that is being confirmed for a seat of this session then either commits
+      // before this cancel (so its payment is visible below and is refunded) or waits and sees the
+      // session as cancelled (so it refunds itself). Without it both could commit and leave a
+      // paid seat at a cancelled session with no refund. A session never changes event, so the
+      // id can be read before the lock.
+      const [owner] = await tx
+        .select({ eventId: sessionsTable.eventId })
+        .from(sessionsTable)
+        .where(eq(sessionsTable.id, sessionId));
+      if (!owner) return null;
+      await tx
+        .select({ id: eventsTable.id })
+        .from(eventsTable)
+        .where(eq(eventsTable.id, owner.eventId))
+        .for("no key update");
+
       const [row] = await tx
         .update(sessionsTable)
         .set({ status: "cancelled", cancelledAt: at })
@@ -449,6 +479,7 @@ export const sessionRepository = {
             eq(sessionRegistrationsTable.status, "registered"),
           ),
         );
+      await onCancelled?.(tx);
 
       const [session] = await withSpeakers([row]);
       return session ?? null;

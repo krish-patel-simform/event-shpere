@@ -28,7 +28,7 @@ describe("createEventBodySchema", () => {
     expect(parsed.startAt).toBeInstanceOf(Date);
     expect(parsed.endAt).toBeInstanceOf(Date);
     expect(parsed.ticketPrice).toBe(0);
-    expect(parsed.currency).toBe("INR");
+    expect(parsed.currency).toBe("USD");
     expect(parsed.timezone).toBeUndefined();
     expect(parsed.venueId).toBeUndefined();
   });

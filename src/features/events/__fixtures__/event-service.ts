@@ -90,6 +90,7 @@ export const managedRow: ManagedEventRow = {
   organizerId,
   organizerName: "Kinetic Events",
   registered: 0,
+  seatsTaken: 0,
   cancelledRegistrations: 0,
   sessionsTotal: 2,
   sessionsScheduled: 0,
@@ -168,6 +169,7 @@ export function setupEventService() {
     getOverviewExtras: jest.fn().mockResolvedValue(noExtras),
     findEventRecord: jest.fn().mockResolvedValue(eventRecord),
     countRegistered: jest.fn().mockResolvedValue(0),
+    countSeatedRegistrations: jest.fn().mockResolvedValue(0),
     countSessionsOutside: jest.fn().mockResolvedValue(0),
     countSessionsInOtherVenue: jest.fn().mockResolvedValue(0),
     // The public side: nothing listed, no event found, until a test says otherwise.
@@ -243,12 +245,23 @@ export function setupEventService() {
   };
   // Under the daily limit by default; tests for the refused case make it reject.
   const dailyLimit = jest.fn().mockResolvedValue(undefined);
+  // Seats held while their buyer pays, by event id; none by default.
+  const held = jest.fn().mockResolvedValue(new Map<string, number>());
+  // The money going back when the organizer cancels (payments feature).
+  const refunds = {
+    queueOrganizerCancelForEvent: jest.fn().mockResolvedValue(0),
+    sendSomeNow: jest.fn().mockResolvedValue(null),
+  };
   const deps: EventServiceDeps = {
     eventRepository: repo,
     strapiClient: strapi,
     sessionStrapiClient: sessionStrapi,
     mediaClient: media,
     organizerVerification: verification,
+    // No seat is held unless a test says so.
+    seatHolds: { countHeldByEvent: held },
+    // Nothing is owed unless a test says so (no paid payments).
+    refunds,
     assertUnderDailyLimit: dailyLimit,
     now: () => NOW,
   };
@@ -259,6 +272,8 @@ export function setupEventService() {
     media,
     verification,
     dailyLimit,
+    held,
+    refunds,
     service: createEventService(deps),
   };
 }
