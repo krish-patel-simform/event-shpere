@@ -79,7 +79,10 @@ export type PaymentWebhookDeps = {
   /** The money going back: `charge.refunded` and `refund.failed` are handled there. */
   refunds: Pick<
     PaymentRefundService,
-    "applyChargeRefunded" | "applyRefundFailed"
+    | "applyChargeRefunded"
+    | "applyRefundFailed"
+    | "queueFullRefund"
+    | "sendRefunds"
   >;
   /** Signing secret of the Stripe event destination for the payment events. */
   secret: string | undefined;
@@ -103,6 +106,7 @@ export function createPaymentWebhookService({
     checkoutRepository,
     seats,
     refundRepository,
+    refunds,
     webhookEventRepository,
     gateway,
     now,

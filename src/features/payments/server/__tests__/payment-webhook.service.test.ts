@@ -128,6 +128,8 @@ function setup(
   const refunds = {
     applyChargeRefunded: jest.fn().mockResolvedValue("processed"),
     applyRefundFailed: jest.fn().mockResolvedValue("processed"),
+    queueFullRefund: jest.fn().mockResolvedValue([{ id: "rf_1" }]),
+    sendRefunds: jest.fn().mockResolvedValue(undefined),
   };
   const refundRepository = {
     hasLiveRefund: jest.fn().mockResolvedValue(false),
@@ -474,17 +476,19 @@ describe("payment_intent.succeeded: a duplicate payment (the ticket is already t
     return ctx;
   }
 
-  it("gives the whole payment back, fee included, and answers 'refunded'", async () => {
+  it("owes the whole payment back as a duplicate payment, and answers 'refunded'", async () => {
     const ctx = alreadyTicketed();
 
     await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("refunded");
 
-    expect(ctx.gateway.refundFullPayment).toHaveBeenCalledWith({
-      paymentIntentId: "pi_1",
-      paymentId: PAYMENT_ID,
-      hasPlatformFee: true,
-      idempotencyKey: `refund:${PAYMENT_ID}:duplicate`,
-    });
+    // A full refund (price AND fee) is chosen by the reason; the refund row carries it to Stripe.
+    expect(ctx.refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: PAYMENT_ID, totalAmount: 155_000 }),
+      "duplicate_payment",
+    );
+    expect(ctx.refunds.sendRefunds).toHaveBeenCalledWith(["rf_1"]);
+    expect(ctx.gateway.refundFullPayment).not.toHaveBeenCalled();
   });
 
   it("records that the money arrived on THIS payment, and leaves the registration exactly as it is", async () => {
@@ -519,14 +523,17 @@ describe("payment_intent.succeeded: a duplicate payment (the ticket is already t
     expect(ctx.checkoutRepository.registerAfterPayment).not.toHaveBeenCalled();
   });
 
-  it("calls Stripe only AFTER the transaction committed", async () => {
+  it("sends the refund only AFTER the transaction that owes it committed", async () => {
     const ctx = alreadyTicketed();
 
     await ctx.service.handle(RAW, SIG);
 
     expect(
+      ctx.refunds.queueFullRefund.mock.invocationCallOrder[0],
+    ).toBeLessThan(ctx.refunds.sendRefunds.mock.invocationCallOrder[0]);
+    expect(
       ctx.checkoutRepository.transaction.mock.invocationCallOrder[0],
-    ).toBeLessThan(ctx.gateway.refundFullPayment.mock.invocationCallOrder[0]);
+    ).toBeLessThan(ctx.refunds.sendRefunds.mock.invocationCallOrder[0]);
   });
 
   it("logs the duplicate with ids only", async () => {
@@ -550,7 +557,7 @@ describe("payment_intent.succeeded: a duplicate payment (the ticket is already t
     ).not.toHaveBeenCalled();
   });
 
-  it("on the retry of a duplicate whose refund failed, only repeats the refund with the same key", async () => {
+  it("on the retry of a duplicate with no refund owed yet, owes it again without marking the payment twice", async () => {
     const ctx = alreadyTicketed({ status: "succeeded", paidAt: NOW });
     ctx.checkoutRepository.hasEarlierSucceededPayment.mockResolvedValue(true);
 
@@ -564,11 +571,22 @@ describe("payment_intent.succeeded: a duplicate payment (the ticket is already t
       expect.objectContaining({ id: PAYMENT_ID }),
     );
     expect(ctx.checkoutRepository.markSucceeded).not.toHaveBeenCalled();
-    expect(ctx.gateway.refundFullPayment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        idempotencyKey: `refund:${PAYMENT_ID}:duplicate`,
-      }),
+    expect(ctx.refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: PAYMENT_ID }),
+      "duplicate_payment",
     );
+  });
+
+  it("does not owe a duplicate a second time while its refund is already pending", async () => {
+    const ctx = alreadyTicketed({ status: "succeeded", paidAt: NOW });
+    ctx.checkoutRepository.hasEarlierSucceededPayment.mockResolvedValue(true);
+    ctx.refundRepository.hasLiveRefund.mockResolvedValue(true);
+
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("processed");
+
+    expect(ctx.refunds.queueFullRefund).not.toHaveBeenCalled();
+    expect(ctx.refunds.sendRefunds).not.toHaveBeenCalled();
   });
 
   it("leaves the REAL payment alone: it came first, so a repeated delivery changes nothing", async () => {
@@ -593,13 +611,21 @@ describe("payment_intent.succeeded: a duplicate payment (the ticket is already t
     expectNoWrites(ctx);
   });
 
-  it("on a failed refund takes the event out of the log, so Stripe's retry repeats the refund", async () => {
+  it("keeps the event in the log and does not fail when Stripe cannot be reached: the owed refund row carries the retry", async () => {
     const ctx = alreadyTicketed();
-    ctx.gateway.refundFullPayment.mockRejectedValue(new Error("network down"));
+    ctx.refunds.sendRefunds.mockResolvedValue({
+      found: 1,
+      requested: 0,
+      confirmed: 0,
+      failed: 0,
+      waiting: 0,
+      errors: 1,
+    });
 
-    await expect(ctx.service.handle(RAW, SIG)).rejects.toThrow("network down");
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("refunded");
 
-    expect(ctx.webhookEventRepository.forget).toHaveBeenCalledWith("evt_1");
+    expect(ctx.refunds.queueFullRefund).toHaveBeenCalledTimes(1);
+    expect(ctx.webhookEventRepository.forget).not.toHaveBeenCalled();
   });
 
   it("still checks the amount first: a wrong amount is never refunded by itself", async () => {
@@ -751,7 +777,7 @@ describe("payment_intent.succeeded: a late payment (the hold ended)", () => {
       return ctx;
     }
 
-    it("refunds the whole payment, fee included, and never gives a ticket", async () => {
+    it("owes the whole payment back, fee included, and never gives a ticket", async () => {
       const ctx = full();
 
       await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("refunded");
@@ -759,12 +785,12 @@ describe("payment_intent.succeeded: a late payment (the hold ended)", () => {
       expect(
         ctx.checkoutRepository.registerAfterPayment,
       ).not.toHaveBeenCalled();
-      expect(ctx.gateway.refundFullPayment).toHaveBeenCalledWith({
-        paymentIntentId: "pi_1",
-        paymentId: PAYMENT_ID,
-        hasPlatformFee: true,
-        idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
-      });
+      expect(ctx.refunds.queueFullRefund).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ id: PAYMENT_ID, totalAmount: 155_000 }),
+        "seat_unavailable",
+      );
+      expect(ctx.refunds.sendRefunds).toHaveBeenCalledWith(["rf_1"]);
     });
 
     it("records that the money arrived and ends the held registration, in the transaction", async () => {
@@ -783,29 +809,33 @@ describe("payment_intent.succeeded: a late payment (the hold ended)", () => {
       ).toHaveBeenCalledWith(tx, REGISTRATION_ID, NOW);
     });
 
-    it("calls Stripe only AFTER the transaction committed, never inside it", async () => {
+    it("owes the refund INSIDE the transaction and sends it only AFTER it committed", async () => {
       const ctx = full();
 
       await ctx.service.handle(RAW, SIG);
 
+      // The debt is written in the transaction, next to the payment and the seat...
+      expect(
+        ctx.checkoutRepository.cancelPendingRegistration.mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(ctx.refunds.queueFullRefund.mock.invocationCallOrder[0]);
+      // ...and Stripe is asked only once that transaction is over.
       expect(
         ctx.checkoutRepository.transaction.mock.invocationCallOrder[0],
-      ).toBeLessThan(ctx.gateway.refundFullPayment.mock.invocationCallOrder[0]);
-      // The transaction has returned before the refund call starts.
-      const transactionResult =
-        ctx.checkoutRepository.transaction.mock.results[0].value;
-      expect(transactionResult).toBeInstanceOf(Promise);
+      ).toBeLessThan(ctx.refunds.sendRefunds.mock.invocationCallOrder[0]);
+      expect(
+        ctx.checkoutRepository.transaction.mock.results[0].value,
+      ).toBeInstanceOf(Promise);
     });
 
-    it("sends no fee flag when the payment had no platform fee", async () => {
+    it("owes the whole total of a payment that had no platform fee", async () => {
       const ctx = full();
-      ctx.checkoutRepository.lockById.mockResolvedValue(
-        payment({
-          expiresAt: new Date(NOW.getTime() - MINUTE),
-          platformFeeAmount: 0,
-          totalAmount: 150_000,
-        }),
-      );
+      const noFee = payment({
+        expiresAt: new Date(NOW.getTime() - MINUTE),
+        platformFeeAmount: 0,
+        totalAmount: 150_000,
+      });
+      ctx.checkoutRepository.lockById.mockResolvedValue(noFee);
       ctx.gateway.verifyPaymentEvent.mockReturnValue(
         event("payment_intent.succeeded", {
           amountReceived: 150_000,
@@ -815,8 +845,10 @@ describe("payment_intent.succeeded: a late payment (the hold ended)", () => {
 
       await ctx.service.handle(RAW, SIG);
 
-      expect(ctx.gateway.refundFullPayment).toHaveBeenCalledWith(
-        expect.objectContaining({ hasPlatformFee: false }),
+      expect(ctx.refunds.queueFullRefund).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ totalAmount: 150_000 }),
+        "seat_unavailable",
       );
     });
   });
@@ -841,7 +873,11 @@ describe("payment_intent.succeeded: the event itself", () => {
       expect(
         ctx.checkoutRepository.registerAfterPayment,
       ).not.toHaveBeenCalled();
-      expect(ctx.gateway.refundFullPayment).toHaveBeenCalled();
+      expect(ctx.refunds.queueFullRefund).toHaveBeenCalledWith(
+        tx,
+        expect.anything(),
+        "seat_unavailable",
+      );
     },
   );
 });
@@ -856,26 +892,27 @@ describe("payment_intent.succeeded: when the refund does not work", () => {
     return ctx;
   }
 
-  it("takes the event back out of the log and fails, so Stripe's retry repeats the refund", async () => {
+  it("keeps the event in the log and does not fail when Stripe cannot be reached: the owed refund row carries the retry", async () => {
     const ctx = noSeat();
-    ctx.gateway.refundFullPayment.mockRejectedValue(new Error("network down"));
+    ctx.refunds.sendRefunds.mockResolvedValue({
+      found: 1,
+      requested: 0,
+      confirmed: 0,
+      failed: 0,
+      waiting: 0,
+      errors: 1,
+    });
 
-    await expect(ctx.service.handle(RAW, SIG)).rejects.toThrow("network down");
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("refunded");
 
-    expect(ctx.webhookEventRepository.forget).toHaveBeenCalledWith("evt_1");
+    expect(ctx.refunds.queueFullRefund).toHaveBeenCalledTimes(1);
+    // Not taken out of the log: the delivery is done, the refund job sends the pending row.
+    expect(ctx.webhookEventRepository.forget).not.toHaveBeenCalled();
   });
 
-  it("still fails with the refund's error when the log cannot be cleared", async () => {
+  it("on a redelivery, owes the refund again only if none is owed: the payment is already marked, nothing is written twice", async () => {
     const ctx = noSeat();
-    ctx.gateway.refundFullPayment.mockRejectedValue(new Error("network down"));
-    ctx.webhookEventRepository.forget.mockRejectedValue(new Error("db down"));
-
-    await expect(ctx.service.handle(RAW, SIG)).rejects.toThrow("network down");
-  });
-
-  it("on the retry, only repeats the refund: the payment is already marked, nothing is written twice", async () => {
-    const ctx = noSeat();
-    // The first delivery committed: paid, registration cancelled, nothing refunded yet.
+    // An earlier delivery committed: paid, registration cancelled, but no refund row exists.
     ctx.checkoutRepository.lockById.mockResolvedValue(
       payment({ status: "succeeded", paidAt: NOW }),
     );
@@ -886,11 +923,27 @@ describe("payment_intent.succeeded: when the refund does not work", () => {
     await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("refunded");
 
     expect(ctx.checkoutRepository.markSucceeded).not.toHaveBeenCalled();
-    expect(ctx.gateway.refundFullPayment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
-      }),
+    expect(ctx.refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: PAYMENT_ID }),
+      "seat_unavailable",
     );
+  });
+
+  it("does not owe a second refund on a redelivery once one is already owed", async () => {
+    const ctx = noSeat();
+    ctx.checkoutRepository.lockById.mockResolvedValue(
+      payment({ status: "succeeded", paidAt: NOW }),
+    );
+    ctx.checkoutRepository.findRegistrationStatus.mockResolvedValue(
+      "cancelled",
+    );
+    ctx.refundRepository.hasLiveRefund.mockResolvedValue(true);
+
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("processed");
+
+    expect(ctx.refunds.queueFullRefund).not.toHaveBeenCalled();
+    expect(ctx.refunds.sendRefunds).not.toHaveBeenCalled();
   });
 
   it("does not hide a database failure: the event is not recorded and Stripe retries", async () => {

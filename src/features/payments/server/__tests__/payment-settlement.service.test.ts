@@ -87,10 +87,16 @@ function setup() {
   const refundRepository = {
     hasLiveRefund: jest.fn().mockResolvedValue(false),
   };
+  // Owing the money (inside the transaction) and sending it (after the commit).
+  const refunds = {
+    queueFullRefund: jest.fn().mockResolvedValue([{ id: "rf_1" }]),
+    sendRefunds: jest.fn().mockResolvedValue(undefined),
+  };
   const service = createPaymentSettlementService({
     checkoutRepository,
     seats,
     refundRepository,
+    refunds,
     webhookEventRepository,
     gateway,
     now: () => NOW,
@@ -100,6 +106,7 @@ function setup() {
     checkoutRepository,
     seats,
     refundRepository,
+    refunds,
     webhookEventRepository,
     gateway,
   };
@@ -187,23 +194,31 @@ describe("settleSucceeded from a sync (our own question to Stripe)", () => {
     expect(checkoutRepository.transaction).not.toHaveBeenCalled();
   });
 
-  it("gives the money back when the seat is gone, with the same key a webhook would use", async () => {
-    const { service, checkoutRepository, seats, gateway } = setup();
-    checkoutRepository.lockById.mockResolvedValue(
-      payment({ expiresAt: new Date(NOW.getTime() - MINUTE) }),
-    );
+  it("owes the whole payment back, in the same transaction, when the seat is gone", async () => {
+    const { service, checkoutRepository, seats, refunds, gateway } = setup();
+    const expired = payment({ expiresAt: new Date(NOW.getTime() - MINUTE) });
+    checkoutRepository.lockById.mockResolvedValue(expired);
     seats.countSeatsTaken.mockResolvedValue(100);
 
     await expect(
       service.settleSucceeded({ intent, paymentId: PAYMENT_ID, source: sync }),
     ).resolves.toBe("refunded");
 
-    expect(gateway.refundFullPayment).toHaveBeenCalledWith({
-      paymentIntentId: "pi_1",
-      paymentId: PAYMENT_ID,
-      hasPlatformFee: true,
-      idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
-    });
+    // The debt is written inside the transaction (the same tx as the payment and the seat)...
+    expect(refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expired,
+      "seat_unavailable",
+    );
+    expect(
+      checkoutRepository.cancelPendingRegistration.mock.invocationCallOrder[0],
+    ).toBeLessThan(refunds.queueFullRefund.mock.invocationCallOrder[0]);
+    // ...and Stripe is asked afterwards, through the refund row, not directly.
+    expect(refunds.sendRefunds).toHaveBeenCalledWith(["rf_1"]);
+    expect(refunds.sendRefunds.mock.invocationCallOrder[0]).toBeGreaterThan(
+      refunds.queueFullRefund.mock.invocationCallOrder[0],
+    );
+    expect(gateway.refundFullPayment).not.toHaveBeenCalled();
   });
 
   it("does not refund again when a late webhook finds a payment the buyer already cancelled (a refund is pending)", async () => {
@@ -228,8 +243,8 @@ describe("settleSucceeded from a sync (our own question to Stripe)", () => {
     expect(gateway.refundFullPayment).not.toHaveBeenCalled();
   });
 
-  it("still repeats the refund of a paid payment with no ticket when no refund was ever queued", async () => {
-    const { service, checkoutRepository, refundRepository, gateway } = setup();
+  it("still owes the refund of a paid payment with no ticket when no refund was ever queued", async () => {
+    const { service, checkoutRepository, refundRepository, refunds } = setup();
     checkoutRepository.lockById.mockResolvedValue(
       payment({ status: "succeeded", refundedAmount: 0 }),
     );
@@ -244,11 +259,12 @@ describe("settleSucceeded from a sync (our own question to Stripe)", () => {
       }),
     ).resolves.toBe("refunded");
 
-    expect(gateway.refundFullPayment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
-      }),
+    expect(refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: PAYMENT_ID }),
+      "seat_unavailable",
     );
+    expect(refunds.sendRefunds).toHaveBeenCalledWith(["rf_1"]);
   });
 
   it("does not look for a refund when the payment is not paid yet", async () => {
@@ -263,42 +279,71 @@ describe("settleSucceeded from a sync (our own question to Stripe)", () => {
     expect(refundRepository.hasLiveRefund).not.toHaveBeenCalled();
   });
 
-  it("gives a duplicate back with the duplicate key and leaves the registration alone", async () => {
-    const { service, checkoutRepository, gateway } = setup();
+  it("owes a duplicate back as a duplicate payment and leaves the registration alone", async () => {
+    const { service, checkoutRepository, refunds, gateway } = setup();
     checkoutRepository.findRegistrationStatus.mockResolvedValue("registered");
 
     await expect(
       service.settleSucceeded({ intent, paymentId: PAYMENT_ID, source: sync }),
     ).resolves.toBe("refunded");
 
-    expect(gateway.refundFullPayment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        idempotencyKey: `refund:${PAYMENT_ID}:duplicate`,
-      }),
+    expect(refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: PAYMENT_ID }),
+      "duplicate_payment",
     );
+    expect(refunds.sendRefunds).toHaveBeenCalledWith(["rf_1"]);
+    expect(gateway.refundFullPayment).not.toHaveBeenCalled();
     expect(checkoutRepository.registerAfterPayment).not.toHaveBeenCalled();
     expect(checkoutRepository.cancelPendingRegistration).not.toHaveBeenCalled();
   });
 
-  it("throws a failed refund, with no event id to take out of a log", async () => {
+  it("keeps the refund owed and does not fail when Stripe cannot be reached right after the commit", async () => {
+    // The old Issue 3: a Stripe outage right after the commit left a paid buyer with no ticket and
+    // nothing to retry the refund. Now the debt is a `pending` row committed with the payment, and
+    // `sendRefunds` reports the failure instead of throwing, so the refund job sends it later.
     const {
       service,
       checkoutRepository,
       seats,
-      gateway,
+      refunds,
       webhookEventRepository,
     } = setup();
     checkoutRepository.lockById.mockResolvedValue(
       payment({ expiresAt: new Date(NOW.getTime() - MINUTE) }),
     );
     seats.countSeatsTaken.mockResolvedValue(100);
-    gateway.refundFullPayment.mockRejectedValue(new Error("network down"));
+    refunds.sendRefunds.mockResolvedValue({
+      found: 1,
+      requested: 0,
+      confirmed: 0,
+      failed: 0,
+      waiting: 0,
+      errors: 1,
+    });
 
     await expect(
       service.settleSucceeded({ intent, paymentId: PAYMENT_ID, source: sync }),
-    ).rejects.toThrow("network down");
+    ).resolves.toBe("refunded");
 
+    expect(refunds.queueFullRefund).toHaveBeenCalledTimes(1);
+    // Nothing to take out of the log: the row, not Stripe's retry, carries the refund now.
     expect(webhookEventRepository.forget).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when a refund was already owed (the live-refund index inserted no row)", async () => {
+    const { service, checkoutRepository, seats, refunds } = setup();
+    checkoutRepository.lockById.mockResolvedValue(
+      payment({ expiresAt: new Date(NOW.getTime() - MINUTE) }),
+    );
+    seats.countSeatsTaken.mockResolvedValue(100);
+    refunds.queueFullRefund.mockResolvedValue([]);
+
+    await expect(
+      service.settleSucceeded({ intent, paymentId: PAYMENT_ID, source: sync }),
+    ).resolves.toBe("refunded");
+
+    expect(refunds.sendRefunds).not.toHaveBeenCalled();
   });
 
   it("writes nothing for an amount that does not match, whoever asks", async () => {
@@ -447,7 +492,7 @@ describe("settleSucceeded for a SESSION SEAT", () => {
   });
 
   it("refunds in full, releasing the seat, when the hold ended and the hall filled up", async () => {
-    const { service, checkoutRepository, seats, gateway } = setupSeat({
+    const { service, checkoutRepository, seats, refunds } = setupSeat({
       payment: seatPayment({ expiresAt: new Date(NOW.getTime() - MINUTE) }),
     });
     seats.countSessionSeatsTaken.mockResolvedValue(30);
@@ -460,12 +505,12 @@ describe("settleSucceeded for a SESSION SEAT", () => {
     expect(
       checkoutRepository.registerSessionAfterPayment,
     ).not.toHaveBeenCalled();
-    expect(gateway.refundFullPayment).toHaveBeenCalledWith({
-      paymentIntentId: "pi_1",
-      paymentId: PAYMENT_ID,
-      hasPlatformFee: true,
-      idempotencyKey: `refund:${PAYMENT_ID}:no-seat`,
-    });
+    expect(refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: PAYMENT_ID, totalAmount: 54_900 }),
+      "seat_unavailable",
+    );
+    expect(refunds.sendRefunds).toHaveBeenCalledWith(["rf_1"]);
   });
 
   it("counts the hall's seats without this seat itself", async () => {
@@ -515,7 +560,7 @@ describe("settleSucceeded for a SESSION SEAT", () => {
   ])(
     "refunds in full and gives no seat when %s, even with a live hold",
     async (_name, over) => {
-      const { service, checkoutRepository, gateway } = setupSeat(over);
+      const { service, checkoutRepository, refunds } = setupSeat(over);
 
       await expect(settle(service)).resolves.toBe("refunded");
 
@@ -525,22 +570,27 @@ describe("settleSucceeded for a SESSION SEAT", () => {
       expect(
         checkoutRepository.cancelPendingSessionRegistration,
       ).toHaveBeenCalled();
-      expect(gateway.refundFullPayment).toHaveBeenCalledTimes(1);
+      expect(refunds.queueFullRefund).toHaveBeenCalledTimes(1);
+      expect(refunds.queueFullRefund).toHaveBeenCalledWith(
+        tx,
+        expect.anything(),
+        "seat_unavailable",
+      );
     },
   );
 
   it("refunds a second payment for a seat that is already booked, and leaves the seat alone", async () => {
-    const { service, checkoutRepository, gateway } = setupSeat();
+    const { service, checkoutRepository, refunds } = setupSeat();
     checkoutRepository.findSessionRegistrationStatus.mockResolvedValue(
       "registered",
     );
 
     await expect(settle(service)).resolves.toBe("refunded");
 
-    expect(gateway.refundFullPayment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        idempotencyKey: `refund:${PAYMENT_ID}:duplicate`,
-      }),
+    expect(refunds.queueFullRefund).toHaveBeenCalledWith(
+      tx,
+      expect.anything(),
+      "duplicate_payment",
     );
     expect(
       checkoutRepository.registerSessionAfterPayment,

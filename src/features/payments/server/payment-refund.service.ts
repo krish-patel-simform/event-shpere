@@ -133,18 +133,19 @@ export function createPaymentRefundService({
     try {
       // The refund row's id is the key: same row = same Stripe refund, however often this runs.
       const idempotencyKey = `refund:${refund.id}`;
+      // Only the buyer's own cancel keeps the platform fee. Every other reason gives it ALL back.
       const created =
-        refund.reason === "organizer_cancelled"
-          ? await gateway.refundFullPayment({
-              paymentIntentId,
-              paymentId: payment.id,
-              hasPlatformFee: payment.platformFeeAmount > 0,
-              idempotencyKey,
-            })
-          : await gateway.refundTicketOnly({
+        refund.reason === "user_cancelled"
+          ? await gateway.refundTicketOnly({
               paymentIntentId,
               paymentId: payment.id,
               amount: refund.amount,
+              idempotencyKey,
+            })
+          : await gateway.refundFullPayment({
+              paymentIntentId,
+              paymentId: payment.id,
+              hasPlatformFee: payment.platformFeeAmount > 0,
               idempotencyKey,
             });
       await refundRepository.attachStripeRefund(refund.id, created.id);
@@ -273,6 +274,23 @@ export function createPaymentRefundService({
     },
 
     /**
+     * A payment arrived that cannot be honoured (the seat is gone, the event closed, or it
+     * duplicates a ticket that is already held): owes the WHOLE total, price and fee. Run inside
+     * the settlement's transaction, so the payment and the debt commit together: if Stripe is down
+     * afterwards the row stays `pending` and the job sends it, with nothing left to remember.
+     * Returns the rows really inserted: a payment that already has a live refund inserts nothing.
+     */
+    async queueFullRefund(
+      tx: DbTransaction,
+      payment: Pick<Payment, "id" | "totalAmount">,
+      reason: Extract<RefundReason, "seat_unavailable" | "duplicate_payment">,
+    ): Promise<Refund[]> {
+      return refundRepository.insertPending(tx, [
+        { paymentId: payment.id, amount: payment.totalAmount, reason },
+      ]);
+    },
+
+    /**
      * Sends these refunds now (the request that just committed them). Best effort: a failure here
      * only means the job sends them later. Never throws.
      */
@@ -330,8 +348,8 @@ export function createPaymentRefundService({
      * `charge.refunded`: Stripe says money went back on a charge, with the TOTAL refunded so far.
      * In one transaction with the event id (a repeated delivery does nothing): the payment's
      * running total and status are brought up to that figure, never down, and the pending refund
-     * of the payment is confirmed. A refund made without a row (a duplicate or a payment with no
-     * seat, refunded by the settlement) only updates the payment. An intent that is not ours is
+     * of the payment is confirmed. A refund made without a row (the money of a stray intent,
+     * refunded by the settlement) only updates the payment. An intent that is not ours is
      * ignored.
      */
     async applyChargeRefunded(

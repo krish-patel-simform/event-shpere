@@ -54,9 +54,14 @@ export const paymentStatusEnum = pgEnum("payment_status", [
 // Why money goes back, so a refund is full or price-only on purpose and never guessed from state.
 // user_cancelled: the buyer cancelled their own ticket or seat (price back, fee kept).
 // organizer_cancelled: the organizer cancelled the event or session (price AND fee back).
+// seat_unavailable: the buyer paid but the seat was gone (the hold ended and it was taken, or the
+//   event or session closed): everything goes back, price AND fee, the buyer did nothing wrong.
+// duplicate_payment: a second payment for a ticket or seat that is already held: all of it back.
 export const refundReasonEnum = pgEnum("refund_reason", [
   "user_cancelled",
   "organizer_cancelled",
+  "seat_unavailable",
+  "duplicate_payment",
 ]);
 
 // pending: owed, not confirmed yet (the Stripe call may not have been made). succeeded: Stripe

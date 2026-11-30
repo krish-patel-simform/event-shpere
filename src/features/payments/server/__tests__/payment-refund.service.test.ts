@@ -200,7 +200,52 @@ describe("owing the money: the organizer cancels", () => {
   });
 });
 
+describe("owing the money: a payment that cannot be honoured", () => {
+  const payment = { id: "pay-late", totalAmount: 155_000 };
+
+  it.each(["seat_unavailable", "duplicate_payment"] as const)(
+    "owes the WHOLE total, as a pending %s refund",
+    async (reason) => {
+      const { service, refundRepository } = setup();
+
+      const rows = await service.queueFullRefund(tx, payment, reason);
+
+      expect(refundRepository.insertPending).toHaveBeenCalledWith(tx, [
+        { paymentId: "pay-late", amount: 155_000, reason },
+      ]);
+      expect(rows).toHaveLength(1);
+    },
+  );
+
+  it("returns no row when the payment already has a live refund (the unique index skipped it)", async () => {
+    const { service, refundRepository } = setup();
+    refundRepository.insertPending.mockResolvedValue([]);
+
+    await expect(
+      service.queueFullRefund(tx, payment, "seat_unavailable"),
+    ).resolves.toEqual([]);
+  });
+});
+
 describe("paying it: sending a refund to Stripe", () => {
+  it.each(["seat_unavailable", "duplicate_payment"] as const)(
+    "sends a %s refund as a FULL refund, fee included, like an organizer's",
+    async (reason) => {
+      const item = pending({ reason, amount: 155_000 });
+      const { service, gateway } = setup([item]);
+
+      await service.processPending();
+
+      expect(gateway.refundFullPayment).toHaveBeenCalledWith({
+        paymentIntentId: "pi_1",
+        paymentId: PAYMENT_ID,
+        hasPlatformFee: true,
+        idempotencyKey: "refund:refund-1",
+      });
+      expect(gateway.refundTicketOnly).not.toHaveBeenCalled();
+    },
+  );
+
   it("sends an organizer's refund as a FULL refund, with the refund row's own id as the key", async () => {
     const item = pending({ reason: "organizer_cancelled", amount: 155_000 });
     const { service, gateway, refundRepository } = setup([item]);

@@ -16,6 +16,10 @@ import {
   paymentRefundRepository,
   type PaymentRefundRepository,
 } from "./payment-refund.repository";
+import {
+  paymentRefundService,
+  type PaymentRefundService,
+} from "./payment-refund.service";
 import * as stripePaymentGateway from "./stripe-payment.gateway";
 import type { PaymentIntentView } from "./stripe-payment.gateway";
 import {
@@ -68,6 +72,8 @@ export type PaymentSettlementDeps = {
   >;
   /** Asked whether a refund is already owed, so a late delivery never refunds twice. */
   refundRepository: Pick<PaymentRefundRepository, "hasLiveRefund">;
+  /** Owes the money back inside the transaction, and sends it after the commit. */
+  refunds: Pick<PaymentRefundService, "queueFullRefund" | "sendRefunds">;
   webhookEventRepository: Pick<
     StripeWebhookEventRepository,
     "recordInTransaction" | "forget"
@@ -82,7 +88,13 @@ type Applied =
   | { kind: "ignored" }
   | { kind: "done" }
   | {
-      kind: "refund";
+      /** A `refunds` row was inserted in the transaction (none when one was already owed). */
+      kind: "refund_queued";
+      refundIds: string[];
+    }
+  | {
+      /** The money of a stray intent: no row of ours owes it, so it goes back right away. */
+      kind: "refund_stray";
       hasPlatformFee: boolean;
       /** Same key on a retry = one refund, however often this runs. */
       idempotencyKey: string;
@@ -114,6 +126,7 @@ export function createPaymentSettlementService({
   checkoutRepository,
   seats,
   refundRepository,
+  refunds,
   webhookEventRepository,
   gateway,
   now = () => new Date(),
@@ -262,8 +275,12 @@ export function createPaymentSettlementService({
      *
      * `paymentId` is OUR id (from the metadata of a webhook, or from our own row for a sync); the
      * row is read again under the locks and the intent id and amounts are checked against it.
-     * A refund that fails is thrown, after the webhook's event id was taken out of the log, so the
-     * retry (Stripe's, or the buyer's next "Check again") repeats only the refund.
+     *
+     * Money that must go back (no seat, a duplicate) is OWED inside the transaction as a `pending`
+     * `refunds` row, then sent best effort after the commit. If Stripe fails, nothing is lost and
+     * nothing throws: the refund job sends the row later, whichever source (webhook or sync) found
+     * the payment. Only a stray intent, which has no row of ours, is refunded directly and throws
+     * on failure (the webhook's event id is taken out of the log so Stripe's retry repeats it).
      */
     async settleSucceeded(input: {
       intent: PaymentIntentView;
@@ -368,9 +385,8 @@ export function createPaymentSettlementService({
               return { kind: "done" };
 
             case "refund":
-              // The money is ours to give back: record that it arrived, keep the seat OFF the
-              // registration, and refund after the commit. A retry of an earlier failed refund
-              // finds the payment already marked and skips straight to the refund.
+              // The money is ours to give back: record that it arrived and keep the seat OFF the
+              // registration.
               if (payment.status !== "succeeded") {
                 await checkoutRepository.markSucceeded(tx, paymentId, at, [
                   "pending",
@@ -378,10 +394,13 @@ export function createPaymentSettlementService({
                 ]);
               }
               await target.cancelPending(tx, at);
+              // Owe the money in THIS transaction: payment, seat and debt commit together, so a
+              // Stripe outage later cannot leave a paid, ticketless buyer with no refund.
               return {
-                kind: "refund",
-                hasPlatformFee: payment.platformFeeAmount > 0,
-                idempotencyKey: `refund:${paymentId}:no-seat`,
+                kind: "refund_queued",
+                refundIds: (
+                  await refunds.queueFullRefund(tx, payment, "seat_unavailable")
+                ).map((row) => row.id),
               };
 
             case "refund_extra":
@@ -399,9 +418,14 @@ export function createPaymentSettlementService({
                   ]);
                 }
                 return {
-                  kind: "refund",
-                  hasPlatformFee: payment.platformFeeAmount > 0,
-                  idempotencyKey: `refund:${paymentId}:duplicate`,
+                  kind: "refund_queued",
+                  refundIds: (
+                    await refunds.queueFullRefund(
+                      tx,
+                      payment,
+                      "duplicate_payment",
+                    )
+                  ).map((row) => row.id),
                 };
               }
               // An old or replaced intent of the payment got paid. The row belongs to ANOTHER
@@ -411,7 +435,7 @@ export function createPaymentSettlementService({
                 ...sourceOf(source),
               });
               return {
-                kind: "refund",
+                kind: "refund_stray",
                 hasPlatformFee: (intent.applicationFeeAmount ?? 0) > 0,
                 idempotencyKey: `refund:${intent.id}:stray`,
               };
@@ -423,8 +447,17 @@ export function createPaymentSettlementService({
       if (applied.kind === "ignored") return "ignored";
       if (applied.kind === "done") return "processed";
 
-      // After the commit: give the whole payment back (the buyer did nothing wrong). The key is
-      // built from our own ids, so it can never be refunded twice, however often this runs.
+      if (applied.kind === "refund_queued") {
+        // The refund is already owed in the database. Sending it now is best effort and never
+        // throws: if Stripe fails, the row stays `pending` and the refund job sends it later.
+        if (applied.refundIds.length > 0) {
+          await refunds.sendRefunds(applied.refundIds);
+        }
+        return "refunded";
+      }
+
+      // A stray intent has no row of its own to owe, so its money goes back right here. The key is
+      // built from the intent's id, so it can never be refunded twice, however often this runs.
       try {
         await gateway.refundFullPayment({
           paymentIntentId: intent.id,
@@ -463,6 +496,7 @@ export const paymentSettlementService = createPaymentSettlementService({
   checkoutRepository: paymentCheckoutRepository,
   seats: eventSeatsRepository,
   refundRepository: paymentRefundRepository,
+  refunds: paymentRefundService,
   webhookEventRepository: stripeWebhookEventRepository,
   gateway: stripePaymentGateway,
 });
