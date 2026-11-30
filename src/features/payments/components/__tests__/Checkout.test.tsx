@@ -577,7 +577,9 @@ describe("Checkout: the countdown reaches 0", () => {
   const endingIn = (seconds: number) =>
     new Date(Date.now() + seconds * 1000).toISOString();
 
-  it("replaces the form with 'Your seat hold ended' and tells the page, once", () => {
+  it("asks the page once, and does NOT take the form away on the buyer's clock alone", () => {
+    // The countdown is the buyer's own clock, which can be minutes ahead: 0 is only a reason to
+    // ask the server. Until the server says the hold ended, the buyer can still pay.
     const onHoldEnd = jest.fn();
     renderCheckout({
       payment: paymentOf({ expiresAt: endingIn(3) }),
@@ -589,13 +591,58 @@ describe("Checkout: the countdown reaches 0", () => {
       jest.advanceTimersByTime(5000);
     });
 
+    expect(onHoldEnd).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("heading", { name: "Your seat hold ended" }),
+    ).not.toBeInTheDocument();
+    expect(payButton()).toBeEnabled();
+    expect(screen.getByRole("timer")).toHaveTextContent("00:00");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Checking whether your hold has ended",
+    );
+  });
+
+  it("shows 'Your seat hold ended' once the SERVER says the hold ended", () => {
+    const expiresAt = endingIn(3);
+    const { serverSays } = renderCheckout({
+      payment: paymentOf({ expiresAt }),
+    });
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+
+    serverSays(paymentOf({ expiresAt, expired: true }));
+
     expect(
       screen.getByRole("heading", { name: "Your seat hold ended" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^Pay / }),
     ).not.toBeInTheDocument();
-    expect(onHoldEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the form when the server says the hold is still alive (the buyer's clock is ahead)", () => {
+    const expiresAt = endingIn(3);
+    const { serverSays } = renderCheckout({
+      payment: paymentOf({ expiresAt }),
+    });
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+
+    // The page read the payment again: still pending, not expired.
+    serverSays(paymentOf({ expiresAt, expired: false }));
+
+    expect(payButton()).toBeEnabled();
+    expect(
+      screen.queryByRole("heading", { name: "Your seat hold ended" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not show the checking note while there is time left", () => {
+    renderCheckout({ payment: paymentOf({ expiresAt: endingIn(125) }) });
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("counts down on screen", () => {

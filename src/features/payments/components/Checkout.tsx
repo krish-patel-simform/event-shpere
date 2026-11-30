@@ -33,7 +33,10 @@ export type CheckoutProps = {
   newCardSlot: ReactNode;
   /** False while Stripe.js is still loading: the Pay button waits. */
   canPay?: boolean;
-  /** Called once when the countdown reaches 0, so the page can ask the server what is true now. */
+  /**
+   * Called once when the countdown reaches 0, so the page can ask the server what is true now. The
+   * countdown is the buyer's clock: this component never decides by itself that the hold is over.
+   */
   onHoldEnd?: () => void;
   /** A sentence to show above the form when it opens (the bank's page ended in a refusal). */
   startMessage?: string | null;
@@ -121,17 +124,10 @@ export function Checkout({
       />
     );
   }
-  // 3. The hold ran out while the buyer was still choosing (not while a payment is in flight).
-  if (ended && phase === "form") {
-    return (
-      <CheckoutResult
-        kind="hold_ended"
-        payment={payment}
-        myTicketsHref={myTicketsHref}
-        eventHref={eventHref}
-      />
-    );
-  }
+  // There is deliberately no "the countdown reached 0" screen here. The countdown runs on the
+  // buyer's own clock, which can be minutes off, so 0 only makes the page ask the server
+  // (`onHoldEnd`). If the hold really ended, the server's answer reaches step 1 above
+  // (`serverKind === "hold_ended"`); if not, the form stays and the buyer can still pay.
 
   const processing = phase === "processing";
   const failure = attemptMessage ?? payment.failureMessage;
@@ -180,6 +176,12 @@ export function Checkout({
       </div>
 
       <HoldCountdown secondsLeft={secondsLeft} endsAt={payment.expiresAt} />
+      {ended && (
+        <p role="status" className="text-sm text-muted">
+          Checking whether your hold has ended… You can keep paying until we
+          tell you it is over.
+        </p>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card title="Payment">
