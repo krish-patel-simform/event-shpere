@@ -875,6 +875,8 @@ export function createEventService(deps: EventServiceDeps) {
      * - already cancelled: answered as it is (cancelling twice is harmless)
      * - a draft: 409 EVENT_NOT_PUBLISHED (a draft is deleted, not cancelled)
      * - ended (completed, read-only): 409 EVENT_ENDED
+     * - started but not over: 409 EVENT_STARTED (only an event that has not started can be cancelled)
+     * - registration closed (the same window as a user cancelling): 409 CANCELLATION_CLOSED
      * The Strapi page stays. Refunds and messages to attendees are not done here.
      */
     async cancelEvent(eventId: string, actor: EventActor): Promise<EventDto> {
@@ -899,6 +901,21 @@ export function createEventService(deps: EventServiceDeps) {
         throw new ConflictError(
           "EVENT_ENDED",
           "A completed event can no longer be cancelled",
+        );
+      }
+      // Once it has started people are attending, so a full refund of everyone is no longer fair.
+      if (current.startAt <= at) {
+        throw new ConflictError(
+          "EVENT_STARTED",
+          "An event that has already started can no longer be cancelled",
+        );
+      }
+      // The same window as cancelling a registration: until registration closes. No closing time
+      // set means it closes when the event starts.
+      if (at >= (current.registrationClosesAt ?? current.startAt)) {
+        throw new ConflictError(
+          "CANCELLATION_CLOSED",
+          "Registration has closed, so the event can no longer be cancelled",
         );
       }
 

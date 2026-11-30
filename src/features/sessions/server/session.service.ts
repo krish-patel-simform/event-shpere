@@ -690,22 +690,42 @@ export function createSessionService(deps: SessionServiceDeps) {
      * checked by the route wrapper; only the owning organizer may cancel (an admin gets 403
      * EVENT_READ_ONLY). A session that
      * is already cancelled is answered as it is (cancelling twice is harmless); one that has
-     * ended can no longer be cancelled. The speakers and the Strapi content are left alone.
+     * ended (409 SESSION_ENDED) or has started (409 SESSION_STARTED) can no longer be cancelled.
+     * The speakers and the Strapi content are left alone.
      */
     async cancelSession(
       eventId: string,
       sessionId: string,
       actor: EventActor,
     ): Promise<SessionDto> {
-      await deps.eventAccess.getEventIfOrgOwns(eventId, actor, { write: true });
+      const event = await deps.eventAccess.getEventIfOrgOwns(eventId, actor, {
+        write: true,
+      });
       const session = await repo.findSessionInEvent(eventId, sessionId);
       if (!session) throw new NotFoundError("Session not found");
 
       if (session.status === "cancelled") return toSessionDto(session);
-      if (session.endAt && session.endAt <= now()) {
+      const at = now();
+      if (session.endAt && session.endAt <= at) {
         throw new ConflictError(
           "SESSION_ENDED",
           "A session that has ended can no longer be cancelled",
+        );
+      }
+      // Once it has started people are attending, so a full refund of every seat is no longer fair.
+      // A session that is not scheduled yet has no start time and can still be cancelled.
+      if (session.startAt && session.startAt <= at) {
+        throw new ConflictError(
+          "SESSION_STARTED",
+          "A session that has already started can no longer be cancelled",
+        );
+      }
+      // The same window as a user cancelling their seat: until the EVENT's registration closes. No
+      // closing time set means it closes when the event starts.
+      if (at >= (event.registrationClosesAt ?? event.startAt)) {
+        throw new ConflictError(
+          "CANCELLATION_CLOSED",
+          "Registration has closed, so the session can no longer be cancelled",
         );
       }
 

@@ -205,12 +205,48 @@ describe("eventService.cancelEvent", () => {
       expect(repo.cancelEvent).not.toHaveBeenCalled();
     });
 
-    it("can still cancel an event that is running right now (it has not ended)", async () => {
+    it("answers 409 EVENT_STARTED for an event that is running right now", async () => {
       const { service, repo } = setup();
       repo.findEventById.mockResolvedValue({
         ...published,
-        startAt: new Date("2026-11-02T04:00:00.000Z"),
-        endAt: new Date("2026-11-02T18:00:00.000Z"), // after NOW (10:00)
+        startAt: new Date("2026-11-02T04:00:00.000Z"), // before NOW (10:00)
+        endAt: new Date("2026-11-02T18:00:00.000Z"), // after NOW: not ended
+      });
+
+      await expect(
+        service.cancelEvent(eventId, organizer),
+      ).rejects.toMatchObject({ code: "EVENT_STARTED" });
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 EVENT_STARTED at the very moment the event starts", async () => {
+      const { service, repo } = setup();
+      repo.findEventById.mockResolvedValue({ ...published, startAt: NOW });
+
+      await expect(
+        service.cancelEvent(eventId, organizer),
+      ).rejects.toMatchObject({ code: "EVENT_STARTED" });
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 CANCELLATION_CLOSED once registration has closed, even before the start", async () => {
+      const { service, repo } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        registrationClosesAt: new Date("2026-11-02T09:00:00.000Z"), // before NOW
+      });
+
+      await expect(
+        service.cancelEvent(eventId, organizer),
+      ).rejects.toMatchObject({ code: "CANCELLATION_CLOSED" });
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+    });
+
+    it("can cancel while registration is still open, with a closing time set", async () => {
+      const { service, repo } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        registrationClosesAt: new Date("2026-11-03T09:00:00.000Z"), // after NOW
       });
 
       await expect(

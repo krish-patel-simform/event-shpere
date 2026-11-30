@@ -1913,6 +1913,47 @@ describe("sessionService.cancelSession", () => {
     expect(repo.cancelSession).not.toHaveBeenCalled();
   });
 
+  it("answers 409 SESSION_STARTED for a session that is running right now", async () => {
+    const { service, repo } = cancelSetup();
+    repo.findSessionInEvent.mockResolvedValue({
+      ...sessionRow,
+      startAt: new Date("2026-11-03T09:30:00.000Z"), // before NOW (10:00)
+      endAt: new Date("2026-11-03T11:00:00.000Z"), // after NOW: not ended
+    });
+
+    await expect(
+      service.cancelSession(eventId, sessionId, organizer),
+    ).rejects.toMatchObject({ code: "SESSION_STARTED" });
+    expect(repo.cancelSession).not.toHaveBeenCalled();
+  });
+
+  it("can cancel a session that is not scheduled yet (it has no start time)", async () => {
+    const { service, repo } = cancelSetup();
+    repo.findSessionInEvent.mockResolvedValue({
+      ...sessionRow,
+      startAt: null,
+      endAt: null,
+    });
+
+    const dto = await service.cancelSession(eventId, sessionId, organizer);
+
+    expect(dto.status).toBe("cancelled");
+    expect(repo.cancelSession).toHaveBeenCalled();
+  });
+
+  it("answers 409 CANCELLATION_CLOSED once the event's registration has closed", async () => {
+    const { service, access, repo } = cancelSetup();
+    access.getEventIfOrgOwns.mockResolvedValue({
+      ...event,
+      registrationClosesAt: new Date("2026-11-03T09:00:00.000Z"), // before NOW
+    });
+
+    await expect(
+      service.cancelSession(eventId, sessionId, organizer),
+    ).rejects.toMatchObject({ code: "CANCELLATION_CLOSED" });
+    expect(repo.cancelSession).not.toHaveBeenCalled();
+  });
+
   it("answers 409 for a cancelled event", async () => {
     const { service, access, repo } = cancelSetup();
     access.getEventIfOrgOwns.mockRejectedValue(
