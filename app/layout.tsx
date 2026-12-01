@@ -4,6 +4,7 @@ import { QueryProvider } from "@/src/core/api-client/QueryProvider";
 import { THEME_INIT_SCRIPT } from "@/src/core/theme/theme";
 import { StoreProvider } from "@/src/redux/StoreProvider";
 import "./globals.css";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 // IBM Plex is not a variable font, so the weights we use are listed explicitly.
 const plexSans = IBM_Plex_Sans({
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <StoreProvider>
           <QueryProvider>{children}</QueryProvider>
         </StoreProvider>
+        <SpeedInsights />
       </body>
     </html>
   );
