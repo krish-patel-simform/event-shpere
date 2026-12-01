@@ -121,9 +121,24 @@ describe("PublishEventDialog", () => {
   it("does not offer a closing day after the event starts", async () => {
     renderDialog();
 
-    const afterStart = await findDayButton("Registration end date", dayKey(31));
+    const startKey = dayKey(30);
+    const afterStartKey = dayKey(31);
 
-    expect(afterStart).toBeDisabled();
+    if (afterStartKey.slice(0, 7) === startKey.slice(0, 7)) {
+      // The day after the start is in the start's month, which the calendar shows: it is there
+      // but disabled.
+      const afterStart = await findDayButton(
+        "Registration end date",
+        afterStartKey,
+      );
+      expect(afterStart).toBeDisabled();
+    } else {
+      // The day after the start is in a later month (or year): the calendar stops at the start's
+      // month (`max`), so that month is not offered and the day cannot be reached at all.
+      await expect(
+        findDayButton("Registration end date", afterStartKey),
+      ).rejects.toThrow(/not found in options/);
+    }
   });
 
   it("shows the server's refusal of one date under that date, not in the box on top", () => {
