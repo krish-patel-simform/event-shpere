@@ -2,6 +2,7 @@
 export { AdminPayoutAccounts } from "./components/AdminPayoutAccounts";
 export { AdminPlatformFee } from "./components/AdminPlatformFee";
 export { OrganizerPayout } from "./components/OrganizerPayout";
+export { CardBrandMark } from "./components/CardBrandMark";
 export { PaymentCheckout } from "./components/PaymentCheckout";
 export { SavedCards } from "./components/SavedCards";
 // The keys of other features' data that a payment refreshes; the registrations feature tests that
@@ -13,6 +14,7 @@ export {
 export { SEAT_HOLD_MINUTES } from "./constants";
 export { checkoutPath, PAYMENT_ROUTES } from "./routes";
 export { formatMoney } from "./utils/platform-fee-money";
+export { cardBrandName } from "./utils/saved-card";
 export {
   adminPayoutAccountSchema,
   myPayoutAccountResponseSchema,
