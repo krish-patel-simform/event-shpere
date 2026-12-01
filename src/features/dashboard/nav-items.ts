@@ -11,6 +11,7 @@ import {
   MapPin,
   Mic,
   Percent,
+  Receipt,
   ShieldCheck,
   SlidersHorizontal,
   Ticket,
@@ -24,6 +25,7 @@ import type { PermissionCode } from "@/src/core/auth/permission-catalog";
 import { EVENT_ROUTES } from "@/src/features/events";
 import { NOTIFICATION_ROUTES } from "@/src/features/notifications";
 import { ORGANIZER_ROUTES } from "@/src/features/organizer";
+import { PAYMENT_HISTORY_ROUTES } from "@/src/features/payment-history";
 import { PAYMENT_ROUTES } from "@/src/features/payments";
 import { POLL_ROUTES } from "@/src/features/polls";
 import { PROFILE_ROUTES } from "@/src/features/profile";
@@ -118,6 +120,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: PAYMENT_ROUTES.savedCards,
         icon: CreditCard,
         access: "PAYMENT_CHECKOUT",
+      },
+      {
+        // The buyer's payments and refunds with receipts (user and speaker, who can pay).
+        label: "Payment history",
+        href: PAYMENT_HISTORY_ROUTES.list,
+        icon: Receipt,
+        access: "PAYMENT_VIEW_OWN",
       },
     ],
   },
