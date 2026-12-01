@@ -250,7 +250,7 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       session seats, 2026-11-27) is built and unit-tested too, with the SAME platform fee as a
       ticket (migration `0016`, applied).** Event speakers book other sessions of their event
       free. **A speaker's ticket takes no seat** (`event_registrations.ticket_kind =
-  'complimentary'`, migration `0017`, applied). **Phase 7, cancel and refund, is built and
+'complimentary'`, migration `0017`, applied). **Phase 7, cancel and refund, is built and
       unit-tested (2026-11-27), migration `0018` applied; first real Stripe check done
       2026-11-30:** a user cancelled a paid session seat and the job
       `GET /api/cron/payments/process-refunds` confirmed the refund (the local `stripe listen` had
@@ -260,7 +260,7 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       everything, and is allowed only before the start and while registration is open
       (`EVENT_STARTED`, `SESSION_STARTED`, `CANCELLATION_CLOSED`). **Still to try by hand:** the
       `charge.refunded` webhook path (with `pnpm stripe:listen` running), an organizer's cancel
-      with the full refund (price and fee), and a refused refund (`refund.failed`). Still to do: - Phase 8 (REG-7), "My payments" and receipts, and the "My payments" breadcrumb link. - Phase 10: a Playwright test of the payment (TEST-2; the card form is Stripe's iframe), and the
+      with the full refund (price and fee), and a refused refund (`refund.failed`). Still to do: - Phase 8 (REG-7): the buyer's Payment history and receipts are built (feature `payment-history`, see `docs/payment-refund-flow.md` Phase 8; try it in a browser and against the database: the merged SQL was never run), still to do are the organizer's Earnings and the admin's Platform revenue (UI designs exist), a PDF receipt, and the "My payments" breadcrumb link on Saved cards. - Phase 10: a Playwright test of the payment (TEST-2; the card form is Stripe's iframe), and the
       Vercel setup (the Dashboard webhook destination with its own `whsec_`, `CRON_SECRET`, daily cron). - Open decisions (see "Start here"): fees on late and duplicate refunds, a user who became a
       speaker after paying, and the platform fee that loses money per ticket at ₹50.
 - [ ] **Payout accounts (PAY-1): built, a few things left.** Done and tested: onboarding,

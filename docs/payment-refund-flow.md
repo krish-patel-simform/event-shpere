@@ -559,6 +559,31 @@ the fee on a payment that arrived after the seat was gone · who may refund part
 **Done when:** each role sees only what it should (ownership tests: a user never sees another user's
 payment) and a refunded ticket shows as refunded with the amount.
 
+**Built 2026-12-01, the buyer's side (user and speaker), its own feature `src/features/payment-history`
+(permission `PAYMENT_VIEW_OWN`; unit-tested, NOT yet tried in a browser or against the database):**
+
+- `GET /api/me/payment-history`: one page of the buyer's payments and refunds from OUR tables (never
+  Stripe). Each payment is a line and each refund is its own line, merged with Drizzle `unionAll` used as
+  a subquery, so the filters (search, activity, status, item, period, custom range), the order and the
+  page are applied in SQL. `meta` carries the total, the last-12-months figures and the payments still
+  waiting to be paid. A paid payment, or one a declined card ended (a failure reason), is listed;
+  an abandoned one is not.
+- `GET /api/me/receipts/[id]`: one receipt. **The receipt number is the payment's or the refund's own id**
+  (no new column, no migration). The card (brand and last four digits only) is read from the payment's
+  PaymentIntent when the receipt is opened, by its own gateway `stripe-receipt.gateway.ts`; if Stripe
+  cannot be asked the receipt is shown without the card line. The list never shows a card.
+- Someone else's id, an unknown id, a payment that never succeeded and a refund still on its way are the
+  same 404. No Stripe id leaves any response (route tests scan the JSON).
+- Screens `/payment-history` and `/payment-history/[id]`: the card is shown like Saved cards (brand mark and
+  masked number, reused from `payments`). Print only: no PDF download, no "expected by" date.
+- **Receipt boards** (design boards `ReceiptView`, `ReceiptViewPartial`, `ReceiptViewRefundPending`,
+  `ReceiptViewRefunded`, `ReceiptRefund`): a payment's receipt lists its refunds inside the table (partial or
+  full, Succeeded or Processing, date, card, refund number, "includes the platform fee", a link to the
+  refund's own receipt), then **Net paid** and a note. A refund receipt sets the refund against the payment
+  (Item / Paid / Refunded, and "Not refunded"). Left out on purpose: the Stripe reference lines, the event date
+  and Download PDF.
+- Not built: organizer Earnings and admin Platform revenue (UI designs exist), a PDF receipt.
+
 ---
 
 ## Phase 9: Hardening
