@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { buttonStyles, Card, Kpi } from "@/src/core/ui";
+import { buttonStyles, Card, Kpi, SourceBadge } from "@/src/core/ui";
 import { formatMoney, PAYMENT_ROUTES } from "@/src/features/payments";
 import type { EarningsOverview } from "../types/earnings";
 import { formatShortDay, formatWeekdayDay } from "../utils/earnings-view";
@@ -40,7 +40,10 @@ export function BalanceSection({ overview }: { overview: EarningsOverview }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <Card>
-        <p className="text-sm text-muted">Available to pay out</p>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+          Available to pay out
+          <SourceBadge source="static" />
+        </p>
         <p className="mt-1 text-4xl font-semibold tabular-nums">
           {formatMoney(balance.availableCents)}
         </p>
@@ -61,7 +64,10 @@ export function BalanceSection({ overview }: { overview: EarningsOverview }) {
         )}
       </Card>
 
-      <Card title="Where your money is">
+      <Card
+        title="Where your money is"
+        action={<SourceBadge source="static" />}
+      >
         <div className="grid gap-3 sm:grid-cols-3">
           <Kpi
             label="Available"

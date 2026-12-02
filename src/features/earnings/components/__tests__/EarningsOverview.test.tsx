@@ -9,7 +9,6 @@ import {
   STALE_NOW,
   type OverviewScenario,
 } from "../../utils/earnings.sample";
-import { EarningsOverviewScreen } from "../EarningsOverviewScreen";
 import { EarningsOverviewView } from "../EarningsOverviewView";
 
 // ECharts needs a canvas (tested on its own in core/charts): a stand-in with the same name.
@@ -181,6 +180,33 @@ describe("EarningsOverviewView: the normal overview", () => {
     await user.selectOptions(screen.getByLabelText("Period"), "90_days");
     expect(onPeriodChange).toHaveBeenCalledWith("90_days");
   });
+
+  it("does not offer a custom range, which has no date inputs yet", () => {
+    setup();
+    const options = within(screen.getByLabelText("Period"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      "Last 7 days",
+      "Last 30 days",
+      "Last 90 days",
+      "This year",
+      "All time",
+    ]);
+  });
+
+  it("marks what is live and what is still sample data", () => {
+    setup();
+    const tile = (label: string) =>
+      screen.getByText(label, { selector: "p" }).parentElement!;
+    expect(
+      within(tile("Sales, last 30 days")).getByText("Live"),
+    ).toBeInTheDocument();
+    expect(within(tile("Refunded")).getByText("Live")).toBeInTheDocument();
+    expect(
+      within(tile("Paid to your bank")).getByText("Static"),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("EarningsOverviewView: the account's situations", () => {
@@ -315,28 +341,5 @@ describe("EarningsOverviewView: loading and error", () => {
   });
 });
 
-describe("EarningsOverviewScreen", () => {
-  it("is marked Static and lets a reviewer preview each state", async () => {
-    const user = userEvent.setup();
-    render(<EarningsOverviewScreen />);
-
-    expect(screen.getByText("Static")).toBeInTheDocument();
-    const preview = screen.getByLabelText("Preview state");
-
-    await user.selectOptions(preview, "loading");
-    expect(
-      screen.getByRole("status", { name: "Loading earnings" }),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(preview, "error");
-    expect(
-      screen.getByText("We could not load your earnings"),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(preview, "restricted");
-    expect(screen.getByText("Payouts are paused")).toBeInTheDocument();
-
-    await user.selectOptions(preview, "stale");
-    expect(screen.getByText("Showing numbers from 11:42")).toBeInTheDocument();
-  });
-});
+// The routed screen (live figures from the API, sample parts marked Static) is tested in
+// EarningsOverviewScreen.test.tsx.

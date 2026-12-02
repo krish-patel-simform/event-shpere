@@ -1,5 +1,5 @@
 import { formatCount } from "@/src/core/format/format-number";
-import { Card, cn } from "@/src/core/ui";
+import { Card, cn, SourceBadge } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import type { EventEarnings } from "../types/earnings";
 
@@ -31,6 +31,7 @@ export function EarningsByEventTable({
     <Card
       title="Earnings by event"
       description={`${rangeLabel} · what you receive, without the platform fee`}
+      action={<SourceBadge source="live" />}
       flush
     >
       {events.length === 0 ? (

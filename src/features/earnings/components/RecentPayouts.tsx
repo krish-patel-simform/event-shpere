@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Card } from "@/src/core/ui";
+import { Card, SourceBadge } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import { EARNINGS_ROUTES, payoutPath } from "../routes";
 import type { PayoutRow } from "../types/earnings";
@@ -19,12 +19,15 @@ export function RecentPayouts({
     <Card
       title="Recent payouts"
       action={
-        <Link
-          href={EARNINGS_ROUTES.payouts}
-          className="text-sm font-semibold text-link hover:underline"
-        >
-          All payouts
-        </Link>
+        <div className="flex items-center gap-3">
+          <SourceBadge source="static" />
+          <Link
+            href={EARNINGS_ROUTES.payouts}
+            className="text-sm font-semibold text-link hover:underline"
+          >
+            All payouts
+          </Link>
+        </div>
       }
     >
       {payouts.length === 0 ? (

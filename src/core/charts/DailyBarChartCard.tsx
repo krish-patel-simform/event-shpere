@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import { formatCount } from "../format/format-number";
 import { Card, cn } from "../ui";
 import type { ChartPalette } from "./chart-palette";
@@ -45,6 +45,7 @@ export function DailyBarChartCard({
   formatAmount,
   ariaLabel,
   emptyText = "Nothing to show for this period.",
+  badge,
 }: {
   title: string;
   description?: string;
@@ -57,6 +58,8 @@ export function DailyBarChartCard({
   /** What the chart shows, in words, for screen readers. */
   ariaLabel: string;
   emptyText?: string;
+  /** Sits next to the Chart / Table switch (a Live or Static badge while a screen is being wired). */
+  badge?: ReactNode;
 }) {
   const [view, setView] = useState<View>("chart");
   const switchId = useId();
@@ -96,7 +99,20 @@ export function DailyBarChartCard({
   );
 
   return (
-    <Card title={title} description={description} action={toggle}>
+    <Card
+      title={title}
+      description={description}
+      action={
+        badge ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {badge}
+            {toggle}
+          </div>
+        ) : (
+          toggle
+        )
+      }
+    >
       {bars.length === 0 ? (
         <p className="py-10 text-center text-muted">{emptyText}</p>
       ) : view === "chart" ? (

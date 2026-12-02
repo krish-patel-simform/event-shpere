@@ -3,7 +3,7 @@
 import { Receipt } from "lucide-react";
 import type { ReactNode } from "react";
 import { DailyBarChartCard } from "@/src/core/charts/DailyBarChartCard";
-import { Button, Kpi } from "@/src/core/ui";
+import { Button, Kpi, SourceBadge } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import type { EarningsOverview } from "../types/earnings";
 import {
@@ -109,11 +109,14 @@ export function EarningsOverviewView({
           onChange={(event) => onPeriodChange(event.target.value as Period)}
           className="rounded-md border border-field bg-surface px-3 py-2.5 text-sm font-normal text-foreground"
         >
-          {(Object.keys(PERIOD_LABEL) as Period[]).map((key) => (
-            <option key={key} value={key}>
-              {PERIOD_LABEL[key]}
-            </option>
-          ))}
+          {/* "Custom range" has no date inputs yet, so it is not offered. */}
+          {(Object.keys(PERIOD_LABEL) as Period[])
+            .filter((key) => key !== "custom")
+            .map((key) => (
+              <option key={key} value={key}>
+                {PERIOD_LABEL[key]}
+              </option>
+            ))}
         </select>
       </label>
 
@@ -139,16 +142,19 @@ export function EarningsOverviewView({
           <div className="grid gap-4 sm:grid-cols-3">
             <Kpi
               label={`Sales, ${periodPhrase(period)}`}
+              badge={<SourceBadge source="live" />}
               value={formatMoney(summary.salesCents)}
               note={`${summary.paymentCount} payments for tickets and seats`}
             />
             <Kpi
               label="Refunded"
+              badge={<SourceBadge source="live" />}
               value={formatMoney(summary.refundedCents)}
               note={`${summary.refundCount} refunds, in full or in part`}
             />
             <Kpi
               label="Paid to your bank"
+              badge={<SourceBadge source="static" />}
               value={formatMoney(summary.paidToBankCents)}
               note={`${summary.payoutCount} payouts reached your bank`}
             />
@@ -171,6 +177,7 @@ export function EarningsOverviewView({
             <>
               <DailyBarChartCard
                 title="Earnings per day"
+                badge={<SourceBadge source="live" />}
                 description={`After refunds · ${rangeLabel} · ${formatMoney(sumOfDays(days))} in total`}
                 bars={toDailyBars(days)}
                 amountHeading="Earned"
