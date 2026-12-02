@@ -11,6 +11,15 @@ const STALE_AFTER_MS = 15 * 60 * 1000;
 
 const LINK = buttonStyles({ variant: "secondary" });
 
+/** "Weekly on Fridays to HDFC Bank ••4821." with whatever of the two Stripe has told us. */
+function payoutsOnLine(account: EarningsOverview["account"]): string {
+  const { scheduleLabel, bankLabel } = account;
+  if (scheduleLabel && bankLabel) return `${scheduleLabel} to ${bankLabel}.`;
+  if (scheduleLabel) return `${scheduleLabel}.`;
+  if (bankLabel) return `Payouts go to ${bankLabel}.`;
+  return "";
+}
+
 /**
  * The notices at the top of the overview, chosen from the data: the account's state, a failed
  * payout, a balance below zero, a held first payout, and numbers that are a few minutes old. The
@@ -93,6 +102,11 @@ export function EarningsAlerts({
             Your bank could not accept it. The money is back in your balance.
             Check that your bank details are right so the next payout can go
             through.
+            {failedPayout.failureMessage && (
+              <span className="mt-1 block">
+                Reason: {failedPayout.failureMessage}
+              </span>
+            )}
           </p>
           <div className="flex flex-wrap gap-2">
             {accountLink("Update bank details")}
@@ -147,10 +161,7 @@ export function EarningsAlerts({
     notices.push(
       <Alert key="on" tone="info" title="Payouts are on">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p>
-            {account.scheduleLabel} to {account.bankLabel}. Stripe sets the
-            exact timing.
-          </p>
+          <p>{payoutsOnLine(account)} Stripe sets the exact timing.</p>
           {accountLink("Payout account")}
         </div>
       </Alert>,

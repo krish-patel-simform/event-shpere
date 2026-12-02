@@ -31,9 +31,12 @@ export type PayoutRow = {
   status: PayoutStatus;
   /** For a failed payout: Stripe's words for why, and where the money went. */
   failureMessage: string | null;
-  /** How many payments and refunds the payout carried. */
-  paymentCount: number;
-  refundCount: number;
+  /**
+   * How many payments and refunds the payout carried. Only known once the payout's lines are read
+   * (a later step), so a live row leaves them out.
+   */
+  paymentCount?: number;
+  refundCount?: number;
 };
 
 export type PayoutLine = {
@@ -52,7 +55,8 @@ export type PayoutDetail = {
   payout: PayoutRow;
   createdAt: string;
   sentToBankAt: string | null;
-  lines: readonly PayoutLine[];
+  /** The payments and refunds inside the payout; null while they cannot be read yet (a later step). */
+  lines: readonly PayoutLine[] | null;
 };
 
 export type TransactionRow = {
@@ -95,9 +99,10 @@ export type EventEarnings = {
 export type EarningsOverview = {
   account: {
     state: PayoutAccountState;
-    /** "Weekly on Fridays" */
-    scheduleLabel: string;
-    bankLabel: string;
+    /** "Weekly on Fridays"; null when Stripe did not tell. */
+    scheduleLabel: string | null;
+    /** "STRIPE TEST BANK ••0009"; null until a payout has shown which bank. */
+    bankLabel: string | null;
     disconnectedOn: string | null;
     /** A new account's first payout is held: the day it can leave. */
     firstPayoutFrom: string | null;
@@ -125,6 +130,4 @@ export type EarningsOverview = {
   recentPayouts: readonly PayoutRow[];
   /** The latest payout that failed and whose money has not gone out again: the banner names it. */
   failedPayout: PayoutRow | null;
-  transactionCount: number;
-  payoutCount: number;
 };

@@ -1,79 +1,71 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { StaticPreviewPicker } from "@/src/core/ui";
+import { useState } from "react";
+import { useGetEarningsTransactions } from "../hooks/useGetEarningsTransactions";
+import { isOverviewPeriod } from "../schemas/earnings-overview.schemas";
+import type { Period } from "../utils/earnings-view";
 import {
-  sampleOverview,
-  SAMPLE_NOW,
-  sampleTransactions,
-} from "../utils/earnings.sample";
-import {
-  DEFAULT_TRANSACTION_FILTERS,
-  filterTransactions,
-  pageOf,
-  type TransactionFilters,
-} from "../utils/earnings-view";
-import { EarningsTransactionsView } from "./EarningsTransactionsView";
+  EarningsTransactionsView,
+  type LedgerTypeFilter,
+} from "./EarningsTransactionsView";
 
-type Preview = "normal" | "loading" | "error";
-
-const PREVIEWS: Record<Preview, string> = {
-  normal: "Normal",
-  loading: "Loading",
-  error: "Could not load",
-};
-
-const EVENT_TITLES = [
-  ...new Set(sampleTransactions.map((row) => row.eventTitle)),
-];
+/** Which page of Stripe's list is shown: the newest, or the lines older or newer than a line. */
+type Cursor = { after?: string; before?: string };
 
 /**
- * The routed Transactions tab, on sample data: the filters and the paging work on the sample in the
- * browser (the server will do that when the API exists). The "Preview" picker (marked Static)
- * shows the loading and error states; it goes away when the data is wired.
+ * The routed Transactions tab. LIVE from Stripe through our server (`useGetEarningsTransactions`):
+ * the organizer's own ledger, one page per Stripe call. Stripe remembers nothing between calls, so
+ * THIS screen is the memory: it keeps the cursor of the page being shown. Next asks for the lines
+ * older than the last line of this page (`after`), Previous for the lines newer than its first line
+ * (`before`). Changing the type, the period or the page size starts again from the newest page,
+ * because a cursor only makes sense for the list it came from.
  */
 export function EarningsTransactionsScreen() {
-  const [preview, setPreview] = useState<Preview>("normal");
-  const [filters, setFilters] = useState<TransactionFilters>(
-    DEFAULT_TRANSACTION_FILTERS,
-  );
-  const [page, setPage] = useState(1);
+  const [type, setType] = useState<LedgerTypeFilter>("all");
+  const [period, setPeriod] = useState<Period>("all_time");
   const [pageSize, setPageSize] = useState(10);
+  const [cursor, setCursor] = useState<Cursor>({});
 
-  const matching = useMemo(
-    () => filterTransactions(sampleTransactions, filters, SAMPLE_NOW),
-    [filters],
-  );
+  const live = useGetEarningsTransactions({
+    // "Custom range" is not offered; the guard keeps the type honest.
+    period: isOverviewPeriod(period) ? period : "all_time",
+    type,
+    pageSize,
+    after: cursor.after,
+    before: cursor.before,
+  });
+  const meta = live.data?.meta;
 
   return (
-    <div className="space-y-4">
-      <StaticPreviewPicker
-        className="mx-auto max-w-6xl"
-        value={preview}
-        options={PREVIEWS}
-        onChange={setPreview}
-      />
-      <EarningsTransactionsView
-        state={preview === "normal" ? "ready" : preview}
-        rows={pageOf(matching, page, pageSize)}
-        total={matching.length}
-        transactionCount={sampleOverview.transactionCount}
-        payoutCount={sampleOverview.payoutCount}
-        eventTitles={EVENT_TITLES}
-        filters={filters}
-        page={page}
-        pageSize={pageSize}
-        onFiltersChange={(change) => {
-          setFilters((current) => ({ ...current, ...change }));
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
-        onRetry={() => setPreview("normal")}
-      />
-    </div>
+    <EarningsTransactionsView
+      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      rows={live.data?.items ?? []}
+      hasNext={meta?.hasNext ?? false}
+      hasPrevious={meta?.hasPrevious ?? false}
+      hasClosedAccounts={meta?.hasClosedAccounts ?? false}
+      type={type}
+      period={period}
+      pageSize={pageSize}
+      source="live"
+      onTypeChange={(next) => {
+        setType(next);
+        setCursor({});
+      }}
+      onPeriodChange={(next) => {
+        setPeriod(next);
+        setCursor({});
+      }}
+      onNext={() => {
+        if (meta?.nextCursor) setCursor({ after: meta.nextCursor });
+      }}
+      onPrevious={() => {
+        if (meta?.previousCursor) setCursor({ before: meta.previousCursor });
+      }}
+      onPageSizeChange={(size) => {
+        setPageSize(size);
+        setCursor({});
+      }}
+      onRetry={() => void live.refetch()}
+    />
   );
 }

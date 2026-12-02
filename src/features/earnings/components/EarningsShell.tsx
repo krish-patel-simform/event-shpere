@@ -12,13 +12,9 @@ type EarningsTabKey = "overview" | "transactions" | "payouts";
  */
 export function EarningsShell({
   current,
-  transactionCount,
-  payoutCount,
   children,
 }: {
   current: EarningsTabKey;
-  transactionCount: number;
-  payoutCount: number;
   children: ReactNode;
 }) {
   return (
@@ -64,13 +60,11 @@ export function EarningsShell({
             key: "transactions",
             label: "Transactions",
             href: EARNINGS_ROUTES.transactions,
-            count: transactionCount,
           },
           {
             key: "payouts",
             label: "Payouts",
             href: EARNINGS_ROUTES.payouts,
-            count: payoutCount,
           },
         ]}
       />

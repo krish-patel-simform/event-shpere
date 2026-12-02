@@ -4,7 +4,8 @@ import { EarningsTransactionsScreen } from "@/src/features/earnings";
 
 export const metadata: Metadata = { title: "Earnings · Transactions" };
 
-// Every payment and refund of the organizer's events: PAYMENT_VIEW_EVENT. Sample data for now.
+// The organizer's own Stripe ledger: PAYMENT_VIEW_EVENT. LIVE from Stripe through our server
+// (GET /api/organizer/earnings/transactions), paged with Stripe's cursors (after / before).
 export default function EarningsTransactionsPage() {
   return (
     <PermissionGate permissions={["PAYMENT_VIEW_EVENT"]}>

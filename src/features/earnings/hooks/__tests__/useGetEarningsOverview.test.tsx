@@ -24,7 +24,6 @@ const overview: EarningsOverviewDto = {
   },
   days: [],
   events: [],
-  transactionCount: 1,
 };
 
 function wrapper() {

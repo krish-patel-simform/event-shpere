@@ -43,7 +43,7 @@ function setup(
 }
 
 describe("EarningsOverviewView: the normal overview", () => {
-  it("has the title, the tabs with their counts, and actions switched off for now", () => {
+  it("has the title, the tabs without counts, and actions switched off for now", () => {
     setup();
 
     expect(
@@ -57,10 +57,16 @@ describe("EarningsOverviewView: the normal overview", () => {
       "href",
       "/organizer/earnings/transactions",
     );
-    expect(screen.getByText("65")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Payouts/ })).toHaveAttribute(
       "href",
       "/organizer/earnings/payouts",
+    );
+    // No count beside a tab: Stripe's lists have no total.
+    expect(
+      screen.getByRole("link", { name: /Transactions/ }),
+    ).toHaveTextContent(/^Transactions$/);
+    expect(screen.getByRole("link", { name: /Payouts/ })).toHaveTextContent(
+      /^Payouts$/,
     );
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
     expect(
@@ -90,9 +96,7 @@ describe("EarningsOverviewView: the normal overview", () => {
     ).toBeInTheDocument();
     const where = screen.getByRole("region", { name: "Where your money is" });
     expect(within(where).getByText("$7,999")).toBeInTheDocument();
-    expect(
-      within(where).getByText("Arrives in 1 to 3 days"),
-    ).toBeInTheDocument();
+    expect(within(where).getByText("Held for a few days")).toBeInTheDocument();
     expect(within(where).getByText("$15,492")).toBeInTheDocument();
     expect(
       within(where).getByText("On its way to your bank"),

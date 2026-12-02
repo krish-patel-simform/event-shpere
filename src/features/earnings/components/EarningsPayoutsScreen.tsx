@@ -1,72 +1,65 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { StaticPreviewPicker } from "@/src/core/ui";
-import {
-  sampleOverview,
-  SAMPLE_NOW,
-  samplePayouts,
-} from "../utils/earnings.sample";
+import { useState } from "react";
+import { useGetEarningsPayouts } from "../hooks/useGetEarningsPayouts";
+import { isOverviewPeriod } from "../schemas/earnings-overview.schemas";
 import {
   DEFAULT_PAYOUT_FILTERS,
-  filterPayouts,
-  pageOf,
   type PayoutFilters,
 } from "../utils/earnings-view";
 import { EarningsPayoutsView } from "./EarningsPayoutsView";
 
-type Preview = "normal" | "loading" | "error";
-
-const PREVIEWS: Record<Preview, string> = {
-  normal: "Normal",
-  loading: "Loading",
-  error: "Could not load",
-};
+/** Which page of Stripe's list is shown: the newest, or the payouts older or newer than a payout. */
+type Cursor = { after?: string; before?: string };
 
 /**
- * The routed Payouts tab, on sample data: the filters and the paging work on the sample in the
- * browser. The "Preview" picker (marked Static) shows the loading and error states; it goes away
- * when the data is wired.
+ * The routed Payouts tab. LIVE from Stripe through our server (`useGetEarningsPayouts`): the
+ * organizer's payouts, one page per Stripe call. Stripe remembers nothing between calls, so THIS
+ * screen is the memory: it keeps the cursor of the page being shown. Next asks for the payouts
+ * older than the last payout of this page (`after`), Previous for the payouts newer than its first
+ * payout (`before`). Changing the status, the period or the page size starts again from the newest
+ * page, because a cursor only makes sense for the list it came from.
  */
 export function EarningsPayoutsScreen() {
-  const [preview, setPreview] = useState<Preview>("normal");
   const [filters, setFilters] = useState<PayoutFilters>(DEFAULT_PAYOUT_FILTERS);
-  const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [cursor, setCursor] = useState<Cursor>({});
 
-  const matching = useMemo(
-    () => filterPayouts(samplePayouts, filters, SAMPLE_NOW),
-    [filters],
-  );
+  const live = useGetEarningsPayouts({
+    status: filters.status,
+    // "Custom range" is not offered; the guard keeps the type honest.
+    period: isOverviewPeriod(filters.period) ? filters.period : "all_time",
+    pageSize,
+    after: cursor.after,
+    before: cursor.before,
+  });
+  const meta = live.data?.meta;
 
   return (
-    <div className="space-y-4">
-      <StaticPreviewPicker
-        className="mx-auto max-w-6xl"
-        value={preview}
-        options={PREVIEWS}
-        onChange={setPreview}
-      />
-      <EarningsPayoutsView
-        state={preview === "normal" ? "ready" : preview}
-        rows={pageOf(matching, page, pageSize)}
-        total={matching.length}
-        transactionCount={sampleOverview.transactionCount}
-        payoutCount={sampleOverview.payoutCount}
-        filters={filters}
-        page={page}
-        pageSize={pageSize}
-        onFiltersChange={(change) => {
-          setFilters((current) => ({ ...current, ...change }));
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
-        onRetry={() => setPreview("normal")}
-      />
-    </div>
+    <EarningsPayoutsView
+      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      rows={live.data?.items ?? []}
+      hasNext={meta?.hasNext ?? false}
+      hasPrevious={meta?.hasPrevious ?? false}
+      hasClosedAccounts={meta?.hasClosedAccounts ?? false}
+      source="live"
+      filters={filters}
+      pageSize={pageSize}
+      onFiltersChange={(change) => {
+        setFilters((current) => ({ ...current, ...change }));
+        setCursor({});
+      }}
+      onNext={() => {
+        if (meta?.nextCursor) setCursor({ after: meta.nextCursor });
+      }}
+      onPrevious={() => {
+        if (meta?.previousCursor) setCursor({ before: meta.previousCursor });
+      }}
+      onPageSizeChange={(size) => {
+        setPageSize(size);
+        setCursor({});
+      }}
+      onRetry={() => void live.refetch()}
+    />
   );
 }

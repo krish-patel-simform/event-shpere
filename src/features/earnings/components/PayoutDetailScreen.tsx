@@ -1,52 +1,54 @@
 "use client";
 
 import { useState } from "react";
-import { StaticPreviewPicker } from "@/src/core/ui";
-import { samplePayoutDetail } from "../utils/earnings.sample";
+import { useGetEarningsPayout } from "../hooks/useGetEarningsPayout";
+import type { PayoutDetail } from "../types/earnings";
 import { PayoutDetailView } from "./PayoutDetailView";
 
-type Preview = "normal" | "loading" | "error";
-
-const PREVIEWS: Record<Preview, string> = {
-  normal: "Normal",
-  loading: "Loading",
-  error: "Could not load",
-};
-
 /**
- * The routed payout page, on sample data: the payout is found by the id in the address, and an id
- * with no payout shows "We can't find this payout", which is also what the API will answer (404) for
- * another organizer's payout. The "Preview" picker (marked Static) shows the loading and error
- * states; it goes away when the data is wired.
+ * The routed payout page. LIVE from Stripe through our server (`useGetEarningsPayout`): the
+ * payout is asked for by the id in the address, as the signed-in organizer's own account(s). An id
+ * that is not theirs, or does not exist, is the same 404 and shows "We can't find this payout".
+ * The payments and refunds INSIDE the payout are still Static (they need the payout webhook and the
+ * balance transactions of the payout, a later step), so that card says so instead of listing
+ * sample lines under a real payout.
  */
 export function PayoutDetailScreen({ payoutId }: { payoutId: string }) {
-  const [preview, setPreview] = useState<Preview>("normal");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const detail = samplePayoutDetail(payoutId);
+  const live = useGetEarningsPayout(payoutId);
 
-  const state = preview !== "normal" ? preview : detail ? "ready" : "not_found";
+  const detail: PayoutDetail | null = live.data
+    ? {
+        payout: live.data.payout,
+        createdAt: live.data.createdAt,
+        // Stripe has no "sent to the bank" moment of its own.
+        sentToBankAt: null,
+        lines: null,
+      }
+    : null;
+
+  const state = live.isPending
+    ? "loading"
+    : live.isError
+      ? live.error.status === 404
+        ? "not_found"
+        : "error"
+      : "ready";
 
   return (
-    <div className="space-y-4">
-      <StaticPreviewPicker
-        className="mx-auto max-w-6xl"
-        value={preview}
-        options={PREVIEWS}
-        onChange={setPreview}
-      />
-      <PayoutDetailView
-        state={state}
-        detail={detail}
-        page={page}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
-        onRetry={() => setPreview("normal")}
-      />
-    </div>
+    <PayoutDetailView
+      state={state}
+      detail={detail}
+      source="live"
+      page={page}
+      pageSize={pageSize}
+      onPageChange={setPage}
+      onPageSizeChange={(size) => {
+        setPageSize(size);
+        setPage(1);
+      }}
+      onRetry={() => void live.refetch()}
+    />
   );
 }

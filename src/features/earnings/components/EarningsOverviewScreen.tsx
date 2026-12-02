@@ -1,86 +1,150 @@
 "use client";
 
 import { useState } from "react";
-import { StaticPreviewPicker } from "@/src/core/ui";
+import { useNow } from "@/src/core/hooks/use-now";
+import { useGetEarningsBalance } from "../hooks/useGetEarningsBalance";
 import { useGetEarningsOverview } from "../hooks/useGetEarningsOverview";
+import { useGetEarningsPayoutsSummary } from "../hooks/useGetEarningsPayoutsSummary";
 import {
-  OVERVIEW_PERIODS,
+  isOverviewPeriod,
   type OverviewPeriod,
 } from "../schemas/earnings-overview.schemas";
 import type { EarningsOverview } from "../types/earnings";
 import {
-  overviewFor,
-  SAMPLE_NOW,
-  STALE_NOW,
-  type OverviewScenario,
-} from "../utils/earnings.sample";
-import type { Period } from "../utils/earnings-view";
-import { EarningsOverviewView } from "./EarningsOverviewView";
-
-// The states that are still sample data. "Loading", "Could not load" and "No sales" are no longer
-// here: they are real now (they come from the API call and from the organizer's own sales).
-type Preview = Exclude<OverviewScenario, "no_sales">;
-
-const PREVIEWS: Record<Preview, string> = {
-  normal: "Normal",
-  not_connected: "No payout account yet",
-  restricted: "Payouts paused by Stripe",
-  disconnected: "Account disconnected",
-  payout_failed: "A payout failed",
-  negative_balance: "Balance below zero",
-  first_payout_held: "New account: first payout held",
-  stale: "Numbers a few minutes old",
-};
-
-function isOverviewPeriod(period: Period): period is OverviewPeriod {
-  return OVERVIEW_PERIODS.some((allowed) => allowed === period);
-}
+  EarningsOverviewView,
+  type BalanceState,
+} from "./EarningsOverviewView";
 
 /**
- * The routed Earnings overview. LIVE (our database, no Stripe): sales, refunded, earnings per day,
- * earnings by event, and the Transactions tab count. STATIC (sample data, marked on screen): the
- * balance, the payout account, the recent payouts, "Paid to your bank" and the Payouts tab count,
- * which need Stripe and are wired in the next steps. The "Preview" picker (marked Static) only
- * switches those sample parts; it goes away when they are wired.
+ * What a part of the overview holds before its own read has answered. None of it is ever shown:
+ * the view draws a part only when that part's state is `ready`, and otherwise draws a skeleton or
+ * "could not load" in its place, so these zeros can never pass for real figures.
+ */
+const NOT_READ: EarningsOverview = {
+  account: {
+    state: "not_connected",
+    scheduleLabel: null,
+    bankLabel: null,
+    disconnectedOn: null,
+    firstPayoutFrom: null,
+  },
+  balance: {
+    availableCents: 0,
+    pendingCents: 0,
+    inTransitCents: 0,
+    nextPayoutAt: null,
+    asOf: new Date(0).toISOString(),
+    owedToPlatformCents: 0,
+  },
+  summary: {
+    salesCents: 0,
+    paymentCount: 0,
+    refundedCents: 0,
+    refundCount: 0,
+    paidToBankCents: 0,
+    payoutCount: 0,
+  },
+  days: [],
+  events: [],
+  recentPayouts: [],
+  failedPayout: null,
+};
+
+/**
+ * The routed Earnings overview. Three reads, each wired and shown on its own, so one slow source
+ * never hides the others:
+ * - LIVE from our database (`useGetEarningsOverview`): sales, refunded, earnings per day and
+ *   earnings by event;
+ * - LIVE from Stripe through our server (`useGetEarningsBalance`): available, pending, in transit,
+ *   what is owed to the platform, the account's state, the payout schedule and the bank;
+ * - LIVE from Stripe through our server (`useGetEarningsPayoutsSummary`): the recent payouts, the
+ *   failed-payout notice and "Paid to your bank".
+ * Nothing on this screen is sample data any more. (The next payout date and the first-payout hold
+ * are left out because Stripe gives no date for them.)
  */
 export function EarningsOverviewScreen() {
-  const [preview, setPreview] = useState<Preview>("normal");
   const [period, setPeriod] = useState<OverviewPeriod>("30_days");
   const live = useGetEarningsOverview(period);
+  const liveBalance = useGetEarningsBalance();
+  const livePayouts = useGetEarningsPayoutsSummary({ period });
+  const now = useNow(60_000);
 
-  const sample = overviewFor(preview);
-  const overview: EarningsOverview = live.data
-    ? {
-        ...sample,
-        summary: { ...sample.summary, ...live.data.summary },
-        days: live.data.days,
-        events: live.data.events,
-        transactionCount: live.data.transactionCount,
-      }
-    : sample;
+  const sales = live.data;
+  const money = liveBalance.data?.balance ?? null;
+  const account = liveBalance.data?.account ?? null;
+  const payouts = livePayouts.data;
+
+  const overview: EarningsOverview = {
+    account:
+      money && account
+        ? {
+            state: account.state,
+            disconnectedOn: account.disconnectedOn,
+            scheduleLabel: account.scheduleLabel,
+            bankLabel: account.bankLabel,
+            // Stripe gives no date for the first held payout or the next one: not shown.
+            firstPayoutFrom: null,
+          }
+        : NOT_READ.account,
+    balance: money
+      ? {
+          availableCents: money.availableCents,
+          pendingCents: money.pendingCents,
+          inTransitCents: money.inTransitCents,
+          owedToPlatformCents: money.owedToPlatformCents,
+          asOf: money.asOf,
+          nextPayoutAt: null,
+        }
+      : NOT_READ.balance,
+    summary: {
+      salesCents: sales?.summary.salesCents ?? 0,
+      paymentCount: sales?.summary.paymentCount ?? 0,
+      refundedCents: sales?.summary.refundedCents ?? 0,
+      refundCount: sales?.summary.refundCount ?? 0,
+      paidToBankCents: payouts?.paidToBankCents ?? 0,
+      payoutCount: payouts?.paidCount ?? 0,
+    },
+    days: sales?.days ?? NOT_READ.days,
+    events: sales?.events ?? NOT_READ.events,
+    recentPayouts: payouts?.recent ?? NOT_READ.recentPayouts,
+    failedPayout: payouts?.failedPayout ?? null,
+  };
+
+  const balanceState: BalanceState = liveBalance.isPending
+    ? "loading"
+    : liveBalance.isError
+      ? "error"
+      : liveBalance.data?.stripe === "unavailable"
+        ? "stripe_unavailable"
+        : "ready";
 
   return (
-    <div className="space-y-4">
-      <StaticPreviewPicker
-        className="mx-auto max-w-6xl"
-        value={preview}
-        options={PREVIEWS}
-        onChange={setPreview}
-      />
-      <EarningsOverviewView
-        state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
-        overview={overview}
-        period={period}
-        onPeriodChange={(next) => {
-          if (isOverviewPeriod(next)) setPeriod(next);
-        }}
-        now={preview === "stale" ? STALE_NOW : SAMPLE_NOW}
-        onRefresh={() => {
-          setPreview("normal");
-          void live.refetch();
-        }}
-        onRetry={() => void live.refetch()}
-      />
-    </div>
+    <EarningsOverviewView
+      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      overview={overview}
+      period={period}
+      onPeriodChange={(next) => {
+        if (isOverviewPeriod(next)) setPeriod(next);
+      }}
+      now={now}
+      onRefresh={() => {
+        void live.refetch();
+        void liveBalance.refetch();
+        void livePayouts.refetch();
+      }}
+      onRetry={() => void live.refetch()}
+      balanceState={balanceState}
+      balanceSource="live"
+      onRetryBalance={() => void liveBalance.refetch()}
+      payoutsState={
+        livePayouts.isPending
+          ? "loading"
+          : livePayouts.isError
+            ? "error"
+            : "ready"
+      }
+      payoutsSource="live"
+      onRetryPayouts={() => void livePayouts.refetch()}
+    />
   );
 }

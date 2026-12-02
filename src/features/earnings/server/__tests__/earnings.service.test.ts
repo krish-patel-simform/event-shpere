@@ -1,5 +1,5 @@
 import { ForbiddenError } from "../../../../core/http/errors";
-import type { RefundRow } from "../earnings.repository";
+import type { PayoutAccountRow, RefundRow } from "../earnings.repository";
 import {
   createEarningsService,
   type EarningsServiceDeps,
@@ -12,18 +12,32 @@ const EVENT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 // 2026-12-03 in India.
 const NOW = new Date("2026-12-03T06:00:00.000Z");
 
-function setup(over: Partial<EarningsServiceDeps["repository"]> = {}) {
+function setup(
+  over: Partial<EarningsServiceDeps["repository"]> = {},
+  gatewayOver: Partial<EarningsServiceDeps["gateway"]> = {},
+) {
   const repository: EarningsServiceDeps["repository"] = {
     findOrganizerId: jest.fn().mockResolvedValue(ORGANIZER_ID),
+    listPayoutAccounts: jest.fn().mockResolvedValue([]),
     listSalesByDay: jest.fn().mockResolvedValue([]),
     listSalesByEvent: jest.fn().mockResolvedValue([]),
     listRefunds: jest.fn().mockResolvedValue([]),
-    countTransactions: jest.fn().mockResolvedValue(0),
     ...over,
+  };
+  const gateway: EarningsServiceDeps["gateway"] = {
+    retrieveBalance: jest
+      .fn()
+      .mockResolvedValue({ availableCents: 0, pendingCents: 0 }),
+    listPayoutsSummary: jest
+      .fn()
+      .mockResolvedValue({ inTransitCents: 0, bankLabel: null }),
+    retrievePayoutSchedule: jest.fn().mockResolvedValue(null),
+    ...gatewayOver,
   };
   return {
     repository,
-    service: createEarningsService({ repository, now: () => NOW }),
+    gateway,
+    service: createEarningsService({ repository, gateway, now: () => NOW }),
   };
 }
 
@@ -98,7 +112,6 @@ describe("earningsService.getOverview", () => {
       ]),
       // A buyer's own cancel: 4,000 back, inside the price, so no fee goes back.
       listRefunds: jest.fn().mockResolvedValue([refund()]),
-      countTransactions: jest.fn().mockResolvedValue(4),
     });
 
     const overview = await service.getOverview(USER, { period: "7_days" });
@@ -137,7 +150,6 @@ describe("earningsService.getOverview", () => {
         netCents: 26_000,
       },
     ]);
-    expect(overview.transactionCount).toBe(4);
   });
 
   it("never takes the platform fee off the organizer when the organizer cancels", async () => {
@@ -200,5 +212,265 @@ describe("earningsService.getOverview", () => {
     const overview = await service.getOverview(USER, { period: "all_time" });
 
     expect(overview.days).toEqual([]);
+  });
+});
+
+// ---- getBalance (Stripe is the gateway, mocked) ---------------------------------------------------
+
+const ACCT_OPEN = "acct_open";
+const ACCT_CLOSED = "acct_closed";
+
+const account = (over: Partial<PayoutAccountRow> = {}): PayoutAccountRow => ({
+  stripeAccountId: ACCT_OPEN,
+  detailsSubmitted: true,
+  transfersEnabled: true,
+  payoutsEnabled: true,
+  disconnectedAt: null,
+  closedAt: null,
+  ...over,
+});
+
+/** A gateway whose answers depend on which account is asked. */
+const byAccount = <T>(answers: Record<string, T | Error>) =>
+  jest.fn(async (id: string) => {
+    const answer = answers[id];
+    if (answer instanceof Error) throw answer;
+    if (answer === undefined) throw new Error("unexpected account");
+    return answer;
+  });
+
+describe("earningsService.getBalance", () => {
+  beforeEach(() => jest.spyOn(console, "error").mockImplementation(() => {}));
+  afterEach(() => jest.restoreAllMocks());
+
+  it("answers 403 for a user with no organizer profile and asks Stripe nothing", async () => {
+    const { service, gateway } = setup({
+      findOrganizerId: jest.fn().mockResolvedValue(null),
+    });
+
+    await expect(service.getBalance(USER)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(gateway.retrieveBalance).not.toHaveBeenCalled();
+  });
+
+  it("says there is nothing to ask when the organizer has no payout account", async () => {
+    const { service, gateway } = setup();
+
+    const result = await service.getBalance(USER);
+
+    expect(result.stripe).toBe("none");
+    expect(result.account.state).toBe("not_connected");
+    expect(result.balance).toMatchObject({
+      availableCents: 0,
+      pendingCents: 0,
+      inTransitCents: 0,
+    });
+    expect(gateway.retrieveBalance).not.toHaveBeenCalled();
+  });
+
+  it("reads the organizer's own account as that account and returns Stripe's figures", async () => {
+    const { service, repository, gateway } = setup(
+      { listPayoutAccounts: jest.fn().mockResolvedValue([account()]) },
+      {
+        retrieveBalance: byAccount({
+          [ACCT_OPEN]: { availableCents: 500, pendingCents: 11_945 },
+        }),
+        listPayoutsSummary: byAccount({
+          [ACCT_OPEN]: {
+            inTransitCents: 100,
+            bankLabel: "STRIPE TEST BANK ••0009",
+          },
+        }),
+        retrievePayoutSchedule: byAccount({
+          [ACCT_OPEN]: {
+            interval: "weekly",
+            weeklyDays: ["friday"],
+            monthlyDays: [],
+          },
+        }),
+      },
+    );
+
+    const result = await service.getBalance(USER);
+
+    expect(repository.listPayoutAccounts).toHaveBeenCalledWith(ORGANIZER_ID);
+    expect(gateway.retrieveBalance).toHaveBeenCalledWith(ACCT_OPEN);
+    expect(result).toEqual({
+      account: {
+        state: "active",
+        disconnectedOn: null,
+        scheduleLabel: "Weekly on Fridays",
+        bankLabel: "STRIPE TEST BANK ••0009",
+      },
+      stripe: "ok",
+      balance: {
+        availableCents: 500,
+        pendingCents: 11_945,
+        inTransitCents: 100,
+        owedToPlatformCents: 0,
+        asOf: NOW.toISOString(),
+      },
+    });
+  });
+
+  it("turns a balance below zero into money owed, and never shows a negative figure", async () => {
+    const { service } = setup(
+      { listPayoutAccounts: jest.fn().mockResolvedValue([account()]) },
+      {
+        retrieveBalance: jest
+          .fn()
+          .mockResolvedValue({ availableCents: -1_200, pendingCents: -300 }),
+      },
+    );
+
+    const { balance } = await service.getBalance(USER);
+
+    expect(balance).toMatchObject({
+      availableCents: 0,
+      pendingCents: 0,
+      owedToPlatformCents: 1_500,
+    });
+  });
+
+  it("is unavailable, with no figures and no zero, when Stripe fails for the open account", async () => {
+    const { service } = setup(
+      { listPayoutAccounts: jest.fn().mockResolvedValue([account()]) },
+      {
+        retrieveBalance: jest.fn().mockRejectedValue(new Error("stripe down")),
+      },
+    );
+
+    const result = await service.getBalance(USER);
+
+    expect(result.stripe).toBe("unavailable");
+    expect(result.balance).toBeNull();
+    // The account's state still comes from our own row.
+    expect(result.account.state).toBe("active");
+  });
+
+  it("keeps the label empty, not the whole balance, when only the schedule fails", async () => {
+    const { service } = setup(
+      { listPayoutAccounts: jest.fn().mockResolvedValue([account()]) },
+      {
+        retrieveBalance: jest
+          .fn()
+          .mockResolvedValue({ availableCents: 700, pendingCents: 0 }),
+        retrievePayoutSchedule: jest
+          .fn()
+          .mockRejectedValue(new Error("settings down")),
+      },
+    );
+
+    const result = await service.getBalance(USER);
+
+    expect(result.stripe).toBe("ok");
+    expect(result.balance?.availableCents).toBe(700);
+    expect(result.account.scheduleLabel).toBeNull();
+  });
+
+  it("adds a closed account's money to the open one's, and asks it without the schedule", async () => {
+    const { service, gateway } = setup(
+      {
+        listPayoutAccounts: jest
+          .fn()
+          .mockResolvedValue([
+            account(),
+            account({ stripeAccountId: ACCT_CLOSED, closedAt: new Date() }),
+          ]),
+      },
+      {
+        retrieveBalance: byAccount({
+          [ACCT_OPEN]: { availableCents: 500, pendingCents: 100 },
+          [ACCT_CLOSED]: { availableCents: 200, pendingCents: 50 },
+        }),
+        listPayoutsSummary: byAccount({
+          [ACCT_OPEN]: { inTransitCents: 0, bankLabel: null },
+          [ACCT_CLOSED]: { inTransitCents: 300, bankLabel: "Old bank ••1111" },
+        }),
+      },
+    );
+
+    const { balance, account: shown } = await service.getBalance(USER);
+
+    expect(balance).toMatchObject({
+      availableCents: 700,
+      pendingCents: 150,
+      inTransitCents: 300,
+    });
+    expect(shown.bankLabel).toBe("Old bank ••1111");
+    expect(gateway.retrievePayoutSchedule).toHaveBeenCalledTimes(1);
+    expect(gateway.retrievePayoutSchedule).toHaveBeenCalledWith(ACCT_OPEN);
+  });
+
+  it("skips a closed account Stripe cannot read, so it does not hide the open account", async () => {
+    const { service } = setup(
+      {
+        listPayoutAccounts: jest
+          .fn()
+          .mockResolvedValue([
+            account(),
+            account({ stripeAccountId: ACCT_CLOSED, closedAt: new Date() }),
+          ]),
+      },
+      {
+        retrieveBalance: byAccount({
+          [ACCT_OPEN]: { availableCents: 500, pendingCents: 0 },
+          [ACCT_CLOSED]: new Error("account_invalid"),
+        }),
+        listPayoutsSummary: byAccount({
+          [ACCT_OPEN]: { inTransitCents: 0, bankLabel: null },
+          [ACCT_CLOSED]: { inTransitCents: 0, bankLabel: null },
+        }),
+      },
+    );
+
+    const result = await service.getBalance(USER);
+
+    expect(result.stripe).toBe("ok");
+    expect(result.balance?.availableCents).toBe(500);
+  });
+
+  it("is unavailable when only a closed account exists and Stripe cannot read it", async () => {
+    const { service } = setup(
+      {
+        listPayoutAccounts: jest
+          .fn()
+          .mockResolvedValue([account({ closedAt: new Date() })]),
+      },
+      {
+        retrieveBalance: jest
+          .fn()
+          .mockRejectedValue(new Error("account_invalid")),
+      },
+    );
+
+    const result = await service.getBalance(USER);
+
+    expect(result.stripe).toBe("unavailable");
+    expect(result.account.state).toBe("not_connected");
+  });
+
+  it("reports a paused account as disconnected, with the day, and still reads its balance", async () => {
+    const pausedAt = new Date("2026-11-20T08:00:00.000Z");
+    const { service, gateway } = setup(
+      {
+        listPayoutAccounts: jest
+          .fn()
+          .mockResolvedValue([account({ disconnectedAt: pausedAt })]),
+      },
+      {
+        retrieveBalance: jest
+          .fn()
+          .mockResolvedValue({ availableCents: 900, pendingCents: 0 }),
+      },
+    );
+
+    const result = await service.getBalance(USER);
+
+    expect(result.account.state).toBe("disconnected");
+    expect(result.account.disconnectedOn).toBe(pausedAt.toISOString());
+    expect(gateway.retrieveBalance).toHaveBeenCalled();
+    expect(result.balance?.availableCents).toBe(900);
   });
 });

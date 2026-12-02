@@ -2,16 +2,21 @@ import "server-only";
 import type { CurrentUser } from "../../../core/auth/server/auth-session";
 // Direct file import: the core/http barrel also pulls in the route wrapper and cookies.
 import { ForbiddenError } from "../../../core/http/errors";
+import { describeError } from "../../../core/http/safe-error";
 import { splitRefund } from "../../../core/money/refund-split";
+import type { EarningsBalanceDto } from "../schemas/earnings-balance.schemas";
 import type {
   EarningsOverviewDto,
   EarningsOverviewQuery,
 } from "../schemas/earnings-overview.schemas";
 import { fillDays, indiaDay, periodStart } from "../utils/earnings-range";
+import { payoutAccountState } from "../utils/payout-account-state";
+import { payoutScheduleLabel } from "../utils/payout-schedule-label";
 import {
   earningsRepository,
   type EarningsRepository,
 } from "./earnings.repository";
+import * as stripeEarningsGateway from "./stripe-earnings.gateway";
 
 type Actor = Pick<CurrentUser, "id">;
 
@@ -22,13 +27,18 @@ export type EarningsServiceDeps = {
     | "listSalesByDay"
     | "listSalesByEvent"
     | "listRefunds"
-    | "countTransactions"
+    | "listPayoutAccounts"
+  >;
+  gateway: Pick<
+    typeof stripeEarningsGateway,
+    "retrieveBalance" | "listPayoutsSummary" | "retrievePayoutSchedule"
   >;
   now?: () => Date;
 };
 
 export function createEarningsService({
   repository,
+  gateway,
   now = () => new Date(),
 }: EarningsServiceDeps) {
   /**
@@ -51,13 +61,11 @@ export function createEarningsService({
     const moment = now();
     const from = periodStart(query.period, moment);
 
-    const [salesByDay, salesByEvent, refunds, transactionCount] =
-      await Promise.all([
-        repository.listSalesByDay(organizerId, from, null),
-        repository.listSalesByEvent(organizerId, from, null),
-        repository.listRefunds(organizerId, from, null),
-        repository.countTransactions(organizerId),
-      ]);
+    const [salesByDay, salesByEvent, refunds] = await Promise.all([
+      repository.listSalesByDay(organizerId, from, null),
+      repository.listSalesByEvent(organizerId, from, null),
+      repository.listRefunds(organizerId, from, null),
+    ]);
 
     // Each refund: its India day, its event, and only the price part.
     const refundParts = refunds.map((refund) => ({
@@ -138,15 +146,139 @@ export function createEarningsService({
       events: [...eventMap.values()].sort(
         (a, b) => b.netCents - a.netCents || a.title.localeCompare(b.title),
       ),
-      transactionCount,
     };
   }
 
-  return { getOverview };
+  /** What one Stripe account answered (the open account also tells its schedule). */
+  type AccountMoney = {
+    availableCents: number;
+    pendingCents: number;
+    inTransitCents: number;
+    bankLabel: string | null;
+    scheduleLabel: string | null;
+  };
+
+  /**
+   * Asks Stripe about ONE account: balance, payouts and (for the open account only) the payout
+   * schedule, in parallel. The balance and the payouts are required; the schedule is only a label,
+   * so its failure leaves the label empty instead of failing the account. Returns null when Stripe
+   * did not answer (logged without data), never a made-up zero.
+   */
+  async function readAccount(
+    stripeAccountId: string,
+    isOpen: boolean,
+  ): Promise<AccountMoney | null> {
+    try {
+      const [balance, payouts, schedule] = await Promise.all([
+        gateway.retrieveBalance(stripeAccountId),
+        gateway.listPayoutsSummary(stripeAccountId),
+        isOpen
+          ? gateway.retrievePayoutSchedule(stripeAccountId).catch((error) => {
+              console.error(
+                "[earnings] Stripe balance settings failed:",
+                describeError(error),
+              );
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+      return {
+        availableCents: balance.availableCents,
+        pendingCents: balance.pendingCents,
+        inTransitCents: payouts.inTransitCents,
+        bankLabel: payouts.bankLabel,
+        scheduleLabel: payoutScheduleLabel(schedule),
+      };
+    } catch (error) {
+      console.error("[earnings] Stripe balance failed:", describeError(error));
+      return null;
+    }
+  }
+
+  /**
+   * Where the signed-in organizer's money is, from Stripe. The account ids come from OUR
+   * `organizer_payout_accounts` rows for this organizer (open and closed: a closed account can
+   * still hold money), never from the request, so nobody can read another organizer's balance.
+   *
+   * - No payout account at all: nothing to ask, `stripe: "none"` and zeros.
+   * - The OPEN account (or every account, when none is open) did not answer: `unavailable`, and
+   *   `balance` is null. A closed account that cannot be read is skipped, because it must not
+   *   hide the open account's real figures.
+   * - Otherwise the figures of all readable accounts are added up. A balance below zero becomes
+   *   "owed to the platform" (refunds that went out before enough sales cleared); the available
+   *   and pending figures themselves never go below zero on screen.
+   */
+  async function getBalance(actor: Actor): Promise<EarningsBalanceDto> {
+    const organizerId = await repository.findOrganizerId(actor.id);
+    if (!organizerId) throw new ForbiddenError();
+
+    const accounts = await repository.listPayoutAccounts(organizerId);
+    const open = accounts.find((row) => row.closedAt === null) ?? null;
+    const asOf = now().toISOString();
+
+    const account = {
+      state: payoutAccountState(open),
+      disconnectedOn: open?.disconnectedAt?.toISOString() ?? null,
+      scheduleLabel: null as string | null,
+      bankLabel: null as string | null,
+    };
+
+    if (accounts.length === 0) {
+      return {
+        account,
+        stripe: "none",
+        balance: {
+          availableCents: 0,
+          pendingCents: 0,
+          inTransitCents: 0,
+          owedToPlatformCents: 0,
+          asOf,
+        },
+      };
+    }
+
+    const results = await Promise.all(
+      accounts.map((row) => readAccount(row.stripeAccountId, row === open)),
+    );
+    const openResult = open ? (results[accounts.indexOf(open)] ?? null) : null;
+    const readable = results.filter(
+      (result): result is AccountMoney => result !== null,
+    );
+    if ((open && !openResult) || readable.length === 0) {
+      return { account, stripe: "unavailable", balance: null };
+    }
+
+    const sum = (pick: (money: AccountMoney) => number) =>
+      readable.reduce((total, money) => total + pick(money), 0);
+    const available = sum((money) => money.availableCents);
+    const pending = sum((money) => money.pendingCents);
+
+    return {
+      account: {
+        ...account,
+        scheduleLabel: openResult?.scheduleLabel ?? null,
+        bankLabel:
+          openResult?.bankLabel ??
+          readable.find((money) => money.bankLabel)?.bankLabel ??
+          null,
+      },
+      stripe: "ok",
+      balance: {
+        availableCents: Math.max(0, available),
+        pendingCents: Math.max(0, pending),
+        inTransitCents: sum((money) => money.inTransitCents),
+        owedToPlatformCents: Math.max(0, -available) + Math.max(0, -pending),
+        asOf,
+      },
+    };
+  }
+
+  return { getOverview, getBalance };
 }
 
 export type EarningsService = ReturnType<typeof createEarningsService>;
 
 export const earningsService = createEarningsService({
   repository: earningsRepository,
+  gateway: stripeEarningsGateway,
 });

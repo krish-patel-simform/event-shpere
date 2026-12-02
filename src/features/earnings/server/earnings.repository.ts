@@ -1,9 +1,10 @@
 import "server-only";
-import { and, eq, gte, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { db } from "../../../db/dbClient";
 import {
   eventRegistrationsTable,
   eventsTable,
+  organizerPayoutAccountsTable,
   organizerProfilesTable,
   paymentsTable,
   refundsTable,
@@ -68,6 +69,38 @@ async function findOrganizerId(userId: string): Promise<string | null> {
     .where(eq(organizerProfilesTable.userId, userId))
     .limit(1);
   return row?.id ?? null;
+}
+
+/** One of the organizer's Stripe accounts (an `acct_...`) and the flags the page needs. */
+export type PayoutAccountRow = {
+  stripeAccountId: string;
+  detailsSubmitted: boolean;
+  transfersEnabled: boolean;
+  payoutsEnabled: boolean;
+  disconnectedAt: Date | null;
+  closedAt: Date | null;
+};
+
+/**
+ * Every Stripe account the organizer has ever had, open and closed: a closed account still holds
+ * the history (and possibly some balance), so a total over "the organizer's money" must include it.
+ * At most one row is open (closed_at is null). Newest first.
+ */
+async function listPayoutAccounts(
+  organizerId: string,
+): Promise<PayoutAccountRow[]> {
+  return db
+    .select({
+      stripeAccountId: organizerPayoutAccountsTable.stripeAccountId,
+      detailsSubmitted: organizerPayoutAccountsTable.detailsSubmitted,
+      transfersEnabled: organizerPayoutAccountsTable.transfersEnabled,
+      payoutsEnabled: organizerPayoutAccountsTable.payoutsEnabled,
+      disconnectedAt: organizerPayoutAccountsTable.disconnectedAt,
+      closedAt: organizerPayoutAccountsTable.closedAt,
+    })
+    .from(organizerPayoutAccountsTable)
+    .where(eq(organizerPayoutAccountsTable.organizerId, organizerId))
+    .orderBy(desc(organizerPayoutAccountsTable.createdAt));
 }
 
 /** Payments per India day: how many, and the sum of their prices. */
@@ -180,34 +213,12 @@ async function listRefunds(
   );
 }
 
-/** Every paid payment plus every confirmed refund of the organizer, all time (the tab count). */
-async function countTransactions(organizerId: string): Promise<number> {
-  const [[payments], [refunds]] = await Promise.all([
-    db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(paymentsTable)
-      .where(paidIn(organizerId, null, null)),
-    db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(refundsTable)
-      .innerJoin(paymentsTable, eq(paymentsTable.id, refundsTable.paymentId))
-      .where(
-        and(
-          eq(paymentsTable.organizerId, organizerId),
-          eq(paymentsTable.currency, "USD"),
-          eq(refundsTable.status, "succeeded"),
-        ),
-      ),
-  ]);
-  return (payments?.total ?? 0) + (refunds?.total ?? 0);
-}
-
 export const earningsRepository = {
   findOrganizerId,
+  listPayoutAccounts,
   listSalesByDay,
   listSalesByEvent,
   listRefunds,
-  countTransactions,
 };
 
 export type EarningsRepository = typeof earningsRepository;

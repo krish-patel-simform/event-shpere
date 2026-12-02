@@ -3,7 +3,7 @@
 import { Receipt } from "lucide-react";
 import type { ReactNode } from "react";
 import { DailyBarChartCard } from "@/src/core/charts/DailyBarChartCard";
-import { Button, Kpi, SourceBadge } from "@/src/core/ui";
+import { Button, Kpi, SourceBadge, type DataSource } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import type { EarningsOverview } from "../types/earnings";
 import {
@@ -15,7 +15,12 @@ import {
   toDailyBars,
   type Period,
 } from "../utils/earnings-view";
+import { BalanceLoading, BalanceUnavailable } from "./BalanceNotice";
 import { BalanceSection } from "./BalanceSection";
+import {
+  RecentPayoutsLoading,
+  RecentPayoutsUnavailable,
+} from "./PayoutsNotice";
 import { EarningsAlerts } from "./EarningsAlerts";
 import { EarningsByEventTable } from "./EarningsByEventTable";
 import { EarningsShell } from "./EarningsShell";
@@ -30,7 +35,23 @@ type Props = {
   now: Date;
   onRefresh: () => void;
   onRetry: () => void;
+  /**
+   * The balance area is read on its own, so it can be loading or unavailable while the sales are
+   * ready. Default `ready` with `static` data (the sample), which is what the tests of this view use.
+   */
+  balanceState?: BalanceState;
+  balanceSource?: DataSource;
+  onRetryBalance?: () => void;
+  /**
+   * The payouts (recent payouts, "Paid to your bank", the failed-payout notice) are read on their
+   * own too. Default `ready` with `static` data (the sample).
+   */
+  payoutsState?: "ready" | "loading" | "error";
+  payoutsSource?: DataSource;
+  onRetryPayouts?: () => void;
 };
+
+export type BalanceState = "ready" | "loading" | "stripe_unavailable" | "error";
 
 function Loading() {
   return (
@@ -86,6 +107,12 @@ export function EarningsOverviewView({
   now,
   onRefresh,
   onRetry,
+  balanceState = "ready",
+  balanceSource = "static",
+  onRetryBalance = onRetry,
+  payoutsState = "ready",
+  payoutsSource = "static",
+  onRetryPayouts = onRetry,
 }: Props) {
   const { summary, days, balance } = overview;
   const noSales = summary.paymentCount === 0;
@@ -97,11 +124,7 @@ export function EarningsOverviewView({
       : PERIOD_LABEL[period];
 
   return (
-    <EarningsShell
-      current="overview"
-      transactionCount={overview.transactionCount}
-      payoutCount={overview.payoutCount}
-    >
+    <EarningsShell current="overview">
       <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-muted">
         Period
         <select
@@ -136,8 +159,24 @@ export function EarningsOverviewView({
 
       {state === "ready" && (
         <>
-          <EarningsAlerts overview={overview} now={now} onRefresh={onRefresh} />
-          <BalanceSection overview={overview} />
+          {balanceState === "ready" && (
+            <>
+              <EarningsAlerts
+                overview={overview}
+                now={now}
+                onRefresh={onRefresh}
+              />
+              <BalanceSection overview={overview} source={balanceSource} />
+            </>
+          )}
+          {balanceState === "loading" && <BalanceLoading />}
+          {(balanceState === "stripe_unavailable" ||
+            balanceState === "error") && (
+            <BalanceUnavailable
+              reason={balanceState === "error" ? "server" : "stripe"}
+              onRetry={onRetryBalance}
+            />
+          )}
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Kpi
@@ -154,9 +193,19 @@ export function EarningsOverviewView({
             />
             <Kpi
               label="Paid to your bank"
-              badge={<SourceBadge source="static" />}
-              value={formatMoney(summary.paidToBankCents)}
-              note={`${summary.payoutCount} payouts reached your bank`}
+              badge={<SourceBadge source={payoutsSource} />}
+              value={
+                payoutsState === "ready"
+                  ? formatMoney(summary.paidToBankCents)
+                  : "—"
+              }
+              note={
+                payoutsState === "ready"
+                  ? `${summary.payoutCount} payouts reached your bank`
+                  : payoutsState === "loading"
+                    ? "Reading your payouts…"
+                    : "Not available right now"
+              }
             />
           </div>
 
@@ -191,21 +240,27 @@ export function EarningsOverviewView({
             </>
           )}
 
-          <RecentPayouts
-            payouts={overview.recentPayouts}
-            nextPayoutNote={
-              balance.nextPayoutAt && balance.availableCents > 0
-                ? `Next payout: ${formatWeekdayDay(balance.nextPayoutAt)}, about ${formatMoney(balance.availableCents)}.`
-                : null
-            }
-          />
+          {payoutsState === "ready" && (
+            <RecentPayouts
+              payouts={overview.recentPayouts}
+              source={payoutsSource}
+              nextPayoutNote={
+                balance.nextPayoutAt && balance.availableCents > 0
+                  ? `Next payout: ${formatWeekdayDay(balance.nextPayoutAt)}, about ${formatMoney(balance.availableCents)}.`
+                  : null
+              }
+            />
+          )}
+          {payoutsState === "loading" && <RecentPayoutsLoading />}
+          {payoutsState === "error" && (
+            <RecentPayoutsUnavailable onRetry={onRetryPayouts} />
+          )}
 
           <p className="text-sm text-muted">
             You receive the price you set. The attendee also pays the platform
             fee on top, and EventSphere keeps it, so it never appears here.
             Pending money becomes available a few days after the payment, and
-            payouts leave on a weekly schedule. Stripe sets both and can change
-            them.
+            payouts leave on the schedule Stripe sets. Stripe can change both.
           </p>
         </>
       )}

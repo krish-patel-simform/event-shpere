@@ -26,7 +26,6 @@ const overview: EarningsOverviewDto = {
   },
   days: [{ date: "2026-12-01", count: 2, amountCents: 10_000 }],
   events: [],
-  transactionCount: 2,
 };
 
 beforeEach(() => {

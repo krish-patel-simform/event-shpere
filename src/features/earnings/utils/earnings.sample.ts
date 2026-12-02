@@ -28,6 +28,12 @@ export const STALE_NOW = new Date("2026-12-01T06:50:00.000Z");
 
 // ---- Payouts -----------------------------------------------------------------------------------
 
+/** A sample payout always knows how many payments and refunds it carried (a live one does not yet). */
+export type SamplePayout = PayoutRow & {
+  paymentCount: number;
+  refundCount: number;
+};
+
 function payout(
   id: string,
   sent: string,
@@ -37,7 +43,7 @@ function payout(
   paymentCount: number,
   refundCount = 0,
   failureMessage: string | null = null,
-): PayoutRow {
+): SamplePayout {
   return {
     id,
     sentAt: iso(sent, "06:00"),
@@ -52,7 +58,7 @@ function payout(
 }
 
 /** The organizer's 13 payouts, newest first (page 1 has 10, page 2 has 3). */
-export const samplePayouts: readonly PayoutRow[] = [
+export const samplePayouts: readonly SamplePayout[] = [
   payout(
     "po_U4Qwb8ygF3kLm",
     "2026-11-27",
@@ -337,7 +343,7 @@ function lineFor(
  * are generated so that they add up exactly to the payout: whole prices until the rest is smaller
  * than one price, then one last line for the rest. A payout that carried a refund lists it too.
  */
-function linesOf(row: PayoutRow): PayoutLine[] {
+function linesOf(row: SamplePayout): PayoutLine[] {
   if (row.id === samplePayouts[0].id) {
     return IN_TRANSIT_LINES.map(([when, who, title, kind, amount], index) =>
       lineFor(index, when, who, title, kind, amount),
@@ -396,7 +402,9 @@ function linesOf(row: PayoutRow): PayoutLine[] {
 }
 
 /** The payout detail for an id, or null when there is no such payout (the 404 state). */
-export function samplePayoutDetail(id: string): PayoutDetail | null {
+export function samplePayoutDetail(
+  id: string,
+): (PayoutDetail & { lines: readonly PayoutLine[] }) | null {
   const row = samplePayouts.find((candidate) => candidate.id === id);
   if (!row) return null;
   return {
@@ -508,8 +516,6 @@ export const sampleOverview: EarningsOverview = {
   events: sampleEventEarnings,
   recentPayouts: samplePayouts.slice(0, 4),
   failedPayout: null,
-  transactionCount: sampleTransactions.length,
-  payoutCount: samplePayouts.length,
 };
 
 /** The situations OrgEarningsStates shows, as changes to the normal overview. */
@@ -551,8 +557,6 @@ export function overviewFor(scenario: OverviewScenario): EarningsOverview {
         days: [],
         events: [],
         recentPayouts: [],
-        transactionCount: 0,
-        payoutCount: 0,
       };
     case "restricted":
       return {
@@ -601,7 +605,6 @@ export function overviewFor(scenario: OverviewScenario): EarningsOverview {
           nextPayoutAt: null,
         },
         recentPayouts: [],
-        payoutCount: 0,
       };
     case "no_sales":
       return {

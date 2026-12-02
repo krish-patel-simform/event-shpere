@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Card, SourceBadge } from "@/src/core/ui";
+import { Card, SourceBadge, type DataSource } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import { EARNINGS_ROUTES, payoutPath } from "../routes";
 import type { PayoutRow } from "../types/earnings";
@@ -10,8 +10,11 @@ import { PayoutStatusBadge } from "./StatusBadges";
 export function RecentPayouts({
   payouts,
   nextPayoutNote,
+  source = "static",
 }: {
   payouts: readonly PayoutRow[];
+  /** `live` once the payouts come from Stripe, `static` while they are sample data. */
+  source?: DataSource;
   /** "Next payout: Fri 4 Dec, about $8,395." or empty. */
   nextPayoutNote: string | null;
 }) {
@@ -20,7 +23,7 @@ export function RecentPayouts({
       title="Recent payouts"
       action={
         <div className="flex items-center gap-3">
-          <SourceBadge source="static" />
+          <SourceBadge source={source} />
           <Link
             href={EARNINGS_ROUTES.payouts}
             className="text-sm font-semibold text-link hover:underline"

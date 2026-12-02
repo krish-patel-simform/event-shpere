@@ -37,7 +37,6 @@ describe("earningsOverviewResponseSchema", () => {
     },
     days: [{ date: "2026-12-01", count: 1, amountCents: -50 }],
     events: [],
-    transactionCount: 1,
   };
 
   it("accepts a day below zero (refunds are bigger than sales)", () => {

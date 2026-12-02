@@ -12,7 +12,9 @@ import {
   cn,
   DescriptionList,
   NumberedPagination,
+  SourceBadge,
   Timeline,
+  type DataSource,
   type TimelineItem,
 } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
@@ -35,10 +37,11 @@ type Props = {
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
   onRetry: () => void;
+  /** `live` once the payout comes from Stripe, `static` while it is sample data. */
+  source?: DataSource;
 };
 
 const TH = "px-4 py-2.5 font-semibold";
-const DAY = 24 * 60 * 60 * 1000;
 
 function Message({
   title,
@@ -69,12 +72,10 @@ function progressOf(
     { title: "Payout created", detail: formatDayTime(createdAt), done: true },
   ];
   if (payout.status === "failed") {
+    // Stripe does not give the moment the bank refused it, so no date is made up for this step.
     items.push(
       {
         title: "Bank could not accept it",
-        detail: formatDay(
-          new Date(new Date(payout.sentAt).getTime() + 2 * DAY).toISOString(),
-        ),
         done: true,
       },
       {
@@ -123,6 +124,7 @@ export function PayoutDetailView({
   onPageChange,
   onPageSizeChange,
   onRetry,
+  source = "static",
 }: Props) {
   const back = (
     <Link
@@ -178,6 +180,7 @@ export function PayoutDetailView({
           pageSize={pageSize}
           onPageChange={onPageChange}
           onPageSizeChange={onPageSizeChange}
+          source={source}
         />
       )}
     </div>
@@ -190,14 +193,19 @@ function PayoutDetailBody({
   pageSize,
   onPageChange,
   onPageSizeChange,
+  source,
 }: {
   detail: PayoutDetail;
   page: number;
   pageSize: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
+  source: DataSource;
 }) {
-  const { payout, lines } = detail;
+  const { payout } = detail;
+  // null = the payments inside the payout cannot be read yet: say so, show no made-up lines.
+  const linesKnown = detail.lines !== null;
+  const lines = detail.lines ?? [];
   const payments = lines.filter((line) => line.kind === "payment");
   const refunds = lines.filter((line) => line.kind === "refund");
   const sum = (rows: typeof lines) =>
@@ -235,7 +243,7 @@ function PayoutDetailBody({
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Summary">
+        <Card title="Summary" action={<SourceBadge source={source} />}>
           <DescriptionList
             items={[
               { label: "Amount", value: formatMoney(payout.amountCents) },
@@ -252,17 +260,19 @@ function PayoutDetailBody({
               },
               {
                 label: "Transactions",
-                value: `${payments.length} payments, ${refunds.length} refunds`,
+                value: linesKnown
+                  ? `${payments.length} payments, ${refunds.length} refunds`
+                  : "—",
               },
             ]}
           />
         </Card>
-        <Card title="Progress">
+        <Card title="Progress" action={<SourceBadge source={source} />}>
           <Timeline
             items={progressOf(payout, detail.createdAt, detail.sentToBankAt)}
             strongTitles
           />
-          {payout.status === "failed" && (
+          {payout.status === "failed" && linesKnown && (
             <p className="mt-3 text-sm text-muted">
               The {lines.length} transactions inside it are listed below as
               before.
@@ -271,92 +281,106 @@ function PayoutDetailBody({
         </Card>
       </div>
 
-      <Card
-        title="Included in this payout"
-        description={`${lines.length} transactions that add up to ${formatMoney(sum(lines))}`}
-        flush
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
-              <tr>
-                <th scope="col" className={TH}>
-                  Date
-                </th>
-                <th scope="col" className={TH}>
-                  Description
-                </th>
-                <th scope="col" className={TH}>
-                  Type
-                </th>
-                <th scope="col" className={cn(TH, "text-right")}>
-                  Amount
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {pageLines.map((line) => (
-                <tr key={line.id} className="border-t border-line align-top">
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <div className="font-semibold">
-                      {formatDay(line.occurredAt)}
-                    </div>
-                    <div className="text-muted">
-                      {formatTime(line.occurredAt)}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="font-semibold">{line.who}</div>
-                    <div className="text-muted">
-                      {line.itemKind === "session_seat"
-                        ? `Session seat · ${line.title} · ${line.eventTitle}`
-                        : `Event ticket · ${line.eventTitle}`}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    {line.kind === "refund" ? "Refund" : "Payment"}
-                  </td>
-                  <td
-                    className={cn(
-                      "whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums",
-                      line.amountCents > 0 ? "text-success" : "text-danger",
-                    )}
-                  >
-                    {line.amountCents > 0 ? "+" : "−"}
-                    {formatMoney(Math.abs(line.amountCents))}
-                  </td>
+      {!linesKnown && (
+        <Card
+          title="Included in this payout"
+          action={<SourceBadge source="static" />}
+        >
+          <p className="py-8 text-center text-muted">
+            The payments and refunds inside this payout are not shown yet. The
+            amount above is what Stripe sent to your bank.
+          </p>
+        </Card>
+      )}
+
+      {linesKnown && (
+        <Card
+          title="Included in this payout"
+          description={`${lines.length} transactions that add up to ${formatMoney(sum(lines))}`}
+          flush
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
+                <tr>
+                  <th scope="col" className={TH}>
+                    Date
+                  </th>
+                  <th scope="col" className={TH}>
+                    Description
+                  </th>
+                  <th scope="col" className={TH}>
+                    Type
+                  </th>
+                  <th scope="col" className={cn(TH, "text-right")}>
+                    Amount
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex flex-wrap gap-x-8 gap-y-1 border-t border-line bg-surface-subtle px-5 py-3 text-sm">
-          <span>
-            Payments{" "}
-            <b className="tabular-nums">{formatMoney(sum(payments))}</b> (
-            {payments.length})
-          </span>
-          <span>
-            Refunds{" "}
-            <b className="tabular-nums">
-              {formatMoney(Math.abs(sum(refunds)))}
-            </b>{" "}
-            ({refunds.length})
-          </span>
-          <span>
-            Payout total{" "}
-            <b className="tabular-nums">{formatMoney(sum(lines))}</b>
-          </span>
-        </div>
-        <NumberedPagination
-          page={page}
-          pageSize={pageSize}
-          total={lines.length}
-          itemCount={pageLines.length}
-          onPageChange={onPageChange}
-          onPageSizeChange={onPageSizeChange}
-        />
-      </Card>
+              </thead>
+              <tbody>
+                {pageLines.map((line) => (
+                  <tr key={line.id} className="border-t border-line align-top">
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="font-semibold">
+                        {formatDay(line.occurredAt)}
+                      </div>
+                      <div className="text-muted">
+                        {formatTime(line.occurredAt)}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold">{line.who}</div>
+                      <div className="text-muted">
+                        {line.itemKind === "session_seat"
+                          ? `Session seat · ${line.title} · ${line.eventTitle}`
+                          : `Event ticket · ${line.eventTitle}`}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {line.kind === "refund" ? "Refund" : "Payment"}
+                    </td>
+                    <td
+                      className={cn(
+                        "whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums",
+                        line.amountCents > 0 ? "text-success" : "text-danger",
+                      )}
+                    >
+                      {line.amountCents > 0 ? "+" : "−"}
+                      {formatMoney(Math.abs(line.amountCents))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap gap-x-8 gap-y-1 border-t border-line bg-surface-subtle px-5 py-3 text-sm">
+            <span>
+              Payments{" "}
+              <b className="tabular-nums">{formatMoney(sum(payments))}</b> (
+              {payments.length})
+            </span>
+            <span>
+              Refunds{" "}
+              <b className="tabular-nums">
+                {formatMoney(Math.abs(sum(refunds)))}
+              </b>{" "}
+              ({refunds.length})
+            </span>
+            <span>
+              Payout total{" "}
+              <b className="tabular-nums">{formatMoney(sum(lines))}</b>
+            </span>
+          </div>
+          <NumberedPagination
+            page={page}
+            pageSize={pageSize}
+            total={lines.length}
+            itemCount={pageLines.length}
+            onPageChange={onPageChange}
+            onPageSizeChange={onPageSizeChange}
+          />
+        </Card>
+      )}
     </>
   );
 }

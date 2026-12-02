@@ -15,6 +15,11 @@ export const OVERVIEW_PERIODS = [
 ] as const;
 export type OverviewPeriod = (typeof OVERVIEW_PERIODS)[number];
 
+/** Narrows a period the screen holds (which also knows "custom") to one the server can answer. */
+export function isOverviewPeriod(period: string): period is OverviewPeriod {
+  return OVERVIEW_PERIODS.some((allowed) => allowed === period);
+}
+
 export const earningsOverviewQuerySchema = z.object({
   period: z.enum(OVERVIEW_PERIODS).default("30_days"),
 });
@@ -51,8 +56,6 @@ export const earningsOverviewResponseSchema = z.object({
       netCents: cents,
     }),
   ),
-  /** Every payment and refund of the organizer, all time: the count on the Transactions tab. */
-  transactionCount: count,
 });
 export type EarningsOverviewDto = z.infer<
   typeof earningsOverviewResponseSchema

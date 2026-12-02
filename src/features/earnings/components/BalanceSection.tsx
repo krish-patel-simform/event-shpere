@@ -1,5 +1,11 @@
 import Link from "next/link";
-import { buttonStyles, Card, Kpi, SourceBadge } from "@/src/core/ui";
+import {
+  buttonStyles,
+  Card,
+  Kpi,
+  SourceBadge,
+  type DataSource,
+} from "@/src/core/ui";
 import { formatMoney, PAYMENT_ROUTES } from "@/src/features/payments";
 import type { EarningsOverview } from "../types/earnings";
 import { formatShortDay, formatWeekdayDay } from "../utils/earnings-view";
@@ -18,9 +24,15 @@ function availableNote(overview: EarningsOverview): string {
   if (account.firstPayoutFrom)
     return `First payout from ${formatShortDay(account.firstPayoutFrom)}`;
   if (balance.nextPayoutAt) {
-    return `Next payout ${formatWeekdayDay(balance.nextPayoutAt)} · to ${account.bankLabel}`;
+    return `Next payout ${formatWeekdayDay(balance.nextPayoutAt)}${account.bankLabel ? ` · to ${account.bankLabel}` : ""}`;
   }
-  return "";
+  // No exact date (Stripe does not give one): say how often, and where, when known.
+  return [
+    account.scheduleLabel ? `${account.scheduleLabel} payouts` : null,
+    account.bankLabel ? `to ${account.bankLabel}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
@@ -28,7 +40,14 @@ function availableNote(overview: EarningsOverview): string {
  * and what is already on its way to the bank. These are Stripe's own balance figures for the
  * organizer's connected account, so they do not depend on the period chosen above.
  */
-export function BalanceSection({ overview }: { overview: EarningsOverview }) {
+export function BalanceSection({
+  overview,
+  source = "static",
+}: {
+  overview: EarningsOverview;
+  /** `live` once the figures come from Stripe, `static` while they are sample data. */
+  source?: DataSource;
+}) {
   const { account, balance } = overview;
   const action =
     account.state === "not_connected" || account.state === "disconnected"
@@ -42,7 +61,7 @@ export function BalanceSection({ overview }: { overview: EarningsOverview }) {
       <Card>
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
           Available to pay out
-          <SourceBadge source="static" />
+          <SourceBadge source={source} />
         </p>
         <p className="mt-1 text-4xl font-semibold tabular-nums">
           {formatMoney(balance.availableCents)}
@@ -66,7 +85,7 @@ export function BalanceSection({ overview }: { overview: EarningsOverview }) {
 
       <Card
         title="Where your money is"
-        action={<SourceBadge source="static" />}
+        action={<SourceBadge source={source} />}
       >
         <div className="grid gap-3 sm:grid-cols-3">
           <Kpi
@@ -81,7 +100,7 @@ export function BalanceSection({ overview }: { overview: EarningsOverview }) {
           <Kpi
             label="Pending"
             value={formatMoney(balance.pendingCents)}
-            note="Arrives in 1 to 3 days"
+            note="Held for a few days"
           />
           <Kpi
             label="In transit"
