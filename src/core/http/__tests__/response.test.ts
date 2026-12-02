@@ -1,4 +1,10 @@
-import { errorResponse, ok, paginated, PER_USER_HEADERS } from "../response";
+import {
+  cursorPaginated,
+  errorResponse,
+  ok,
+  paginated,
+  PER_USER_HEADERS,
+} from "../response";
 
 const meta = { page: 1, pageSize: 10, total: 2 };
 
@@ -25,6 +31,34 @@ describe("paginated", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: ["a", "b"], meta });
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("Vary")).toBe("Cookie");
+  });
+});
+
+describe("cursorPaginated", () => {
+  const cursorMeta = {
+    pageSize: 10,
+    hasNext: true,
+    hasPrevious: false,
+    nextCursor: "txn_1",
+    previousCursor: "txn_0",
+  };
+
+  it("answers 200 with { data, meta } whose meta has no page number and no total", async () => {
+    const res = cursorPaginated(["a", "b"], cursorMeta);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: ["a", "b"], meta: cursorMeta });
+  });
+
+  it("adds the headers it is given, without changing the body or the status", async () => {
+    const res = cursorPaginated(["a"], cursorMeta, {
+      headers: PER_USER_HEADERS,
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: ["a"], meta: cursorMeta });
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.get("Vary")).toBe("Cookie");
   });
