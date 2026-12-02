@@ -1,0 +1,207 @@
+"use client";
+
+import { Receipt } from "lucide-react";
+import type { ReactNode } from "react";
+import { DailyBarChartCard } from "@/src/core/charts/DailyBarChartCard";
+import { Button, Kpi } from "@/src/core/ui";
+import { formatMoney } from "@/src/features/payments";
+import type { EarningsOverview } from "../types/earnings";
+import {
+  formatCalendarDay,
+  formatWeekdayDay,
+  PERIOD_LABEL,
+  periodPhrase,
+  sumOfDays,
+  toDailyBars,
+  type Period,
+} from "../utils/earnings-view";
+import { BalanceSection } from "./BalanceSection";
+import { EarningsAlerts } from "./EarningsAlerts";
+import { EarningsByEventTable } from "./EarningsByEventTable";
+import { EarningsShell } from "./EarningsShell";
+import { RecentPayouts } from "./RecentPayouts";
+
+type Props = {
+  state: "ready" | "loading" | "error";
+  overview: EarningsOverview;
+  period: Period;
+  onPeriodChange: (period: Period) => void;
+  /** The moment "numbers may be a few minutes old" is measured against; tests pass a fixed one. */
+  now: Date;
+  onRefresh: () => void;
+  onRetry: () => void;
+};
+
+function Loading() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading earnings"
+      className="space-y-4 motion-reduce:animate-none"
+    >
+      <div className="h-32 animate-pulse rounded-lg bg-surface-subtle" />
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[0, 1, 2].map((tile) => (
+          <div
+            key={tile}
+            className="h-24 animate-pulse rounded-lg bg-surface-subtle"
+          />
+        ))}
+      </div>
+      <div className="h-64 animate-pulse rounded-lg bg-surface-subtle" />
+      <p className="sr-only">Loading earnings…</p>
+    </div>
+  );
+}
+
+function Message({
+  title,
+  text,
+  action,
+}: {
+  title: string;
+  text: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-lg border border-line bg-surface px-5 py-12 text-center">
+      <Receipt aria-hidden="true" className="size-8 text-brand" />
+      <p className="text-base font-semibold">{title}</p>
+      <p className="max-w-md text-muted">{text}</p>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * The organizer's Earnings overview: where the money is (Stripe's balance), what was sold in the
+ * chosen period, earnings per day and per event, and the latest payouts. The balance and the
+ * payouts do not depend on the period; the sales figures, the chart and the event table do.
+ */
+export function EarningsOverviewView({
+  state,
+  overview,
+  period,
+  onPeriodChange,
+  now,
+  onRefresh,
+  onRetry,
+}: Props) {
+  const { summary, days, balance } = overview;
+  const noSales = summary.paymentCount === 0;
+  const first = days[0];
+  const last = days[days.length - 1];
+  const rangeLabel =
+    first && last
+      ? `${formatCalendarDay(first.date)} – ${formatCalendarDay(last.date)}`
+      : PERIOD_LABEL[period];
+
+  return (
+    <EarningsShell
+      current="overview"
+      transactionCount={overview.transactionCount}
+      payoutCount={overview.payoutCount}
+    >
+      <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-muted">
+        Period
+        <select
+          value={period}
+          onChange={(event) => onPeriodChange(event.target.value as Period)}
+          className="rounded-md border border-field bg-surface px-3 py-2.5 text-sm font-normal text-foreground"
+        >
+          {(Object.keys(PERIOD_LABEL) as Period[]).map((key) => (
+            <option key={key} value={key}>
+              {PERIOD_LABEL[key]}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {state === "loading" && <Loading />}
+
+      {state === "error" && (
+        <Message
+          title="We could not load your earnings"
+          text="Your money is not affected. Check your connection and try again."
+          action={
+            <Button variant="secondary" onClick={onRetry}>
+              Try again
+            </Button>
+          }
+        />
+      )}
+
+      {state === "ready" && (
+        <>
+          <EarningsAlerts overview={overview} now={now} onRefresh={onRefresh} />
+          <BalanceSection overview={overview} />
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Kpi
+              label={`Sales, ${periodPhrase(period)}`}
+              value={formatMoney(summary.salesCents)}
+              note={`${summary.paymentCount} payments for tickets and seats`}
+            />
+            <Kpi
+              label="Refunded"
+              value={formatMoney(summary.refundedCents)}
+              note={`${summary.refundCount} refunds, in full or in part`}
+            />
+            <Kpi
+              label="Paid to your bank"
+              value={formatMoney(summary.paidToBankCents)}
+              note={`${summary.payoutCount} payouts reached your bank`}
+            />
+          </div>
+
+          {noSales ? (
+            <Message
+              title={`No sales in ${periodPhrase(period)}`}
+              text="Your balance and payouts do not depend on the period. Try a longer period to see earlier sales."
+              action={
+                <Button
+                  variant="secondary"
+                  onClick={() => onPeriodChange("30_days")}
+                >
+                  Show last 30 days
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              <DailyBarChartCard
+                title="Earnings per day"
+                description={`After refunds · ${rangeLabel} · ${formatMoney(sumOfDays(days))} in total`}
+                bars={toDailyBars(days)}
+                amountHeading="Earned"
+                formatAmount={formatMoney}
+                ariaLabel={`Earnings per day, ${rangeLabel}`}
+              />
+              <EarningsByEventTable
+                events={overview.events}
+                rangeLabel={rangeLabel}
+              />
+            </>
+          )}
+
+          <RecentPayouts
+            payouts={overview.recentPayouts}
+            nextPayoutNote={
+              balance.nextPayoutAt && balance.availableCents > 0
+                ? `Next payout: ${formatWeekdayDay(balance.nextPayoutAt)}, about ${formatMoney(balance.availableCents)}.`
+                : null
+            }
+          />
+
+          <p className="text-sm text-muted">
+            You receive the price you set. The attendee also pays the platform
+            fee on top, and EventSphere keeps it, so it never appears here.
+            Pending money becomes available a few days after the payment, and
+            payouts leave on a weekly schedule. Stripe sets both and can change
+            them.
+          </p>
+        </>
+      )}
+    </EarningsShell>
+  );
+}
