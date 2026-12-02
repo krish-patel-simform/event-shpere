@@ -16,14 +16,15 @@ something here no longer matches.
 Updated 2026-11-26. Other Stripe documents: [payments-schema.md](payments-schema.md) (tables),
 [payment-refund-flow.md](payment-refund-flow.md) (refund rules).
 
-| Part                                           | Status          | Notes                                                                 |
-| ---------------------------------------------- | --------------- | --------------------------------------------------------------------- |
-| A. Connect payout accounts (PAY-1)             | **Done**        | See "Part A" below. Replace and the payments-waiting 409 still to try |
-| A2. Customer and saved cards (PAY-2)           | **Done**        | See "Part A2" below. Not yet tried in a browser against real Stripe   |
-| B. Platform fee (REG-8)                        | Done, not tried | Admin page and API done; public read `GET /api/platform-fee` added    |
-| C. Payment flow: topics 1 to 10 (REG-5, REG-6) | Todo            | Starts with topic 2 (`payments` table already exists) and topic 5     |
-| D. Cancel, refund, history: topics 11 and 13   | Todo            | Needs the payout account to be connected (refunds reverse transfers)  |
-| E. Live push, deploy, monitoring: 12 and 16    | Todo            | Register the Vercel webhook destinations at deploy time               |
+| Part                                           | Status             | Notes                                                                              |
+| ---------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------- |
+| A. Connect payout accounts (PAY-1)             | **Done**           | See "Part A" below. Replace and the payments-waiting 409 still to try              |
+| A2. Customer and saved cards (PAY-2)           | **Done**           | See "Part A2" below. Not yet tried in a browser against real Stripe                |
+| B. Platform fee (REG-8)                        | Done, not tried    | Admin page and API done; public read `GET /api/platform-fee` added                 |
+| C. Payment flow: topics 1 to 10 (REG-5, REG-6) | Todo               | Starts with topic 2 (`payments` table already exists) and topic 5                  |
+| D. Cancel, refund, history: topics 11 and 13   | Todo               | Needs the payout account to be connected (refunds reverse transfers)               |
+| E. Live push, deploy, monitoring: 12 and 16    | Todo               | Register the Vercel webhook destinations at deploy time                            |
+| F. Earnings, revenue and payouts (Phase 3)     | UI built, API todo | Organizer `/organizer/earnings`, admin `/admin/revenue`, sample data. Topics below |
 
 ## Part A: Connect payout accounts (PAY-1), completed
 
@@ -132,6 +133,151 @@ stripe_customer_id = … WHERE stripe_customer_id IS NULL`. The loser of a race 
 **Two webhook destinations in total.** Part A uses the thin-event one above. Part C adds a second,
 snapshot one for payment events (`/api/webhooks/stripe-payment`, topic 9; env
 `STRIPE_PAYMENT_WEBHOOK_SECRET`), each with its own `whsec_`.
+
+## Part F: Earnings, revenue and payouts (Phase 3), topics to learn
+
+Written 2026-12-01. The screens exist on sample data (feature `earnings` for the organizer,
+`platform-revenue` for the admin). The API is NOT built: the user wants to understand Balance and
+Balance transactions first. Every link below was fetched on 2026-12-01; where a page did not say
+something, it is listed under "Not stated: verify in test mode", never assumed.
+
+**Three objects, in one picture.** A **Balance** says how much money an account has right now
+(`available`, `pending`). A **Balance transaction** is one line in that account's ledger (a charge,
+a fee, a transfer, a refund, a payout), so the balance is the sum of its lines. A **Payout** is a
+transfer from a Stripe balance to a bank account; it is itself a line in the ledger and carries every
+line that became available since the previous one. There are TWO ledgers: the **platform's** (EventSphere:
+charge, `application_fee`, `transfer` out, Stripe's fee) and each **organizer's connected account** (the
+money received and its payouts). A call is made on the platform by default and on an organizer by adding
+the `Stripe-Account: acct_...` header.
+
+| Screen                                                                    | Where its numbers come from                                                                   |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Organizer: sales, refunded, earnings per day, earnings by event           | OUR `payments` and `refunds` tables (the price, never the platform fee)                       |
+| Organizer: available, pending, in transit                                 | Stripe **Balance** of the connected account                                                   |
+| Organizer: Transactions tab (and "pending / available / paid out")        | Stripe **balance transactions** of the connected account                                      |
+| Organizer: Payouts tab, payout detail, its status                         | Stripe **payouts** of the connected account, and balance transactions filtered by that payout |
+| Admin: fees collected and returned, volume, top organizers, per-day chart | OUR tables (the fee saved on each payment)                                                    |
+| Admin: Stripe processing cost                                             | The fee on each charge's Stripe **balance transaction**                                       |
+| Admin: platform balance, in transit, payouts to the platform bank         | Stripe **Balance** and **payouts** of the PLATFORM account                                    |
+| Admin: "Matches Stripe"                                                   | A nightly job comparing our totals with Stripe's                                              |
+
+### F1. Balance (both)
+
+`available` and `pending` are arrays with one entry per currency; there is also `connect_reserved`,
+`instant_available` and others. The organizer's "Available to pay out" and "Pending" are the connected
+account's balance; the admin's "Platform balance" is the platform's.
+
+- Balance object: https://docs.stripe.com/api/balance/balance_object
+- Retrieve balance (it answers for whoever authenticated the request): https://docs.stripe.com/api/balance/balance_retrieve
+- Calling as a connected account, `Stripe-Account` header: https://docs.stripe.com/connect/authentication
+- Platform vs connected balances, negative balances, who carries losses (`losses_collector`):
+  https://docs.stripe.com/connect/account-balances
+
+### F2. Balance transactions (both): the ledger
+
+Fields we use: `amount`, `fee`, `fee_details`, `net`, `type`, `status` (`available` or `pending`),
+`available_on` (the day pending money becomes available), `created`, `source`, `currency`,
+`exchange_rate`. The `type` values that matter here: `charge`, `application_fee`,
+`application_fee_refund`, `transfer`, `transfer_failure`, `transfer_refund`, `payment_refund`, `refund`,
+`stripe_fee`, `payout`, `reserve_transaction`. List filters: `payout`, `source`, `type`, `created`, `currency`.
+
+- Object and all types: https://docs.stripe.com/api/balance_transactions/object
+- List (filters, paging 1 to 100): https://docs.stripe.com/api/balance_transactions/list
+- What each type means: https://docs.stripe.com/reports/balance-transaction-types
+- Admin's "Stripe cost" per payment: the charge's `balance_transaction` (its `fee`). Charge object:
+  https://docs.stripe.com/api/charges/object
+
+### F3. Payouts (both)
+
+The **status** is one of `pending`, `in_transit`, `paid`, `failed`, `canceled` (the screens show In
+transit, Paid and Failed). Also `arrival_date` ("Arrives Wed 2 Dec", adjusted for weekends), `automatic`,
+`method`, `type`, `destination` (the bank), `failure_code` and `failure_message` (only on a failed one),
+`balance_transaction`, `reconciliation_status`. Listing filters: `status` (`in_transit` is not a filter
+value), `arrival_date`, `created`, `destination`.
+
+- Payout object and statuses: https://docs.stripe.com/api/payouts/object
+- List payouts: https://docs.stripe.com/api/payouts/list
+- How payouts work: https://docs.stripe.com/payouts
+- Connected-account payouts (daily rolling, who schedules, events): https://docs.stripe.com/connect/payouts-connected-accounts
+- Negative balances block payouts: https://docs.stripe.com/connect/account-balances
+
+### F4. The payments inside one payout (organizer's payout detail, admin's "Lines")
+
+`GET /v1/balance_transactions?payout=po_...`, with `Stripe-Account` for an organizer. **Stripe says this
+works only for AUTOMATIC payouts** ("This only works for the connected account's automatic payouts");
+a manual payout must be reconciled by the platform. A restricted key needs `balance_read` (and
+`application_fee_read` to expand the source of fee lines).
+
+- Payout reconciliation: https://docs.stripe.com/payouts/reconciliation
+- Reports (nightly "Matches Stripe", CSV exports): https://docs.stripe.com/reports/payout-reconciliation
+
+### F5. Payout schedule ("Weekly on Fridays")
+
+For Accounts v2 the schedule lives in **Balance Settings**, `payments.payouts.schedule` (`interval`:
+manual, daily, weekly, monthly), not in `settings.payouts` of v1. For accounts with the Express dashboard
+the platform can schedule automatic payouts.
+
+- https://docs.stripe.com/connect/manage-payout-schedule
+
+### F6. Fees and transfers of a destination charge (admin's fee and the organizer's amount)
+
+One payment is one **destination charge** on the platform: the whole charge goes to the connected
+account's pending balance, the `application_fee_amount` is moved to the platform, and Stripe's processing
+fee comes out of the platform balance. Our refunds already use `reverse_transfer` and `refund_application_fee`.
+
+- Destination charges, fee flow and refunds: https://docs.stripe.com/connect/destination-charges
+- Application Fee object (`amount`, `amount_refunded`, `refunded`): https://docs.stripe.com/api/application_fees/object
+- Transfer object (`amount`, `amount_reversed`, `reversed`, `destination_payment`): https://docs.stripe.com/api/transfers/object
+
+### F7. Webhooks for payouts and balance
+
+`payout.created`, `payout.updated`, `payout.paid`, `payout.failed`, `payout.canceled`,
+`payout.reconciliation_completed` (when the lines of an automatic payout can be queried) and
+`balance.available` (not fired for negative transactions) exist. An organizer's payout events need a
+destination on the **Connected accounts** scope; the platform's own on **Your account**. For Accounts v2,
+payouts send only these v1 events (no v2 equivalent). Our existing thin-event endpoint is for account
+changes; payout events need a second, snapshot endpoint.
+
+- Event types: https://docs.stripe.com/api/events/types
+- Connect webhooks, scopes: https://docs.stripe.com/connect/webhooks
+
+### F8. Currency and exchange rate
+
+The platform is US and charges in USD (earlier test payments were INR). If the charge currency differs
+from the settlement currency Stripe converts it; the balance transaction carries `exchange_rate`.
+
+- https://docs.stripe.com/currencies
+
+### F9. Testing payouts
+
+Test bank-account numbers that make a payout fail, and how to trigger one, are on the Connect testing
+page. Warning from that page: a connected account created in LIVE mode with Accounts v2 exists only in
+live mode, and a sandbox key cannot call it, including with the `Stripe-Account` header.
+
+- https://docs.stripe.com/connect/testing
+
+### Not stated by the Stripe pages: verify in test mode before building
+
+1. Whether the Balance and Payouts APIs accept `Stripe-Account` for an account created through Accounts
+   v2 with only the **recipient** configuration (the docs show the header for Balance and for balance
+   transactions, not for Payouts and not for recipient-only v2).
+2. Whether a recipient-only v2 account may have its payout schedule set by the platform (the page says
+   platforms that manage fraud and dispute liability or have platform controls can).
+3. Which balance-transaction type the connected account shows for the destination payment (the docs
+   give no per-account table; the platform side is `charge`, `application_fee`, `transfer`, `stripe_fee`).
+4. The full list of payout `failure_code` values (the failures URL serves the Payout object page).
+5. Whether Express accounts count in `connect_reserved`.
+6. What the Balance and payouts look like in test mode right after a test payment (availability delay).
+
+### Decisions to make with the user before the API (Phase 3)
+
+- Read Stripe live on each page load, or store payouts and balance-transaction snapshots in our
+  database (faster, searchable, needs webhooks and a backfill)? The screens already show "numbers from
+  11:42" and "Stripe is not answering", which suit a cache.
+- Our own ids in URLs: the design shows `po_...` ids; the payments docs say a DTO never carries a Stripe id.
+- Exports (CSV) and the nightly reconciliation job: Phase 3 or later.
+
+---
 
 ## The flow in one picture
 
