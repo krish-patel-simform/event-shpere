@@ -1,5 +1,4 @@
 import {
-  HISTORY_PAGE_SIZES,
   type HistoryItemKind,
   type HistoryLineStatus,
   type HistoryRefundReason,
@@ -12,8 +11,6 @@ import {
 
 /** The time zone every date on these screens is shown in (the events are in India). */
 export const HISTORY_TIME_ZONE = "Asia/Kolkata";
-
-export const PAGE_SIZES = HISTORY_PAGE_SIZES;
 
 export const STATUS_LABEL: Record<HistoryLineStatus, string> = {
   succeeded: "Succeeded",
@@ -136,36 +133,6 @@ export function describeFilters(filters: HistoryFilters): string {
   return parts.length > 0
     ? `Nothing found for ${parts.join(", ")} in this period.`
     : "Nothing found in this period.";
-}
-
-// ---- Pages ---------------------------------------------------------------------------------------
-
-export function pageCountOf(total: number, pageSize: number): number {
-  return Math.max(1, Math.ceil(total / pageSize));
-}
-
-/**
- * The page buttons: every page when there are few, otherwise the first, the last and the pages
- * around the current one, with "gap" where pages are skipped. `[1, "gap", 4, 5, 6, "gap", 12]`.
- */
-export function pageNumbers(
-  page: number,
-  pageCount: number,
-): (number | "gap")[] {
-  if (pageCount <= 7) {
-    return Array.from({ length: pageCount }, (_, index) => index + 1);
-  }
-  const wanted = new Set([1, pageCount, page - 1, page, page + 1]);
-  const pages = [...wanted]
-    .filter((n) => n >= 1 && n <= pageCount)
-    .sort((a, b) => a - b);
-  const result: (number | "gap")[] = [];
-  pages.forEach((n, index) => {
-    const before = pages[index - 1];
-    if (before !== undefined && n - before > 1) result.push("gap");
-    result.push(n);
-  });
-  return result;
 }
 
 /**

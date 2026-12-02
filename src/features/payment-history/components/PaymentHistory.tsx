@@ -4,7 +4,14 @@ import { Receipt, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { zonedParts } from "@/src/core/format/format-zoned";
-import { Alert, Button, buttonStyles, Card, Kpi } from "@/src/core/ui";
+import {
+  Alert,
+  Button,
+  buttonStyles,
+  Card,
+  Kpi,
+  NumberedPagination,
+} from "@/src/core/ui";
 import { checkoutPath, formatMoney } from "@/src/features/payments";
 import type {
   PaymentHistoryLineDto,
@@ -18,7 +25,6 @@ import {
   DEFAULT_FILTERS,
   type HistoryFilters,
 } from "../utils/payment-history-view";
-import { HistoryPagination } from "./HistoryPagination";
 import { PaymentHistoryFilters } from "./PaymentHistoryFilters";
 import { PaymentHistoryTable } from "./PaymentHistoryTable";
 
@@ -282,7 +288,7 @@ export function PaymentHistory({
         {state === "ready" && total > 0 && (
           <>
             <PaymentHistoryTable rows={rows} />
-            <HistoryPagination
+            <NumberedPagination
               page={page}
               pageSize={pageSize}
               total={total}
