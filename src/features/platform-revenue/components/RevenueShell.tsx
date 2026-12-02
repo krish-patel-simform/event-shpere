@@ -8,22 +8,18 @@ import { DateRangeControl } from "./DateRangeControl";
 type RevenueTabKey = "overview" | "transactions" | "payouts";
 
 /**
- * The frame every Platform revenue page shares: the title, the two actions, the tabs and the date
- * range. The actions are switched off because nothing backs them yet (the CSV export and the Stripe
+ * The frame every Platform revenue page shares: the title, the two actions, the tabs (no counts:
+ * Stripe cannot count its lists) and the date range. The actions are switched off because nothing backs them yet (the CSV export and the Stripe
  * dashboard link need the API); the Static badge on the page says so.
  */
 export function RevenueShell({
   current,
-  transactionCount,
-  payoutCount,
   range,
   now,
   onRangeApply,
   children,
 }: {
   current: RevenueTabKey;
-  transactionCount: number;
-  payoutCount: number;
   range: DateRange;
   now: Date;
   onRangeApply: (range: DateRange) => void;
@@ -67,13 +63,11 @@ export function RevenueShell({
             key: "transactions",
             label: "Transactions",
             href: REVENUE_ROUTES.transactions,
-            count: transactionCount,
           },
           {
             key: "payouts",
             label: "Payouts",
             href: REVENUE_ROUTES.payouts,
-            count: payoutCount,
           },
         ]}
       />

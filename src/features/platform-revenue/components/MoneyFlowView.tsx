@@ -190,12 +190,6 @@ export function MoneyFlowView() {
                   source: <Badge tone="brand">Our database</Badge>,
                   notes: "Counts payments by organizer and day.",
                 },
-                {
-                  number: "Matches Stripe",
-                  source: <Badge tone="warning">Nightly job</Badge>,
-                  notes:
-                    "Compares our totals with Stripe for the same period and flags any gap.",
-                },
               ].map((row) => (
                 <tr key={row.number} className="border-t border-line align-top">
                   <td className="px-4 py-3 font-semibold">{row.number}</td>

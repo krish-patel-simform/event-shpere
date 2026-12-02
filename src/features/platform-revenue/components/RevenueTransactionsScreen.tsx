@@ -1,85 +1,77 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { StaticPreviewPicker } from "@/src/core/ui";
+import { useState } from "react";
+import { useNow } from "@/src/core/hooks/use-now";
+import { useGetRevenueTransactions } from "../hooks/useGetRevenueTransactions";
+import { presetRange, type DateRange } from "../utils/revenue-view";
 import {
-  sampleRevenueOverview,
-  sampleRevenueTransactions,
-  SAMPLE_NOW,
-} from "../utils/revenue.sample";
-import {
-  DEFAULT_TRANSACTION_FILTERS,
-  filterTransactions,
-  pageOf,
-  type TransactionFilters,
-} from "../utils/revenue-view";
-import { RevenueTransactionsView } from "./RevenueTransactionsView";
+  RevenueTransactionsView,
+  type LedgerTypeFilter,
+} from "./RevenueTransactionsView";
 
-type Preview = "normal" | "loading" | "error";
+/** Which page of Stripe's list is shown: the newest, or the lines older or newer than a line. */
+type Cursor = { after?: string; before?: string };
 
-const PREVIEWS: Record<Preview, string> = {
-  normal: "Normal",
-  loading: "Loading",
-  error: "Could not load",
-};
-
-/** The organizers that appear in the sample, for the Organizer filter. */
-const ORGANIZERS = [
-  ...new Map(
-    sampleRevenueTransactions.map(
-      (row) => [row.organizerId, row.organizerName] as const,
-    ),
-  ),
-].map(([id, name]) => ({ id, name }));
+/** The range the page opens on: the last 30 days, counted from today in India time. */
+function initialRange(): DateRange {
+  return presetRange("30_days", new Date()) ?? { from: "", to: "" };
+}
 
 /**
- * The routed Transactions tab, on sample data: the filters, the date range and the paging work on
- * the sample in the browser (the server will do that when the API exists). The "Preview" picker
- * (marked Static) shows the loading and error states; it goes away when the data is wired.
+ * The routed Transactions tab. LIVE from Stripe through our server (`useGetRevenueTransactions`):
+ * the platform's own ledger in the date range, one page per Stripe call. Stripe remembers nothing
+ * between calls, so THIS screen is the memory: it keeps the cursor of the page being shown. Next
+ * asks for the lines older than the last line of this page (`after`), Previous for the lines newer
+ * than its first line (`before`). Changing the type, the range or the page size starts again from
+ * the newest page, because a cursor only makes sense for the list it came from.
  */
 export function RevenueTransactionsScreen() {
-  const [preview, setPreview] = useState<Preview>("normal");
-  const [filters, setFilters] = useState<TransactionFilters>(
-    DEFAULT_TRANSACTION_FILTERS,
-  );
-  const [page, setPage] = useState(1);
+  const now = useNow(60_000);
+  const [range, setRange] = useState<DateRange>(initialRange);
+  const [type, setType] = useState<LedgerTypeFilter>("all");
   const [pageSize, setPageSize] = useState(10);
+  const [cursor, setCursor] = useState<Cursor>({});
 
-  const matching = useMemo(
-    () => filterTransactions(sampleRevenueTransactions, filters),
-    [filters],
-  );
+  const live = useGetRevenueTransactions({
+    from: range.from,
+    to: range.to,
+    pageSize,
+    type,
+    after: cursor.after,
+    before: cursor.before,
+  });
+  const meta = live.data?.meta;
 
   return (
-    <div className="space-y-4">
-      <StaticPreviewPicker
-        className="mx-auto max-w-6xl"
-        value={preview}
-        options={PREVIEWS}
-        onChange={setPreview}
-      />
-      <RevenueTransactionsView
-        state={preview === "normal" ? "ready" : preview}
-        rows={pageOf(matching, page, pageSize)}
-        total={matching.length}
-        transactionCount={sampleRevenueOverview.transactionCount}
-        payoutCount={sampleRevenueOverview.payoutCount}
-        organizers={ORGANIZERS}
-        filters={filters}
-        page={page}
-        pageSize={pageSize}
-        now={SAMPLE_NOW}
-        onFiltersChange={(change) => {
-          setFilters((current) => ({ ...current, ...change }));
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
-        onRetry={() => setPreview("normal")}
-      />
-    </div>
+    <RevenueTransactionsView
+      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      rows={live.data?.items ?? []}
+      hasNext={meta?.hasNext ?? false}
+      hasPrevious={meta?.hasPrevious ?? false}
+      type={type}
+      range={range}
+      pageSize={pageSize}
+      now={now}
+      source="live"
+      onTypeChange={(next) => {
+        setType(next);
+        setCursor({});
+      }}
+      onRangeApply={(next) => {
+        setRange(next);
+        setCursor({});
+      }}
+      onNext={() => {
+        if (meta?.nextCursor) setCursor({ after: meta.nextCursor });
+      }}
+      onPrevious={() => {
+        if (meta?.previousCursor) setCursor({ before: meta.previousCursor });
+      }}
+      onPageSizeChange={(size) => {
+        setPageSize(size);
+        setCursor({});
+      }}
+      onRetry={() => void live.refetch()}
+    />
   );
 }

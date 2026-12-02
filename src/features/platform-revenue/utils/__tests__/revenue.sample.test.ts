@@ -87,7 +87,7 @@ describe("the overview adds up from those lines", () => {
     expect(breakdown.netCents).toBe(640_000 - 25_000 - cost);
     // The net of all lines is the same number.
     const netOfLines = sampleRevenueTransactions.reduce(
-      (sum, row) => sum + row.netCents,
+      (sum, row) => sum + row.netCents!,
       0,
     );
     expect(netOfLines).toBe(breakdown.netCents);
@@ -125,16 +125,9 @@ describe("the overview adds up from those lines", () => {
       290_000, 95_000, 75_000, 55_000, 55_000, 45_000,
     ]);
     expect(top.reduce((sum, org) => sum + org.payments, 0)).toBe(128);
-    expect(top.reduce((sum, org) => sum + org.netCents, 0)).toBe(
+    expect(top.reduce((sum, org) => sum + org.netCents!, 0)).toBe(
       sampleRevenueOverview.breakdown.netCents,
     );
-  });
-
-  it("matches Stripe for every figure", () => {
-    const { reconciliation } = sampleRevenueOverview;
-    expect(reconciliation.status).toBe("match");
-    expect(reconciliation.paymentsOurs).toBe(reconciliation.paymentsStripe);
-    expect(reconciliation.feesOursCents).toBe(reconciliation.feesStripeCents);
   });
 
   it("has the design's payouts and balances", () => {
@@ -180,7 +173,7 @@ describe("revenueFor", () => {
     expect(overview.breakdown.feesCollectedCents).toBe(0);
     expect(overview.breakdown.netCents).toBe(-41_238);
     expect(overview.breakdown.netCents).toBe(
-      -overview.breakdown.stripeCostCents,
+      -overview.breakdown.stripeCostCents!,
     );
   });
 
@@ -190,7 +183,7 @@ describe("revenueFor", () => {
     expect(
       breakdown.feesCollectedCents -
         breakdown.feesReturnedCents -
-        breakdown.stripeCostCents,
+        breakdown.stripeCostCents!,
     ).toBe(breakdown.netCents);
   });
 
@@ -200,15 +193,6 @@ describe("revenueFor", () => {
     expect(overview.stripe.balance).toBeNull();
     expect(overview.stripe.inTransit).toBeNull();
     expect(overview.breakdown.feesCollectedCents).toBe(640_000);
-  });
-
-  it("is one payment short on Stripe's side when the records differ", () => {
-    const { reconciliation } = revenueFor("mismatch");
-    expect(reconciliation.status).toBe("mismatch");
-    expect(reconciliation.paymentsStripe).toBe(reconciliation.paymentsOurs - 1);
-    expect(reconciliation.feesOursCents - reconciliation.feesStripeCents).toBe(
-      SAMPLE_FEE_CENTS,
-    );
   });
 
   it("has a balance below zero", () => {
@@ -239,7 +223,6 @@ describe("revenueFor", () => {
       "zero_fee",
       "net_negative",
       "stripe_unavailable",
-      "mismatch",
       "balance_negative",
       "stale",
       "fee_change",

@@ -1,5 +1,5 @@
 import { formatWeekdayDay } from "@/src/core/format/format-india";
-import { Alert, Kpi } from "@/src/core/ui";
+import { Alert, Kpi, SourceBadge, type DataSource } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import type { RevenueOverview } from "../types/revenue";
 import {
@@ -12,33 +12,47 @@ import {
  * platform balance and what is on its way to the bank (from Stripe, so they are a dash when Stripe
  * does not answer).
  */
-export function RevenueTiles({ overview }: { overview: RevenueOverview }) {
+export function RevenueTiles({
+  overview,
+  source = "static",
+  stripeSource = "static",
+}: {
+  overview: RevenueOverview;
+  /** Where the payments and the volume come from (our records). */
+  source?: DataSource;
+  /** Where the balance and the money in transit come from (Stripe). */
+  stripeSource?: DataSource;
+}) {
   const { breakdown, stripe } = overview;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <Kpi
         label="Payments"
+        badge={<SourceBadge source={source} />}
         value={breakdown.paymentCount}
         note={`${breakdown.refundCount} refunds in the range`}
       />
       <Kpi
         label="Payment volume"
+        badge={<SourceBadge source={source} />}
         value={formatMoney(overview.volumeCents)}
         note="Charged to attendees, fees included"
       />
       <Kpi
         label="Platform balance"
+        badge={<SourceBadge source={stripeSource} />}
         value={stripe.balance ? signed(stripe.balance.availableCents) : "—"}
         note={
           stripe.balance
-            ? `Available · ${exact(stripe.balance.pendingCents)} pending`
+            ? `Available · ${signed(stripe.balance.pendingCents)} pending`
             : "Waiting for Stripe"
         }
         warn={(stripe.balance?.availableCents ?? 0) < 0}
       />
       <Kpi
         label="On its way to the bank"
+        badge={<SourceBadge source={stripeSource} />}
         value={stripe.inTransit ? exact(stripe.inTransit.amountCents) : "—"}
         note={
           stripe.inTransit

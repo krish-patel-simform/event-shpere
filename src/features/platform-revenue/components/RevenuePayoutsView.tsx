@@ -3,7 +3,15 @@
 import { Landmark } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatWeekdayDay } from "@/src/core/format/format-india";
-import { Button, Card, cn, Kpi, NumberedPagination } from "@/src/core/ui";
+import {
+  Button,
+  Card,
+  cn,
+  DEFAULT_PAGE_SIZES,
+  Kpi,
+  SourceBadge,
+  type DataSource,
+} from "@/src/core/ui";
 import {
   PayoutStatusBadge,
   PAYOUT_STATUS_LABEL,
@@ -24,16 +32,24 @@ import { RevenueShell } from "./RevenueShell";
 type Props = {
   state: "ready" | "loading" | "error";
   rows: readonly PlatformPayout[];
-  total: number;
-  balances: PlatformBalances;
-  transactionCount: number;
-  payoutCount: number;
+  /** Stripe says there are older payouts after this page. */
+  hasNext: boolean;
+  /** Stripe says there are newer payouts before this page. */
+  hasPrevious: boolean;
+  /** The three balances; null while they could not be read (a dash is shown, never a zero). */
+  balances: PlatformBalances | null;
+  /** Why `balances` is empty, in a few words, for the notes under the dashes. */
+  balancesNote?: string;
+  /** `live` once the balances come from Stripe, `static` while they are sample data. */
+  balancesSource?: DataSource;
+  /** `live` once the rows come from Stripe, `static` while they are sample data. */
+  source?: DataSource;
   filters: PayoutFilters;
-  page: number;
   pageSize: number;
   now: Date;
   onFiltersChange: (change: Partial<PayoutFilters>) => void;
-  onPageChange: (page: number) => void;
+  onNext: () => void;
+  onPrevious: () => void;
   onPageSizeChange: (pageSize: number) => void;
   onRetry: () => void;
 };
@@ -41,7 +57,13 @@ type Props = {
 const SELECT =
   "rounded-md border border-field bg-surface px-3 py-2.5 text-sm text-foreground";
 const TH = "px-4 py-2.5 font-semibold";
-const STATUSES: PayoutStatus[] = ["paid", "in_transit", "failed"];
+const STATUSES: PayoutStatus[] = [
+  "pending",
+  "in_transit",
+  "paid",
+  "failed",
+  "canceled",
+];
 
 function Message({
   title,
@@ -65,21 +87,24 @@ function Message({
 /**
  * The transfers from the EventSphere Stripe account to the platform bank, and the three balances
  * (available now, pending, in transit) they come from. These carry the platform fee minus Stripe's
- * cost: the organizers' money does not pass through here, it goes to their own accounts.
+ * cost: the organizers' money does not pass through here, it goes to their own accounts. Stripe has
+ * no total and no page numbers, so the list has Previous and Next only (Stripe's own cursor paging).
  */
 export function RevenuePayoutsView({
   state,
   rows,
-  total,
+  hasNext,
+  hasPrevious,
   balances,
-  transactionCount,
-  payoutCount,
+  balancesNote = "Waiting for Stripe",
+  balancesSource = "static",
+  source = "static",
   filters,
-  page,
   pageSize,
   now,
   onFiltersChange,
-  onPageChange,
+  onNext,
+  onPrevious,
   onPageSizeChange,
   onRetry,
 }: Props) {
@@ -88,8 +113,6 @@ export function RevenuePayoutsView({
   return (
     <RevenueShell
       current="payouts"
-      transactionCount={transactionCount}
-      payoutCount={payoutCount}
       range={filters.range}
       now={now}
       onRangeApply={(range) => onFiltersChange({ range })}
@@ -97,19 +120,34 @@ export function RevenuePayoutsView({
       <div className="grid gap-4 sm:grid-cols-3">
         <Kpi
           label="Available now"
-          value={signed(balances.availableCents)}
-          note={`Goes out on ${formatWeekdayDay(balances.availableGoesOutAt)}`}
-          warn={balances.availableCents < 0}
+          badge={<SourceBadge source={balancesSource} />}
+          value={balances ? signed(balances.availableCents) : "—"}
+          note={
+            !balances
+              ? balancesNote
+              : balances.availableGoesOutAt
+                ? `Goes out on ${formatWeekdayDay(balances.availableGoesOutAt)}`
+                : "Goes out in the next payout"
+          }
+          warn={(balances?.availableCents ?? 0) < 0}
         />
         <Kpi
           label="Pending"
-          value={exact(balances.pendingCents)}
-          note="Becomes available in 1 to 3 days"
+          badge={<SourceBadge source={balancesSource} />}
+          value={balances ? signed(balances.pendingCents) : "—"}
+          note={balances ? "Held for a few days" : balancesNote}
         />
         <Kpi
           label="In transit"
-          value={exact(balances.inTransitCents)}
-          note={`Arrives ${formatWeekdayDay(balances.inTransitArrivesAt)}`}
+          badge={<SourceBadge source={balancesSource} />}
+          value={balances ? exact(balances.inTransitCents) : "—"}
+          note={
+            !balances
+              ? balancesNote
+              : balances.inTransitArrivesAt
+                ? `Arrives ${formatWeekdayDay(balances.inTransitArrivesAt)}`
+                : "Nothing on its way"
+          }
         />
       </div>
 
@@ -134,6 +172,9 @@ export function RevenuePayoutsView({
               ))}
             </select>
           </label>
+          <span className="ml-auto self-center">
+            <SourceBadge source={source} />
+          </span>
         </div>
 
         {state === "loading" && (
@@ -164,7 +205,7 @@ export function RevenuePayoutsView({
           />
         )}
 
-        {state === "ready" && total === 0 && (
+        {state === "ready" && rows.length === 0 && (
           <Message
             title={
               active ? "No payouts match" : "No payouts in this date range"
@@ -192,7 +233,7 @@ export function RevenuePayoutsView({
           />
         )}
 
-        {state === "ready" && total > 0 && (
+        {state === "ready" && rows.length > 0 && (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -253,7 +294,7 @@ export function RevenuePayoutsView({
                         )}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">
-                        {row.lineCount}
+                        {row.lineCount ?? "—"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">
                         {exact(row.amountCents)}
@@ -267,15 +308,53 @@ export function RevenuePayoutsView({
                 </tbody>
               </table>
             </div>
-            <NumberedPagination
-              page={page}
-              pageSize={pageSize}
-              total={total}
-              itemCount={rows.length}
-              onPageChange={onPageChange}
-              onPageSizeChange={onPageSizeChange}
-            />
           </>
+        )}
+
+        {state === "ready" && (hasPrevious || hasNext || rows.length > 0) && (
+          <nav
+            aria-label="Pagination"
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"
+          >
+            <p className="text-muted">
+              {rows.length} {rows.length === 1 ? "payout" : "payouts"} on this
+              page, newest first
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-muted">
+                Rows per page
+                <select
+                  value={pageSize}
+                  onChange={(event) =>
+                    onPageSizeChange(Number(event.target.value))
+                  }
+                  className="rounded-md border border-field bg-surface px-2 py-1.5 text-foreground"
+                >
+                  {DEFAULT_PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex gap-1.5">
+                <Button
+                  variant="secondary"
+                  disabled={!hasPrevious}
+                  onClick={onPrevious}
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={!hasNext}
+                  onClick={onNext}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          </nav>
         )}
       </Card>
 
@@ -284,7 +363,8 @@ export function RevenuePayoutsView({
         bank account. They carry the platform fee minus Stripe&apos;s cost. A
         line in Transactions is &ldquo;Paid out&rdquo; once it is inside one of
         these. Organizers&apos; money does not pass through here: it goes to
-        their own Stripe accounts.
+        their own Stripe accounts. Stripe cannot count its payouts, so you can
+        only go to the previous or next page.
       </p>
     </RevenueShell>
   );

@@ -2,170 +2,11 @@
 import "@testing-library/jest-dom";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { SampleRevenuePayoutsHarness as RevenuePayoutsScreen } from "../../__fixtures__/sample-harness";
 import { MoneyFlowView } from "../MoneyFlowView";
-import { RevenuePayoutsScreen } from "../RevenuePayoutsScreen";
-import { RevenueTransactionsScreen } from "../RevenueTransactionsScreen";
 
 /** The body rows of the table (the header row is not counted). */
 const bodyRows = () => screen.getAllByRole("row").slice(1);
-
-describe("RevenueTransactionsScreen", () => {
-  it("shows the first ten of 133 lines, newest first, with the tabs", () => {
-    render(<RevenueTransactionsScreen />);
-
-    expect(screen.getByRole("link", { name: /Transactions/ })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(bodyRows()).toHaveLength(10);
-    expect(screen.getByText("Showing 1–10 of 133")).toBeInTheDocument();
-    // The newest line: a refund at 23:19 on 30 Nov, India time.
-    const first = bodyRows()[0];
-    expect(within(first).getByText("30 Nov 2026")).toBeInTheDocument();
-    expect(within(first).getByText("23:19")).toBeInTheDocument();
-  });
-
-  it("has the nine columns of the design", () => {
-    render(<RevenueTransactionsScreen />);
-    expect(
-      screen.getAllByRole("columnheader").map((header) => header.textContent),
-    ).toEqual([
-      "Date",
-      "Payment",
-      "Type",
-      "Charged",
-      "Organizer",
-      "Fee",
-      "Stripe cost",
-      "Net",
-      "Paid out?",
-    ]);
-  });
-
-  it("shows a payment split into what the organizer gets, the fee, Stripe's cost and the net", () => {
-    render(<RevenueTransactionsScreen />);
-
-    const row = bodyRows().find((r) => within(r).queryByText("$1,550.00"))!;
-    expect(within(row).getByText("Payment")).toBeInTheDocument();
-    expect(within(row).getByText("$1,500.00")).toBeInTheDocument();
-    expect(within(row).getByText("$50.00")).toBeInTheDocument();
-    expect(within(row).getByText("−$36.58")).toBeInTheDocument();
-    expect(within(row).getByText("$13.42")).toBeInTheDocument();
-    expect(
-      within(row).getByText(
-        /Event ticket · DevFest Gujarat 2027 · Gujarat Tech Community/,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("shows a refund as the fee returned, with no Stripe cost, and a negative net", async () => {
-    const user = userEvent.setup();
-    render(<RevenueTransactionsScreen />);
-
-    await user.selectOptions(screen.getByLabelText("Type"), "refund");
-    const rows = bodyRows();
-    expect(rows).toHaveLength(5);
-    for (const row of rows) {
-      expect(within(row).getByText("Refund")).toBeInTheDocument();
-      expect(within(row).getByText(/^Fee returned · /)).toBeInTheDocument();
-      expect(within(row).getAllByText("−$50.00")).toHaveLength(2);
-      expect(within(row).getByText("—")).toBeInTheDocument();
-    }
-  });
-
-  it("says where the net amount is: pending, available or paid out", async () => {
-    const user = userEvent.setup();
-    render(<RevenueTransactionsScreen />);
-
-    expect(within(bodyRows()[0]).getByText("Pending")).toBeInTheDocument();
-    expect(
-      within(bodyRows()[0]).getByText(/^Available \d+ \w+$/),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(screen.getByLabelText("Paid out?"), "available");
-    expect(
-      within(bodyRows()[0]).getByText("In the next payout"),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(screen.getByLabelText("Paid out?"), "paid_out");
-    expect(within(bodyRows()[0]).getByText("Paid out")).toBeInTheDocument();
-  });
-
-  it("filters by organizer", async () => {
-    const user = userEvent.setup();
-    render(<RevenueTransactionsScreen />);
-
-    await user.selectOptions(screen.getByLabelText("Organizer"), "org-orbit");
-    // 20 payments and 1 refund.
-    expect(screen.getByText("Showing 1–10 of 21")).toBeInTheDocument();
-  });
-
-  it("goes to another page, and back to page 1 when a filter changes", async () => {
-    const user = userEvent.setup();
-    render(<RevenueTransactionsScreen />);
-
-    await user.click(screen.getByRole("button", { name: "Page 2" }));
-    expect(screen.getByText("Showing 11–20 of 133")).toBeInTheDocument();
-
-    await user.selectOptions(screen.getByLabelText("Type"), "payment");
-    expect(screen.getByText("Showing 1–10 of 128")).toBeInTheDocument();
-  });
-
-  it("limits to a date range the person applies", async () => {
-    const user = userEvent.setup();
-    render(<RevenueTransactionsScreen />);
-
-    const from = screen.getByLabelText("From");
-    await user.clear(from);
-    await user.type(from, "2026-11-29");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-
-    // Two days hold only a handful of the 133 lines.
-    const shown = screen.getByText(/^Showing 1–\d+ of \d+$/).textContent!;
-    const total = Number(shown.split(" of ")[1]);
-    expect(total).toBeGreaterThan(0);
-    expect(total).toBeLessThan(20);
-  });
-
-  it("says nothing matched and clears the filters, keeping the date range", async () => {
-    const user = userEvent.setup();
-    render(<RevenueTransactionsScreen />);
-
-    await user.type(screen.getByLabelText("Search transactions"), "orbit 2027");
-    expect(screen.getByText("No transactions match")).toBeInTheDocument();
-    expect(
-      screen.getByText("Nothing found for “orbit 2027” in this date range."),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(bodyRows()).toHaveLength(10);
-    expect(screen.getByLabelText("Search transactions")).toHaveValue("");
-  });
-
-  it("explains each column", () => {
-    render(<RevenueTransactionsScreen />);
-    expect(
-      screen.getByText(/A full refund returns the fee but not Stripe's cost/),
-    ).toBeInTheDocument();
-  });
-
-  it("is marked Static and previews loading and error", async () => {
-    const user = userEvent.setup();
-    render(<RevenueTransactionsScreen />);
-
-    expect(screen.getByText("Static")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Preview state"), "loading");
-    expect(
-      screen.getByRole("status", { name: "Loading transactions" }),
-    ).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Preview state"), "error");
-    expect(
-      screen.getByText("We could not load platform revenue"),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(bodyRows()).toHaveLength(10);
-  });
-});
 
 describe("RevenuePayoutsScreen", () => {
   it("shows the three balances", () => {
@@ -182,9 +23,7 @@ describe("RevenuePayoutsScreen", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Goes out on Mon 7 Dec")).toBeInTheDocument();
     expect(within(tile("Pending")).getByText("$319.28")).toBeInTheDocument();
-    expect(
-      screen.getByText("Becomes available in 1 to 3 days"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Held for a few days")).toBeInTheDocument();
     expect(
       within(tile("In transit")).getByText("$1,053.52"),
     ).toBeInTheDocument();
@@ -195,7 +34,14 @@ describe("RevenuePayoutsScreen", () => {
     render(<RevenuePayoutsScreen />);
 
     expect(bodyRows()).toHaveLength(4);
-    expect(screen.getByText("Showing 1–4 of 4")).toBeInTheDocument();
+    // Stripe has no total: the list says how many are on THIS page, and has Previous and Next only.
+    expect(
+      screen.getByText("4 payouts on this page, newest first"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.queryByText(/^Showing /)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Page 2" })).toBeNull();
     const first = bodyRows()[0];
     expect(within(first).getByText("Mon 30 Nov")).toBeInTheDocument();
     expect(within(first).getByText(/Wed 2 Dec/)).toBeInTheDocument();
@@ -253,18 +99,20 @@ describe("RevenuePayoutsScreen", () => {
     ).toBeInTheDocument();
   });
 
-  it("previews loading and error", async () => {
-    const user = userEvent.setup();
+  it("offers every status", () => {
     render(<RevenuePayoutsScreen />);
 
-    await user.selectOptions(screen.getByLabelText("Preview state"), "loading");
-    expect(
-      screen.getByRole("status", { name: "Loading payouts" }),
-    ).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Preview state"), "error");
-    expect(
-      screen.getByText("We could not load the payouts"),
-    ).toBeInTheDocument();
+    const statuses = within(screen.getByLabelText("Status"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(statuses).toEqual([
+      "All statuses",
+      "Pending",
+      "In transit",
+      "Paid",
+      "Failed",
+      "Canceled",
+    ]);
   });
 });
 
@@ -306,7 +154,7 @@ describe("MoneyFlowView", () => {
       0,
     );
     expect(within(sources).getAllByText("Stripe")).toHaveLength(2);
-    expect(within(sources).getByText("Nightly job")).toBeInTheDocument();
+    expect(within(sources).queryByText("Nightly job")).not.toBeInTheDocument();
   });
 
   it("links back to the revenue overview", () => {

@@ -316,7 +316,11 @@ const STRIPE_COST = PAYMENTS.reduce(
 const FEES_COLLECTED = PAYMENTS.length * SAMPLE_FEE_CENTS;
 const FEES_RETURNED = REFUND_LINES.length * SAMPLE_FEE_CENTS;
 
-export const sampleBalances: PlatformBalances = {
+/** The sample always has both dates (a live balance may not: Stripe gives no date for the first). */
+export const sampleBalances: PlatformBalances & {
+  availableGoesOutAt: string;
+  inTransitArrivesAt: string;
+} = {
   availableCents: dollars(32.02),
   availableGoesOutAt: iso("2026-12-07", "06:00"),
   pendingCents: dollars(319.28),
@@ -324,8 +328,10 @@ export const sampleBalances: PlatformBalances = {
   inTransitArrivesAt: iso("2026-12-02", "09:00"),
 };
 
-/** The normal case: November, one fee throughout, our records match Stripe's. */
-export const sampleRevenueOverview: RevenueOverview = {
+/** The normal case: November, one fee throughout. */
+export type SampleRevenueOverview = RevenueOverview;
+
+export const sampleRevenueOverview: SampleRevenueOverview = {
   rangeLabel: "1 – 30 Nov 2026",
   fee: {
     currentCents: SAMPLE_FEE_CENTS,
@@ -357,19 +363,7 @@ export const sampleRevenueOverview: RevenueOverview = {
   days: buildDays(sampleRevenueTransactions),
   groupBy: "day",
   topOrganizers: buildTopOrganizers(sampleRevenueTransactions),
-  reconciliation: {
-    status: "match",
-    paymentsOurs: PAYMENTS.length,
-    paymentsStripe: PAYMENTS.length,
-    feesOursCents: FEES_COLLECTED,
-    feesStripeCents: FEES_COLLECTED,
-    feesReturnedOursCents: FEES_RETURNED,
-    feesReturnedStripeCents: FEES_RETURNED,
-    checkedAt: iso("2026-12-01", "06:00"),
-  },
   failedPayout: null,
-  transactionCount: sampleRevenueTransactions.length,
-  payoutCount: sampleRevenuePayouts.length,
 };
 
 /** The situations AdminRevenueStates shows, as changes to the normal overview. */
@@ -379,13 +373,12 @@ export type RevenueScenario =
   | "zero_fee"
   | "net_negative"
   | "stripe_unavailable"
-  | "mismatch"
   | "balance_negative"
   | "stale"
   | "fee_change"
   | "payout_failed";
 
-export function revenueFor(scenario: RevenueScenario): RevenueOverview {
+export function revenueFor(scenario: RevenueScenario): SampleRevenueOverview {
   const base = sampleRevenueOverview;
   const empty = {
     paymentCount: 0,
@@ -407,16 +400,6 @@ export function revenueFor(scenario: RevenueScenario): RevenueOverview {
         volumeCents: 0,
         days: base.days.map((day) => ({ ...day, count: 0, feesCents: 0 })),
         topOrganizers: [],
-        transactionCount: 0,
-        reconciliation: {
-          ...base.reconciliation,
-          paymentsOurs: 0,
-          paymentsStripe: 0,
-          feesOursCents: 0,
-          feesStripeCents: 0,
-          feesReturnedOursCents: 0,
-          feesReturnedStripeCents: 0,
-        },
       };
     case "zero_fee":
       return {
@@ -455,16 +438,6 @@ export function revenueFor(scenario: RevenueScenario): RevenueOverview {
           inTransit: null,
         },
       };
-    case "mismatch":
-      return {
-        ...base,
-        reconciliation: {
-          ...base.reconciliation,
-          status: "mismatch",
-          paymentsStripe: base.reconciliation.paymentsOurs - 1,
-          feesStripeCents: base.reconciliation.feesOursCents - SAMPLE_FEE_CENTS,
-        },
-      };
     case "balance_negative":
       return {
         ...base,
@@ -495,7 +468,8 @@ export function revenueFor(scenario: RevenueScenario): RevenueOverview {
           netCents:
             dollars(7200) -
             base.breakdown.feesReturnedCents -
-            base.breakdown.stripeCostCents,
+            // The sample always knows Stripe's cost.
+            (base.breakdown.stripeCostCents ?? 0),
         },
       };
     case "payout_failed":

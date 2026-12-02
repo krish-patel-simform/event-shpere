@@ -3,7 +3,7 @@
 import { Receipt } from "lucide-react";
 import type { ReactNode } from "react";
 import { DailyBarChartCard } from "@/src/core/charts/DailyBarChartCard";
-import { Button } from "@/src/core/ui";
+import { Button, SourceBadge, type DataSource } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import type { RevenueOverview } from "../types/revenue";
 import {
@@ -14,7 +14,6 @@ import {
 } from "../utils/revenue-view";
 import { FeeChangeCard, RevenueTiles } from "./RevenueTiles";
 import { NetRevenueCard } from "./NetRevenueCard";
-import { ReconciliationCard } from "./ReconciliationCard";
 import { RevenueAlerts } from "./RevenueAlerts";
 import { RevenueShell } from "./RevenueShell";
 import { TopOrganizersTable } from "./TopOrganizersTable";
@@ -27,6 +26,10 @@ type Props = {
   now: Date;
   onRefresh: () => void;
   onRetry: () => void;
+  /** Where the fees, volume, chart and organizers come from: `live` (our records) or `static` (sample). */
+  source?: DataSource;
+  /** Where the balance tiles come from: `live` (Stripe) or `static` (sample). */
+  stripeSource?: DataSource;
 };
 
 const GROUP_WORD = { day: "day", week: "week", month: "month" } as const;
@@ -53,7 +56,7 @@ function Message({
 
 /**
  * The admin's Platform revenue overview: net revenue and how it adds up, the platform balance and
- * what is on its way to the bank, fees per day, the top organizers and the match with Stripe.
+ * what is on its way to the bank, fees per day and the top organizers.
  * Fees and the chart come from our records; the balance comes from Stripe, so a Stripe outage
  * hides only the balance figures, never the fees.
  */
@@ -65,6 +68,8 @@ export function RevenueOverviewView({
   now,
   onRefresh,
   onRetry,
+  source = "static",
+  stripeSource = "static",
 }: Props) {
   const noPayments = overview.breakdown.paymentCount === 0;
   const bars = toFeeBars(overview.days);
@@ -73,8 +78,6 @@ export function RevenueOverviewView({
   return (
     <RevenueShell
       current="overview"
-      transactionCount={overview.transactionCount}
-      payoutCount={overview.payoutCount}
       range={range}
       now={now}
       onRangeApply={onRangeApply}
@@ -129,11 +132,20 @@ export function RevenueOverviewView({
             />
           ) : (
             <>
-              <NetRevenueCard overview={overview} />
+              <NetRevenueCard
+                overview={overview}
+                source={source}
+                stripeSource={stripeSource}
+              />
               <FeeChangeCard overview={overview} />
-              <RevenueTiles overview={overview} />
+              <RevenueTiles
+                overview={overview}
+                source={source}
+                stripeSource={stripeSource}
+              />
               <DailyBarChartCard
                 title={`Fees collected per ${word}`}
+                badge={<SourceBadge source={source} />}
                 description={`${overview.rangeLabel} · ${formatMoney(sumOfFees(overview.days))} in total, before refunds and Stripe's cost`}
                 bars={bars}
                 amountHeading="Fees"
@@ -141,13 +153,11 @@ export function RevenueOverviewView({
                 formatAmount={formatMoney}
                 ariaLabel={`Fees collected per ${word}, ${overview.rangeLabel}`}
               />
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                <TopOrganizersTable
-                  organizers={overview.topOrganizers}
-                  rangeLabel={overview.rangeLabel}
-                />
-                <ReconciliationCard overview={overview} />
-              </div>
+              <TopOrganizersTable
+                organizers={overview.topOrganizers}
+                rangeLabel={overview.rangeLabel}
+                source={source}
+              />
             </>
           )}
 

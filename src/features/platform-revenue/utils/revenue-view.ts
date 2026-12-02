@@ -8,16 +8,17 @@ import type {
   RevenueDay,
   RevenueTransaction,
 } from "../types/revenue";
+import {
+  dayKeyOf,
+  MAX_RANGE_MONTHS,
+  monthsBetween,
+  shiftDay,
+  type DateRange,
+} from "./revenue-range";
 
 // What the Platform revenue screens do with the data: the date range and its rules, the chart's
 // grouping, and the filters. The filters work on the sample in the browser today; the server will
 // apply them when the API exists.
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const IST_MS = 5.5 * 60 * 60 * 1000;
-
-/** The longest range the revenue pages accept. */
-export const MAX_RANGE_MONTHS = 12;
 
 // ---- Money ---------------------------------------------------------------------------------------
 
@@ -55,21 +56,16 @@ export const RANGE_LABEL: Record<RangePreset, string> = {
   custom: "Custom range",
 };
 
-/** A range of whole days, written "2026-11-30" in India time, both ends included. */
-export type DateRange = { from: string; to: string };
-
-/** The India calendar day of a moment, "2026-11-10". */
-export function dayKeyOf(iso: string | Date): string {
-  const ms = typeof iso === "string" ? new Date(iso).getTime() : iso.getTime();
-  return new Date(ms + IST_MS).toISOString().slice(0, 10);
-}
-
-/** A day key moved by `days` days. */
-function shiftDay(day: string, days: number): string {
-  return new Date(new Date(`${day}T00:00:00Z`).getTime() + days * DAY_MS)
-    .toISOString()
-    .slice(0, 10);
-}
+// The range rules live in revenue-range.ts (the server uses them too); re-exported so the screens'
+// imports stay as they were.
+export {
+  dayKeyOf,
+  daysIn,
+  groupByOf,
+  MAX_RANGE_MONTHS,
+  monthsBetween,
+  type DateRange,
+} from "./revenue-range";
 
 /** The range a preset stands for, counted from `now`; null for a custom range (the person types it). */
 export function presetRange(preset: RangePreset, now: Date): DateRange | null {
@@ -94,17 +90,6 @@ export function presetRange(preset: RangePreset, now: Date): DateRange | null {
     case "custom":
       return null;
   }
-}
-
-/** How many whole days a range covers, both ends included. */
-export function daysIn(range: DateRange): number {
-  return (
-    Math.round(
-      (new Date(`${range.to}T00:00:00Z`).getTime() -
-        new Date(`${range.from}T00:00:00Z`).getTime()) /
-        DAY_MS,
-    ) + 1
-  );
 }
 
 export type RangeCheck = { ok: true } | { ok: false; message: string };
@@ -133,26 +118,6 @@ export function validateRange(range: DateRange): RangeCheck {
   return { ok: true };
 }
 
-/**
- * How many months a range spans: the fewest whole months, counted from the start, that reach the
- * end. 1 Nov to 30 Nov is 1; 1 Jan to 31 Dec is 12; 1 Jan 2026 to 1 Mar 2027 is 14.
- */
-export function monthsBetween(range: DateRange): number {
-  const [fromYear, fromMonth, fromDay] = range.from.split("-").map(Number);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  for (let months = 1; months < 1200; months += 1) {
-    const year = fromYear + Math.floor((fromMonth - 1 + months) / 12);
-    const month = ((fromMonth - 1 + months) % 12) + 1;
-    // A start on the 31st reaches the last day of a shorter month.
-    const day = Math.min(
-      fromDay,
-      new Date(Date.UTC(year, month, 0)).getUTCDate(),
-    );
-    if (`${year}-${pad(month)}-${pad(day)}` >= range.to) return months;
-  }
-  return 1200;
-}
-
 /** "1 – 30 Nov 2026", "5 Oct – 3 Nov 2026" or "1 Dec 2026" for one day. */
 export function formatRange(range: DateRange): string {
   const noon = (day: string) => `${day}T12:00:00.000Z`;
@@ -168,14 +133,6 @@ export function formatRange(range: DateRange): string {
     return `${from.split(" ").slice(0, 2).join(" ")} – ${to}`;
   }
   return `${from} – ${to}`;
-}
-
-/** How the chart groups a range: a bar per day up to 31 days, per week up to 120 days, then per month. */
-export function groupByOf(range: DateRange): "day" | "week" | "month" {
-  const days = daysIn(range);
-  if (days <= 31) return "day";
-  if (days <= 120) return "week";
-  return "month";
 }
 
 // ---- The chart -----------------------------------------------------------------------------------

@@ -12,7 +12,6 @@ import {
   type RevenueScenario,
 } from "../../utils/revenue.sample";
 import { DEFAULT_RANGE } from "../../utils/revenue-view";
-import { RevenueOverviewScreen } from "../RevenueOverviewScreen";
 import { RevenueOverviewView } from "../RevenueOverviewView";
 
 // ECharts needs a canvas (tested on its own in core/charts): a stand-in with the same name.
@@ -51,7 +50,7 @@ function setup(
 const { breakdown } = sampleRevenueOverview;
 
 describe("RevenueOverviewView: the normal overview", () => {
-  it("has the title, the tabs with their counts, and the actions switched off for now", () => {
+  it("has the title, the tabs with no counts (Stripe cannot count its lists), and the actions switched off for now", () => {
     setup();
 
     expect(
@@ -65,11 +64,15 @@ describe("RevenueOverviewView: the normal overview", () => {
       "href",
       "/admin/revenue/transactions",
     );
-    expect(screen.getByText("133")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Payouts/ })).toHaveAttribute(
       "href",
       "/admin/revenue/payouts",
     );
+    // The tab names stand alone: no number next to them.
+    expect(
+      screen.getByRole("link", { name: "Transactions" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Payouts" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Open Stripe dashboard" }),
@@ -96,10 +99,10 @@ describe("RevenueOverviewView: the normal overview", () => {
     expect(within(rows).getByText("−$250.00")).toBeInTheDocument();
     expect(within(rows).getByText(/paid by the platform/)).toBeInTheDocument();
     expect(
-      within(rows).getByText(`−${exact(breakdown.stripeCostCents)}`),
+      within(rows).getByText(`−${exact(breakdown.stripeCostCents!)}`),
     ).toBeInTheDocument();
     // The big number and the last row are both the net.
-    expect(screen.getAllByText(exact(breakdown.netCents))).toHaveLength(2);
+    expect(screen.getAllByText(exact(breakdown.netCents!))).toHaveLength(2);
   });
 
   it("shows the fee in force and the change that is scheduled", () => {
@@ -178,20 +181,14 @@ describe("RevenueOverviewView: the normal overview", () => {
     ).toHaveAttribute("href", "/admin/organizers");
   });
 
-  it("says our records match Stripe's, and when it was last checked", () => {
+  it("has no 'Matches Stripe' card: our records are not compared with Stripe's on screen", () => {
     setup();
-    const card = screen.getByRole("region", { name: "Matches Stripe" });
-    expect(within(card).getByText("All match")).toBeInTheDocument();
-    expect(within(card).getByText(/128 = 128/)).toBeInTheDocument();
     expect(
-      within(card).getByText(/\$6,400\.00 = \$6,400\.00/),
-    ).toBeInTheDocument();
+      screen.queryByRole("region", { name: "Matches Stripe" }),
+    ).not.toBeInTheDocument();
     expect(
-      within(card).getByText(/−\$250\.00 = −\$250\.00/),
-    ).toBeInTheDocument();
-    expect(
-      within(card).getByText(/Last check 1 Dec 2026, 06:00/),
-    ).toBeInTheDocument();
+      screen.queryByText("Our records differ from Stripe"),
+    ).not.toBeInTheDocument();
   });
 
   it("says the organizers keep the full price, so none of the fee is theirs", () => {
@@ -269,30 +266,6 @@ describe("RevenueOverviewView: the states", () => {
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("says our records differ from Stripe's and by how much", () => {
-    setup("mismatch");
-    expect(
-      screen.getByText("Our records differ from Stripe"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /we count 128 payments and Stripe counts 127\. The gap is \$50\.00 in fees/,
-      ),
-    ).toBeInTheDocument();
-    const card = screen.getByRole("region", { name: "Matches Stripe" });
-    expect(within(card).getByText("Some numbers differ")).toBeInTheDocument();
-    expect(within(card).getByText(/128 ≠ 127/)).toBeInTheDocument();
-    expect(
-      within(card).getByText(/\$6,400\.00 ≠ \$6,350\.00/),
-    ).toBeInTheDocument();
-    expect(
-      within(card).getByText(/−\$250\.00 = −\$250\.00/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Show the missing payment" }),
-    ).toBeDisabled();
   });
 
   it("warns that the platform balance is below zero", () => {
@@ -455,47 +428,5 @@ describe("the date range", () => {
   });
 });
 
-describe("RevenueOverviewScreen", () => {
-  it("is marked Static and lets a reviewer preview each state", async () => {
-    const user = userEvent.setup();
-    render(<RevenueOverviewScreen />);
-
-    expect(screen.getByText("Static")).toBeInTheDocument();
-    const preview = screen.getByLabelText("Preview state");
-
-    await user.selectOptions(preview, "loading");
-    expect(
-      screen.getByRole("status", { name: "Loading revenue" }),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(preview, "error");
-    expect(
-      screen.getByText("We could not load platform revenue"),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(preview, "mismatch");
-    expect(
-      screen.getByText("Our records differ from Stripe"),
-    ).toBeInTheDocument();
-
-    await user.selectOptions(preview, "stale");
-    expect(screen.getByText("Showing numbers from 11:42")).toBeInTheDocument();
-  });
-
-  it("follows the range the person applies: the label and the chart grouping", async () => {
-    const user = userEvent.setup();
-    render(<RevenueOverviewScreen />);
-
-    const from = screen.getByLabelText("From");
-    await user.clear(from);
-    await user.type(from, "2026-09-01");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-
-    // (en-GB writes September as "Sept", like everywhere else in the app.)
-    expect(
-      screen.getByText(/Net revenue · 1 Sept – 30 Nov 2026/),
-    ).toBeInTheDocument();
-    // 91 days: one bar per week.
-    expect(screen.getByText("Fees collected per week")).toBeInTheDocument();
-  });
-});
+// The routed screen (live figures from the API, the rest marked) is tested in
+// RevenueOverviewScreen.test.tsx.

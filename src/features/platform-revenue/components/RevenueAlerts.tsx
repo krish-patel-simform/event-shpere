@@ -11,8 +11,8 @@ const STALE_AFTER_MS = 15 * 60 * 1000;
 
 /**
  * The notices on the overview, chosen from the data: a fee of zero, a net below zero, Stripe not
- * answering, our records differing from Stripe's, a balance below zero, numbers a few minutes old
- * and a failed payout. Nothing is hidden: a negative number is shown as it is, with the reason.
+ * answering, a balance below zero, numbers a few minutes old and a failed payout. Nothing is
+ * hidden: a negative number is shown as it is, with the reason.
  */
 export function RevenueAlerts({
   overview,
@@ -23,7 +23,7 @@ export function RevenueAlerts({
   now: Date;
   onRefresh: () => void;
 }) {
-  const { stripe, reconciliation, breakdown, failedPayout } = overview;
+  const { stripe, breakdown, failedPayout } = overview;
   const notices: ReactNode[] = [];
 
   if (overview.fee.currentCents === 0) {
@@ -37,7 +37,7 @@ export function RevenueAlerts({
         cost. Each payment lowers net revenue.
       </Alert>,
     );
-  } else if (breakdown.netCents < 0) {
+  } else if (breakdown.netCents !== null && breakdown.netCents < 0) {
     notices.push(
       <Alert
         key="net-negative"
@@ -61,36 +61,6 @@ export function RevenueAlerts({
           </p>
           <Button variant="secondary" onClick={onRefresh}>
             Try again
-          </Button>
-        </div>
-      </Alert>,
-    );
-  }
-
-  if (reconciliation.status === "mismatch") {
-    const gap = reconciliation.feesOursCents - reconciliation.feesStripeCents;
-    notices.push(
-      <Alert key="mismatch" tone="error" title="Our records differ from Stripe">
-        <p>
-          For {overview.rangeLabel}, we count {reconciliation.paymentsOurs}{" "}
-          payments and Stripe counts {reconciliation.paymentsStripe}. The gap is{" "}
-          {exact(gap)} in fees. Net revenue above is based on our records until
-          this is resolved.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            disabled
-            title="Needs the reconciliation API (not built yet)"
-          >
-            Show the missing payment
-          </Button>
-          <Button
-            variant="secondary"
-            disabled
-            title="Needs the Stripe dashboard link (not built yet)"
-          >
-            Open in Stripe
           </Button>
         </div>
       </Alert>,

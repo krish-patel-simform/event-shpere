@@ -1,75 +1,98 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { StaticPreviewPicker } from "@/src/core/ui";
-import {
-  sampleBalances,
-  sampleRevenueOverview,
-  sampleRevenuePayouts,
-  SAMPLE_NOW,
-} from "../utils/revenue.sample";
+import { useState } from "react";
+import { useNow } from "@/src/core/hooks/use-now";
+import { useGetRevenueBalance } from "../hooks/useGetRevenueBalance";
+import { useGetRevenuePayouts } from "../hooks/useGetRevenuePayouts";
+import type { PlatformBalances } from "../types/revenue";
 import {
   DEFAULT_PAYOUT_FILTERS,
-  filterPayouts,
-  pageOf,
+  presetRange,
   type PayoutFilters,
 } from "../utils/revenue-view";
 import { RevenuePayoutsView } from "./RevenuePayoutsView";
 
-type Preview = "normal" | "loading" | "error";
-
-const PREVIEWS: Record<Preview, string> = {
-  normal: "Normal",
-  loading: "Loading",
-  error: "Could not load",
-};
+/** Which page of Stripe's list is shown: the newest, or the payouts older or newer than a payout. */
+type Cursor = { after?: string; before?: string };
 
 /**
- * The routed Payouts tab, on sample data: the status filter, the date range and the paging work on
- * the sample in the browser. The "Preview" picker (marked Static) shows the loading and error
- * states; it goes away when the data is wired.
+ * The routed Payouts tab. LIVE from Stripe through our server, as two reads so each can fail alone:
+ * - `useGetRevenuePayouts`: the payouts to the platform bank, with the status filter and the date
+ *   range applied by Stripe, one page per Stripe call;
+ * - `useGetRevenueBalance`: the three balances (available, pending, in transit).
+ *
+ * Stripe remembers nothing between calls, so THIS screen is the memory: it keeps the cursor of the
+ * page being shown. Next asks for the payouts older than the last payout of this page (`after`),
+ * Previous for the payouts newer than its first payout (`before`). Changing the status, the range
+ * or the page size starts again from the newest page, because a cursor only makes sense for the
+ * list it came from. Not real yet: the Lines column (it needs the lines inside each payout, a later
+ * step), shown as a dash. Stripe cannot count, so there is no total and no tab count.
  */
 export function RevenuePayoutsScreen() {
-  const [preview, setPreview] = useState<Preview>("normal");
-  const [filters, setFilters] = useState<PayoutFilters>(DEFAULT_PAYOUT_FILTERS);
-  const [page, setPage] = useState(1);
+  const now = useNow(60_000);
+  const [filters, setFilters] = useState<PayoutFilters>(() => ({
+    ...DEFAULT_PAYOUT_FILTERS,
+    range: presetRange("30_days", new Date()) ?? DEFAULT_PAYOUT_FILTERS.range,
+  }));
   const [pageSize, setPageSize] = useState(10);
+  const [cursor, setCursor] = useState<Cursor>({});
 
-  const matching = useMemo(
-    () => filterPayouts(sampleRevenuePayouts, filters),
-    [filters],
-  );
+  const live = useGetRevenuePayouts({
+    status: filters.status,
+    from: filters.range.from,
+    to: filters.range.to,
+    pageSize,
+    after: cursor.after,
+    before: cursor.before,
+  });
+  const liveBalance = useGetRevenueBalance();
+  const meta = live.data?.meta;
+
+  const stripeBalances = liveBalance.data?.balances ?? null;
+  const balances: PlatformBalances | null = stripeBalances
+    ? {
+        availableCents: stripeBalances.availableCents,
+        // Stripe gives no date for the first payout of the available money.
+        availableGoesOutAt: null,
+        pendingCents: stripeBalances.pendingCents,
+        inTransitCents: stripeBalances.inTransitCents,
+        inTransitArrivesAt: stripeBalances.inTransitArrivesAt,
+      }
+    : null;
 
   return (
-    <div className="space-y-4">
-      <StaticPreviewPicker
-        className="mx-auto max-w-6xl"
-        value={preview}
-        options={PREVIEWS}
-        onChange={setPreview}
-      />
-      <RevenuePayoutsView
-        state={preview === "normal" ? "ready" : preview}
-        rows={pageOf(matching, page, pageSize)}
-        total={matching.length}
-        balances={sampleBalances}
-        transactionCount={sampleRevenueOverview.transactionCount}
-        payoutCount={sampleRevenueOverview.payoutCount}
-        filters={filters}
-        page={page}
-        pageSize={pageSize}
-        now={SAMPLE_NOW}
-        onFiltersChange={(change) => {
-          setFilters((current) => ({ ...current, ...change }));
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
-        onRetry={() => setPreview("normal")}
-      />
-    </div>
+    <RevenuePayoutsView
+      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      rows={live.data?.items ?? []}
+      hasNext={meta?.hasNext ?? false}
+      hasPrevious={meta?.hasPrevious ?? false}
+      balances={balances}
+      balancesNote={
+        liveBalance.isPending ? "Waiting for Stripe" : "Stripe is not answering"
+      }
+      balancesSource="live"
+      source="live"
+      filters={filters}
+      pageSize={pageSize}
+      now={now}
+      onFiltersChange={(change) => {
+        setFilters((current) => ({ ...current, ...change }));
+        setCursor({});
+      }}
+      onNext={() => {
+        if (meta?.nextCursor) setCursor({ after: meta.nextCursor });
+      }}
+      onPrevious={() => {
+        if (meta?.previousCursor) setCursor({ before: meta.previousCursor });
+      }}
+      onPageSizeChange={(size) => {
+        setPageSize(size);
+        setCursor({});
+      }}
+      onRetry={() => {
+        void live.refetch();
+        void liveBalance.refetch();
+      }}
+    />
   );
 }

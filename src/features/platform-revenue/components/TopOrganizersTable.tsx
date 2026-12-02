@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { formatCount } from "@/src/core/format/format-number";
-import { Card, cn } from "@/src/core/ui";
+import { Card, cn, SourceBadge, type DataSource } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import { ORGANIZER_ROUTES } from "@/src/features/organizer";
 import type { OrganizerRevenue } from "../types/revenue";
@@ -16,21 +16,30 @@ const TH = "px-4 py-2.5 font-semibold";
 export function TopOrganizersTable({
   organizers,
   rangeLabel,
+  source = "static",
 }: {
   organizers: readonly OrganizerRevenue[];
   rangeLabel: string;
+  /** `live` once the organizers come from our records, `static` while they are sample data. */
+  source?: DataSource;
 }) {
+  // The net per organizer is Stripe's to say and its ledger names no organizer, so a live list has
+  // none: the column is left out rather than a column of dashes.
+  const showNet = organizers.some((org) => org.netCents !== null);
   return (
     <Card
       title="Top organizers"
       description={`${rangeLabel} · by fees collected`}
       action={
-        <Link
-          href={ORGANIZER_ROUTES.list}
-          className="text-sm font-semibold text-link hover:underline"
-        >
-          All organizers
-        </Link>
+        <div className="flex items-center gap-3">
+          <SourceBadge source={source} />
+          <Link
+            href={ORGANIZER_ROUTES.list}
+            className="text-sm font-semibold text-link hover:underline"
+          >
+            All organizers
+          </Link>
+        </div>
       }
       flush
     >
@@ -58,9 +67,11 @@ export function TopOrganizersTable({
                 <th scope="col" className={cn(TH, "text-right")}>
                   Fees
                 </th>
-                <th scope="col" className={cn(TH, "text-right")}>
-                  Net to platform
-                </th>
+                {showNet && (
+                  <th scope="col" className={cn(TH, "text-right")}>
+                    Net to platform
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -82,9 +93,11 @@ export function TopOrganizersTable({
                   <td className="px-4 py-3 text-right tabular-nums">
                     {formatMoney(org.feesCents)}
                   </td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                    {formatSigned(org.netCents)}
-                  </td>
+                  {showNet && (
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                      {org.netCents === null ? "—" : formatSigned(org.netCents)}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
