@@ -1,13 +1,12 @@
 "use client";
 
 import { Receipt } from "lucide-react";
-import type { ReactNode } from "react";
 import {
   Button,
-  Card,
   cn,
-  DEFAULT_PAGE_SIZES,
-  SourceBadge,
+  CursorListCard,
+  FilterSelect,
+  type DataColumn,
   type DataSource,
 } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
@@ -51,10 +50,6 @@ type Props = {
   onRetry: () => void;
 };
 
-const SELECT =
-  "rounded-md border border-field bg-surface px-3 py-2.5 text-sm text-foreground";
-const TH = "px-4 py-2.5 font-semibold";
-
 /** What each of Stripe's ledger types means for the organizer, in plain words. */
 const TYPE_LABELS: Readonly<Record<string, string>> = {
   payment: "Payment received",
@@ -69,6 +64,14 @@ const OPTION_LABELS: Readonly<Record<LedgerTypeFilter, string>> = {
   payout: "Payouts to your bank",
 };
 
+const TYPE_OPTIONS = (["all", ...TRANSACTION_LEDGER_TYPES] as const).map(
+  (choice) => ({ value: choice, label: OPTION_LABELS[choice] }),
+);
+
+const PERIOD_OPTIONS = (
+  ["7_days", "30_days", "90_days", "this_year", "all_time"] as const
+).map((key) => ({ value: key, label: PERIOD_LABEL[key] }));
+
 /** A type Stripe adds later still reads well: "payout_failure" becomes "Payout failure". */
 export function ledgerTypeLabel(type: string): string {
   // Own-keys lookup: a type named like an Object.prototype member must not hit the prototype.
@@ -82,33 +85,71 @@ function signed(cents: number): string {
   return `${cents < 0 ? "−" : "+"}${formatMoney(Math.abs(cents), { fixed: true })}`;
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
-      {label}
-      {children}
-    </label>
-  );
-}
+const COLUMNS: DataColumn<EarningsLedgerLineDto>[] = [
+  {
+    key: "date",
+    header: "Date",
+    cellClassName: "whitespace-nowrap",
+    cell: (row) => (
+      <>
+        <div className="font-semibold">{formatDay(row.createdAt)}</div>
+        <div className="text-muted">{formatTime(row.createdAt)}</div>
+      </>
+    ),
+  },
+  {
+    key: "type",
+    header: "Type",
+    cellClassName: "min-w-48 font-semibold",
+    cell: (row) => ledgerTypeLabel(row.type),
+  },
+  {
+    key: "amount",
+    header: "Amount",
+    align: "right",
+    cellClassName: "whitespace-nowrap tabular-nums",
+    cell: (row) => signed(row.amountCents),
+  },
+  {
+    key: "platformFee",
+    header: "Platform fee",
+    align: "right",
+    cellClassName: "whitespace-nowrap tabular-nums text-muted",
+    cell: (row) =>
+      row.platformFeeCents > 0 ? signed(-row.platformFeeCents) : "—",
+  },
+  {
+    key: "net",
+    header: "You receive",
+    align: "right",
+    cellClassName: (row) =>
+      cn(
+        "whitespace-nowrap font-semibold tabular-nums",
+        row.netCents < 0 ? "text-danger" : "text-success",
+      ),
+    cell: (row) => signed(row.netCents),
+  },
+  {
+    key: "balance",
+    header: "Balance",
+    cell: (row) => (
+      <>
+        <BalanceBadge status={row.status} />
+        {row.status === "pending" && (
+          <div className="mt-1 text-muted">
+            Available {formatShortDay(row.availableOn)}
+          </div>
+        )}
+      </>
+    ),
+  },
+];
 
-function Message({
-  title,
-  text,
-  action,
-}: {
-  title: string;
-  text: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center gap-2 px-5 py-12 text-center">
-      <Receipt aria-hidden="true" className="size-8 text-brand" />
-      <p className="text-base font-semibold">{title}</p>
-      <p className="max-w-md text-muted">{text}</p>
-      {action}
-    </div>
-  );
-}
+const LOADING = {
+  label: "Loading transactions",
+  rows: 4,
+  cells: ["h-10 w-24", "h-10 flex-1", "h-10 w-20"],
+};
 
 /**
  * The organizer's own Stripe ledger, one line per balance transaction, newest first: what came in,
@@ -138,218 +179,62 @@ export function EarningsTransactionsView({
 
   return (
     <EarningsShell current="transactions">
-      <Card flush>
-        <div className="flex flex-wrap items-end gap-3 border-b border-line px-5 py-4">
-          <Field label="Type">
-            <select
+      <CursorListCard
+        state={state}
+        rows={rows}
+        columns={COLUMNS}
+        getRowKey={(row) => row.id}
+        icon={Receipt}
+        source={source}
+        filters={
+          <>
+            <FilterSelect
+              label="Type"
               value={type}
-              onChange={(event) =>
-                onTypeChange(event.target.value as LedgerTypeFilter)
-              }
-              className={SELECT}
-            >
-              {(["all", ...TRANSACTION_LEDGER_TYPES] as const).map((choice) => (
-                <option key={choice} value={choice}>
-                  {OPTION_LABELS[choice]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Period">
-            <select
+              options={TYPE_OPTIONS}
+              onChange={onTypeChange}
+            />
+            <FilterSelect
+              label="Period"
               value={period}
-              onChange={(event) => onPeriodChange(event.target.value as Period)}
-              className={SELECT}
+              options={PERIOD_OPTIONS}
+              onChange={onPeriodChange}
+            />
+          </>
+        }
+        loading={LOADING}
+        error={{
+          title: "We could not load your transactions",
+          text: "Stripe may not be answering. Your money is not affected. Try again in a moment.",
+        }}
+        empty={{
+          title: filtered ? "No transactions match" : "No transactions yet",
+          text: filtered
+            ? "Nothing of this type in this period. Try All types or a longer period."
+            : "Payments, refunds and payouts for your account appear here.",
+          action: filtered ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                onTypeChange("all");
+                onPeriodChange("all_time");
+              }}
             >
-              {(
-                [
-                  "7_days",
-                  "30_days",
-                  "90_days",
-                  "this_year",
-                  "all_time",
-                ] as const
-              ).map((key) => (
-                <option key={key} value={key}>
-                  {PERIOD_LABEL[key]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <span className="ml-auto self-center">
-            <SourceBadge source={source} />
-          </span>
-        </div>
-
-        {state === "loading" && (
-          <div
-            role="status"
-            aria-label="Loading transactions"
-            className="divide-y divide-line"
-          >
-            {[0, 1, 2, 3].map((row) => (
-              <div key={row} className="flex animate-pulse gap-4 px-5 py-4">
-                <div className="h-10 w-24 rounded bg-surface-subtle" />
-                <div className="h-10 flex-1 rounded bg-surface-subtle" />
-                <div className="h-10 w-20 rounded bg-surface-subtle" />
-              </div>
-            ))}
-            <p className="sr-only">Loading transactions…</p>
-          </div>
-        )}
-
-        {state === "error" && (
-          <Message
-            title="We could not load your transactions"
-            text="Stripe may not be answering. Your money is not affected. Try again in a moment."
-            action={
-              <Button variant="secondary" onClick={onRetry}>
-                Try again
-              </Button>
-            }
-          />
-        )}
-
-        {state === "ready" && rows.length === 0 && (
-          <Message
-            title={filtered ? "No transactions match" : "No transactions yet"}
-            text={
-              filtered
-                ? "Nothing of this type in this period. Try All types or a longer period."
-                : "Payments, refunds and payouts for your account appear here."
-            }
-            action={
-              filtered ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    onTypeChange("all");
-                    onPeriodChange("all_time");
-                  }}
-                >
-                  Clear filters
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
-
-        {state === "ready" && rows.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
-                <tr>
-                  <th scope="col" className={TH}>
-                    Date
-                  </th>
-                  <th scope="col" className={TH}>
-                    Type
-                  </th>
-                  <th scope="col" className={cn(TH, "text-right")}>
-                    Amount
-                  </th>
-                  <th scope="col" className={cn(TH, "text-right")}>
-                    Platform fee
-                  </th>
-                  <th scope="col" className={cn(TH, "text-right")}>
-                    You receive
-                  </th>
-                  <th scope="col" className={TH}>
-                    Balance
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className="border-t border-line align-top">
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="font-semibold">
-                        {formatDay(row.createdAt)}
-                      </div>
-                      <div className="text-muted">
-                        {formatTime(row.createdAt)}
-                      </div>
-                    </td>
-                    <td className="min-w-48 px-4 py-3 font-semibold">
-                      {ledgerTypeLabel(row.type)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                      {signed(row.amountCents)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted">
-                      {row.platformFeeCents > 0
-                        ? signed(-row.platformFeeCents)
-                        : "—"}
-                    </td>
-                    <td
-                      className={cn(
-                        "whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums",
-                        row.netCents < 0 ? "text-danger" : "text-success",
-                      )}
-                    >
-                      {signed(row.netCents)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <BalanceBadge status={row.status} />
-                      {row.status === "pending" && (
-                        <div className="mt-1 text-muted">
-                          Available {formatShortDay(row.availableOn)}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {state === "ready" && (hasPrevious || hasNext || rows.length > 0) && (
-          <nav
-            aria-label="Pagination"
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm"
-          >
-            <p className="text-muted">
-              {rows.length} {rows.length === 1 ? "line" : "lines"} on this page,
-              newest first
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-muted">
-                Rows per page
-                <select
-                  value={pageSize}
-                  onChange={(event) =>
-                    onPageSizeChange(Number(event.target.value))
-                  }
-                  className="rounded-md border border-field bg-surface px-2 py-1.5 text-foreground"
-                >
-                  {DEFAULT_PAGE_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="flex gap-1.5">
-                <Button
-                  variant="secondary"
-                  disabled={!hasPrevious}
-                  onClick={onPrevious}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={!hasNext}
-                  onClick={onNext}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          </nav>
-        )}
-      </Card>
+              Clear filters
+            </Button>
+          ) : undefined,
+        }}
+        onRetry={onRetry}
+        pagination={{
+          noun: { one: "line", other: "lines" },
+          pageSize,
+          hasPrevious,
+          hasNext,
+          onPageSizeChange,
+          onPrevious,
+          onNext,
+        }}
+      />
 
       {hasClosedAccounts && state === "ready" && (
         <p className="text-sm text-muted">
