@@ -1,7 +1,7 @@
 import "server-only";
 // Direct file imports: the core/http barrel also pulls in the route wrapper and cookies.
 import { ServiceUnavailableError } from "../../../core/http/errors";
-import { describeError } from "../../../core/http/safe-error";
+import { reportFailure } from "../../../core/http/report-failure";
 import type { RevenueRangeQuery } from "../schemas/revenue-overview.schemas";
 import type {
   PlatformPayoutDto,
@@ -132,10 +132,7 @@ export function createRevenueStripeService({
         asOf,
       };
     } catch (error) {
-      console.error(
-        "[platform-revenue] Stripe balance failed:",
-        describeError(error),
-      );
+      reportFailure("[platform-revenue] Stripe balance failed:", error);
       return {
         stripe: "unavailable",
         balances: null,
@@ -173,10 +170,7 @@ export function createRevenueStripeService({
         endingBefore: query.before,
       });
     } catch (error) {
-      console.error(
-        "[platform-revenue] Stripe payouts failed:",
-        describeError(error),
-      );
+      reportFailure("[platform-revenue] Stripe payouts failed:", error);
       throw new ServiceUnavailableError(
         "STRIPE_UNAVAILABLE",
         "Stripe is not available right now. Please try again.",
@@ -225,10 +219,7 @@ export function createRevenueStripeService({
         endingBefore: query.before,
       });
     } catch (error) {
-      console.error(
-        "[platform-revenue] Stripe ledger failed:",
-        describeError(error),
-      );
+      reportFailure("[platform-revenue] Stripe ledger failed:", error);
       throw new ServiceUnavailableError(
         "STRIPE_UNAVAILABLE",
         "Stripe is not available right now. Please try again.",
@@ -306,10 +297,7 @@ export function createRevenueStripeService({
         asOf,
       };
     } catch (error) {
-      console.error(
-        "[platform-revenue] Stripe ledger summary failed:",
-        describeError(error),
-      );
+      reportFailure("[platform-revenue] Stripe ledger summary failed:", error);
       return { stripe: "unavailable", figures: null, asOf };
     }
   }

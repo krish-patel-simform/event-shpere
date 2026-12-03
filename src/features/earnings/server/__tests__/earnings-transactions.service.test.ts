@@ -285,6 +285,28 @@ describe("earningsTransactionsService.listTransactions", () => {
     expect(meta.hasPrevious).toBe(true);
   });
 
+  it("has no next or previous page after `before` when the page came back empty", async () => {
+    // The cursor line is gone, or it was already the newest: nothing to go back to.
+    const { service } = setup({
+      listLedgerPage: jest
+        .fn()
+        .mockResolvedValue({ lines: [], hasMore: false }),
+    });
+
+    const { items, meta } = await service.listTransactions(
+      ACTOR,
+      query({ before: "txn_c0000003" }),
+    );
+
+    expect(items).toEqual([]);
+    expect(meta).toMatchObject({
+      hasNext: false,
+      hasPrevious: false,
+      nextCursor: null,
+      previousCursor: null,
+    });
+  });
+
   it("answers 503, not an empty list, when Stripe does not answer, and logs without data", async () => {
     const { service } = setup({
       listLedgerPage: jest.fn().mockRejectedValue(new Error("stripe down")),

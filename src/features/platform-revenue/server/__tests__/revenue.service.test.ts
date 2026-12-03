@@ -146,6 +146,42 @@ describe("revenueService.getOverview", () => {
     expect(volumeCents).toBe(60_500);
   });
 
+  it("labels three fees: the first by when the second began, the others by when they began", async () => {
+    const { service } = setup({
+      listFeeGroups: jest.fn().mockResolvedValue([
+        group({
+          feeCents: 5_000,
+          effectiveFrom: new Date("2026-10-01T00:00:00.000Z"),
+          count: 2,
+          volumeCents: 50_000,
+        }),
+        group({
+          feeCents: 500,
+          effectiveFrom: new Date("2026-11-15T06:30:00.000Z"),
+          count: 1,
+          volumeCents: 10_500,
+        }),
+        group({
+          feeCents: 800,
+          effectiveFrom: new Date("2026-11-30T06:30:00.000Z"),
+          count: 4,
+          volumeCents: 40_000,
+        }),
+      ]),
+    });
+
+    const { feeChange, breakdown, volumeCents } =
+      await service.getOverview(RANGE);
+
+    expect(feeChange).toEqual([
+      { label: "Before 15 Nov 2026", count: 2, feeCents: 5_000 },
+      { label: "From 15 Nov 2026", count: 1, feeCents: 500 },
+      { label: "From 30 Nov 2026", count: 4, feeCents: 800 },
+    ]);
+    expect(breakdown.paymentCount).toBe(7);
+    expect(volumeCents).toBe(100_500);
+  });
+
   it("shows a fee change that has been set but not started", async () => {
     const from = new Date("2027-01-01T00:00:00.000Z");
     const { service } = setup({

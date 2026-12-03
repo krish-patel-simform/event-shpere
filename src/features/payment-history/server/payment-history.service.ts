@@ -2,7 +2,7 @@ import "server-only";
 import type { CurrentUser } from "../../../core/auth/server/auth-session";
 // Direct file imports: the core/http barrel also pulls in the route wrapper and cookies.
 import { NotFoundError } from "../../../core/http/errors";
-import { describeError } from "../../../core/http/safe-error";
+import { reportFailure } from "../../../core/http/report-failure";
 import type {
   PaymentHistoryLineDto,
   PaymentHistoryMeta,
@@ -78,9 +78,9 @@ export function createPaymentHistoryService({
     try {
       return await gateway.retrieveCardOfPaymentIntent(paymentIntentId);
     } catch (error) {
-      console.error(
+      reportFailure(
         "[payment-history] could not read the card of a payment:",
-        describeError(error),
+        error,
       );
       return null;
     }

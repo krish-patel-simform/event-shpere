@@ -2,7 +2,7 @@ import "server-only";
 import type { CurrentUser } from "../../../core/auth/server/auth-session";
 // Direct file import: the core/http barrel also pulls in the route wrapper and cookies.
 import { ForbiddenError } from "../../../core/http/errors";
-import { describeError } from "../../../core/http/safe-error";
+import { reportFailure } from "../../../core/http/report-failure";
 import { splitRefund } from "../../../core/money/refund-split";
 import type { EarningsBalanceDto } from "../schemas/earnings-balance.schemas";
 import type {
@@ -174,9 +174,9 @@ export function createEarningsService({
         gateway.listPayoutsSummary(stripeAccountId),
         isOpen
           ? gateway.retrievePayoutSchedule(stripeAccountId).catch((error) => {
-              console.error(
+              reportFailure(
                 "[earnings] Stripe balance settings failed:",
-                describeError(error),
+                error,
               );
               return null;
             })
@@ -190,7 +190,7 @@ export function createEarningsService({
         scheduleLabel: payoutScheduleLabel(schedule),
       };
     } catch (error) {
-      console.error("[earnings] Stripe balance failed:", describeError(error));
+      reportFailure("[earnings] Stripe balance failed:", error);
       return null;
     }
   }

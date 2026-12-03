@@ -5,7 +5,7 @@ import {
   ForbiddenError,
   ServiceUnavailableError,
 } from "../../../core/http/errors";
-import { describeError } from "../../../core/http/safe-error";
+import { reportFailure } from "../../../core/http/report-failure";
 import type {
   EarningsLedgerLineDto,
   EarningsTransactionsMeta,
@@ -103,7 +103,7 @@ export function createEarningsTransactionsService({
         endingBefore: query.before,
       });
     } catch (error) {
-      console.error("[earnings] Stripe ledger failed:", describeError(error));
+      reportFailure("[earnings] Stripe ledger failed:", error);
       throw new ServiceUnavailableError(
         "STRIPE_UNAVAILABLE",
         "Stripe is not available right now. Please try again.",

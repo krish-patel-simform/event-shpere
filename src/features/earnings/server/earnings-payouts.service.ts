@@ -6,7 +6,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from "../../../core/http/errors";
-import { describeError } from "../../../core/http/safe-error";
+import { reportFailure } from "../../../core/http/report-failure";
 import type {
   EarningsPayoutDetailDto,
   EarningsPayoutsMeta,
@@ -92,10 +92,7 @@ export function createEarningsPayoutsService({
             max: MAX_PAYOUTS_PER_ACCOUNT,
           });
         } catch (error) {
-          console.error(
-            "[earnings] Stripe payouts list failed:",
-            describeError(error),
-          );
+          reportFailure("[earnings] Stripe payouts list failed:", error);
           return null;
         }
       }),
@@ -160,10 +157,7 @@ export function createEarningsPayoutsService({
         endingBefore: query.before,
       });
     } catch (error) {
-      console.error(
-        "[earnings] Stripe payouts page failed:",
-        describeError(error),
-      );
+      reportFailure("[earnings] Stripe payouts page failed:", error);
       throw unavailable();
     }
     const goingBack = query.before !== undefined;
@@ -247,10 +241,7 @@ export function createEarningsPayoutsService({
             failed: false,
           };
         } catch (error) {
-          console.error(
-            "[earnings] Stripe payout retrieve failed:",
-            describeError(error),
-          );
+          reportFailure("[earnings] Stripe payout retrieve failed:", error);
           return { view: null, failed: true };
         }
       }),
