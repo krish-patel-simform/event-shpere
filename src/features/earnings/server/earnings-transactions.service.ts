@@ -6,6 +6,7 @@ import {
   ServiceUnavailableError,
 } from "../../../core/http/errors";
 import { reportFailure } from "../../../core/http/report-failure";
+import { throwIfStaleCursor } from "../../../core/http/stale-cursor";
 import type {
   EarningsLedgerLineDto,
   EarningsTransactionsMeta,
@@ -103,6 +104,7 @@ export function createEarningsTransactionsService({
         endingBefore: query.before,
       });
     } catch (error) {
+      throwIfStaleCursor(error);
       reportFailure("[earnings] Stripe ledger failed:", error);
       throw new ServiceUnavailableError(
         "STRIPE_UNAVAILABLE",

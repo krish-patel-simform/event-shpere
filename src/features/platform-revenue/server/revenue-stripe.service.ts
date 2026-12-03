@@ -2,6 +2,7 @@ import "server-only";
 // Direct file imports: the core/http barrel also pulls in the route wrapper and cookies.
 import { ServiceUnavailableError } from "../../../core/http/errors";
 import { reportFailure } from "../../../core/http/report-failure";
+import { throwIfStaleCursor } from "../../../core/http/stale-cursor";
 import type { RevenueRangeQuery } from "../schemas/revenue-overview.schemas";
 import type {
   PlatformPayoutDto,
@@ -170,6 +171,7 @@ export function createRevenueStripeService({
         endingBefore: query.before,
       });
     } catch (error) {
+      throwIfStaleCursor(error);
       reportFailure("[platform-revenue] Stripe payouts failed:", error);
       throw new ServiceUnavailableError(
         "STRIPE_UNAVAILABLE",
@@ -219,6 +221,7 @@ export function createRevenueStripeService({
         endingBefore: query.before,
       });
     } catch (error) {
+      throwIfStaleCursor(error);
       reportFailure("[platform-revenue] Stripe ledger failed:", error);
       throw new ServiceUnavailableError(
         "STRIPE_UNAVAILABLE",

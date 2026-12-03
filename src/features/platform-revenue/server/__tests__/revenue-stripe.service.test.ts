@@ -1,4 +1,8 @@
-import { ServiceUnavailableError } from "../../../../core/http/errors";
+import Stripe from "stripe";
+import {
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../../../core/http/errors";
 import type { RevenuePayoutsQuery } from "../../schemas/revenue-payouts.schemas";
 import type { RevenueTransactionsQuery } from "../../schemas/revenue-transactions.schemas";
 import {
@@ -407,6 +411,27 @@ describe("revenueStripeService.listPayouts (Stripe's cursors)", () => {
     );
     expect(console.error).toHaveBeenCalled();
   });
+
+  it("answers 400, not 503, and reports nothing, when Stripe refuses the cursor", async () => {
+    const { service } = setup({
+      listPayoutsPage: jest.fn().mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          code: "resource_missing",
+          param: "starting_after",
+          message: "No such payout: 'po_x'",
+        }),
+      ),
+    });
+
+    const error = await service
+      .listPayouts(query({ after: "po_1Ui8aTC9BiGAPoUm8POdXMsH" }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error).toMatchObject({ status: 400, details: { field: "after" } });
+    expect(console.error).not.toHaveBeenCalled();
+  });
 });
 
 describe("toLedgerLineRow", () => {
@@ -566,6 +591,27 @@ describe("revenueStripeService.listTransactions", () => {
       ServiceUnavailableError,
     );
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it("answers 400, not 503, and reports nothing, when Stripe refuses the cursor", async () => {
+    const { service } = setup({
+      listLedgerPage: jest.fn().mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          code: "resource_missing",
+          param: "ending_before",
+          message: "No such balance transaction: 'txn_x'",
+        }),
+      ),
+    });
+
+    const error = await service
+      .listTransactions(txQuery({ before: "txn_3BBBBBB2" }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error).toMatchObject({ status: 400, details: { field: "before" } });
+    expect(console.error).not.toHaveBeenCalled();
   });
 });
 

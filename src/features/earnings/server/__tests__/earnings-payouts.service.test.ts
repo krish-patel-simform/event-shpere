@@ -1,7 +1,9 @@
+import Stripe from "stripe";
 import {
   ForbiddenError,
   NotFoundError,
   ServiceUnavailableError,
+  ValidationError,
 } from "../../../../core/http/errors";
 import type { EarningsPayoutsQuery } from "../../schemas/earnings-payouts.schemas";
 import type { PayoutAccountRow } from "../earnings.repository";
@@ -366,6 +368,27 @@ describe("earningsPayoutsService.listPayouts", () => {
       ServiceUnavailableError,
     );
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it("answers 400, not 503, and reports nothing, when Stripe refuses the cursor", async () => {
+    const { service } = setup([account()], {
+      listPayoutsPage: jest.fn().mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          code: "resource_missing",
+          param: "starting_after",
+          message: "No such payout: 'po_x'",
+        }),
+      ),
+    });
+
+    const error = await service
+      .listPayouts(USER, query({ after: "po_b0000002" }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error).toMatchObject({ status: 400, details: { field: "after" } });
+    expect(console.error).not.toHaveBeenCalled();
   });
 });
 

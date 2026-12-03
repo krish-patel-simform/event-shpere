@@ -2,6 +2,7 @@ import "server-only";
 
 import Stripe from "stripe";
 import { env } from "../../../config/env";
+import { reportFailure } from "../../../core/http/report-failure";
 import {
   PAYOUT_STATUSES,
   type PayoutStatusValue,
@@ -145,6 +146,25 @@ function toPayoutView(payout: Stripe.Payout): PayoutView | null {
 }
 
 /**
+ * The views of a list of Stripe payouts. A payout with a status we do not know is still left out
+ * (a wrong status on screen is worse than a missing row), but it is reported: otherwise a page
+ * would show fewer rows than it should, with nobody told. Only the id and the status are
+ * reported, never the amount or the bank.
+ */
+function toPayoutViews(payouts: readonly Stripe.Payout[]): PayoutView[] {
+  return payouts.flatMap((payout) => {
+    const view = toPayoutView(payout);
+    if (!view) {
+      reportFailure(
+        `[earnings] payout ${payout.id} skipped, unknown status "${payout.status}":`,
+        new Error("Unknown payout status"),
+      );
+    }
+    return view ?? [];
+  });
+}
+
+/**
  * Payouts API again, for the Payouts tab: `GET /v1/payouts` (SDK `stripe.payouts.list`), newest
  * first, read page after page (`autoPagingToArray`, 100 per page) up to `max`. Stripe lists by
  * cursor only, with no total and no numbered pages, so the service reads the organizer's payouts
@@ -173,9 +193,7 @@ export async function listPayouts(
     .autoPagingToArray({ limit: opts.max + 1 });
   return {
     truncated: all.length > opts.max,
-    payouts: all
-      .slice(0, opts.max)
-      .flatMap((payout) => toPayoutView(payout) ?? []),
+    payouts: toPayoutViews(all.slice(0, opts.max)),
   };
 }
 
@@ -224,7 +242,7 @@ export async function listPayoutsPage(
   );
   return {
     hasMore: page.has_more,
-    payouts: page.data.flatMap((payout) => toPayoutView(payout) ?? []),
+    payouts: toPayoutViews(page.data),
   };
 }
 
