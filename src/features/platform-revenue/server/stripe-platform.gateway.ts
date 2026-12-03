@@ -3,6 +3,14 @@ import "server-only";
 import Stripe from "stripe";
 import { env } from "../../../config/env";
 import {
+  cursorParams,
+  toLedgerLineView,
+  toPayoutViewBase,
+  toUnix,
+  usdAmount,
+  type LedgerLineView,
+} from "../../../core/stripe/stripe-views";
+import {
   PLATFORM_PAYOUT_STATUSES,
   type PlatformPayoutDto,
 } from "../schemas/revenue-payouts.schemas";
@@ -18,10 +26,6 @@ import {
  * Stripe's amounts are already whole cents (we use USD only), so nothing is multiplied or divided.
  */
 const stripe = new Stripe(env.STRIPE_SECRET_KEY);
-
-/** A balance holds one line per currency; we read the `usd` one. */
-const usdAmount = (lines: readonly { currency: string; amount: number }[]) =>
-  lines.find((line) => line.currency === "usd")?.amount ?? 0;
 
 export type PlatformBalanceView = {
   /** Ready for the next payout. Can be below zero (refunds and costs higher than the fees). */
@@ -58,42 +62,13 @@ export type PlatformPayoutView = {
   bankLabel: string | null;
 };
 
-/** A bank or card the payout went to, as one short label ("HDFC Bank ••4821"). */
-function destinationLabel(
-  destination: Stripe.Payout["destination"],
-): string | null {
-  if (!destination || typeof destination === "string") return null;
-  // A bank or card that was removed from the account has only an id and `deleted: true`.
-  if ("deleted" in destination && destination.deleted) return null;
-  if (destination.object === "bank_account") {
-    return `${destination.bank_name ?? "Bank"} ••${destination.last4}`;
-  }
-  if (destination.object === "card") {
-    return `${destination.brand} ••${destination.last4}`;
-  }
-  return null;
-}
-
-/** Stripe's times are unix SECONDS. */
-const fromUnix = (seconds: number) => new Date(seconds * 1000);
-
 function toPayoutView(payout: Stripe.Payout): PlatformPayoutView | null {
   const status = PLATFORM_PAYOUT_STATUSES.find(
     (known) => known === payout.status,
   );
   // A status we do not know (Stripe added one): left out rather than shown wrongly.
   if (!status) return null;
-  return {
-    id: payout.id,
-    status,
-    amountCents: payout.amount,
-    createdAt: fromUnix(payout.created),
-    arrivesAt:
-      status === "failed" || status === "canceled"
-        ? null
-        : fromUnix(payout.arrival_date),
-    bankLabel: destinationLabel(payout.destination),
-  };
+  return toPayoutViewBase(payout, status);
 }
 
 /**
@@ -124,9 +99,6 @@ export async function listPayouts(opts: {
       .flatMap((payout) => toPayoutView(payout) ?? []),
   };
 }
-
-/** The moment as Stripe wants it: unix SECONDS. */
-const toUnix = (date: Date) => Math.floor(date.getTime() / 1000);
 
 /**
  * Payouts API again, for the Payouts tab: `GET /v1/payouts` (SDK `stripe.payouts.list`), no account
@@ -163,8 +135,7 @@ export async function listPayoutsPage(opts: {
     limit: opts.limit,
     expand: ["data.destination"],
     ...(opts.status ? { status: opts.status } : {}),
-    ...(opts.startingAfter ? { starting_after: opts.startingAfter } : {}),
-    ...(opts.endingBefore ? { ending_before: opts.endingBefore } : {}),
+    ...cursorParams(opts),
   });
   return {
     hasMore: page.has_more,
@@ -172,31 +143,11 @@ export async function listPayoutsPage(opts: {
   };
 }
 
-export type LedgerLineView = {
-  id: string;
-  /** Stripe's type name, e.g. `charge`, `application_fee`. */
-  type: string;
-  amountCents: number;
-  /** Stripe's processing cost on this line. */
-  feeCents: number;
-  netCents: number;
-  status: "pending" | "available";
-  availableOn: Date;
-  createdAt: Date;
-};
-
-function toLedgerLine(line: Stripe.BalanceTransaction): LedgerLineView {
-  return {
-    id: line.id,
-    type: line.type,
-    amountCents: line.amount,
-    feeCents: line.fee,
-    netCents: line.net,
-    status: line.status === "pending" ? "pending" : "available",
-    availableOn: fromUnix(line.available_on),
-    createdAt: fromUnix(line.created),
-  };
-}
+/**
+ * One line of the platform's own ledger. The type is shared with the organizers' gateway
+ * (`core/stripe/stripe-views`); here `feeCents` is Stripe's processing cost on the line.
+ */
+export type { LedgerLineView };
 
 /** The filters shared by the two ledger reads: USD lines created in [from, to), optionally one type. */
 function ledgerFilter(opts: { from: Date; to: Date; type?: string }) {
@@ -233,10 +184,9 @@ export async function listLedgerPage(opts: {
   const page = await stripe.balanceTransactions.list({
     ...ledgerFilter(opts),
     limit: opts.limit,
-    ...(opts.startingAfter ? { starting_after: opts.startingAfter } : {}),
-    ...(opts.endingBefore ? { ending_before: opts.endingBefore } : {}),
+    ...cursorParams(opts),
   });
-  return { hasMore: page.has_more, lines: page.data.map(toLedgerLine) };
+  return { hasMore: page.has_more, lines: page.data.map(toLedgerLineView) };
 }
 
 export type LedgerTotal = {
