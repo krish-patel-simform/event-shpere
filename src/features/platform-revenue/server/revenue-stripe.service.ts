@@ -1,8 +1,10 @@
 import "server-only";
 // Direct file imports: the core/http barrel also pulls in the route wrapper and cookies.
-import { ServiceUnavailableError } from "../../../core/http/errors";
 import { reportFailure } from "../../../core/http/report-failure";
-import { throwIfStaleCursor } from "../../../core/http/stale-cursor";
+import {
+  cursorPageMeta,
+  readStripePage,
+} from "../../../core/stripe/cursor-page";
 import type { RevenueRangeQuery } from "../schemas/revenue-overview.schemas";
 import type {
   PlatformPayoutDto,
@@ -160,38 +162,20 @@ export function createRevenueStripeService({
     meta: RevenuePayoutsMeta;
   }> {
     const { start, end } = rangeBounds(query);
-    let page: Awaited<ReturnType<typeof gateway.listPayoutsPage>>;
-    try {
-      page = await gateway.listPayoutsPage({
-        from: start,
-        to: end,
-        status: query.status === "all" ? undefined : query.status,
-        limit: query.pageSize,
-        startingAfter: query.after,
-        endingBefore: query.before,
-      });
-    } catch (error) {
-      throwIfStaleCursor(error);
-      reportFailure("[platform-revenue] Stripe payouts failed:", error);
-      throw new ServiceUnavailableError(
-        "STRIPE_UNAVAILABLE",
-        "Stripe is not available right now. Please try again.",
-      );
-    }
-    const goingBack = query.before !== undefined;
+    const page = await readStripePage(
+      () =>
+        gateway.listPayoutsPage({
+          from: start,
+          to: end,
+          status: query.status === "all" ? undefined : query.status,
+          limit: query.pageSize,
+          startingAfter: query.after,
+          endingBefore: query.before,
+        }),
+      "[platform-revenue] Stripe payouts failed:",
+    );
     const items = page.payouts.map(toPlatformPayoutRow);
-    return {
-      items,
-      meta: {
-        pageSize: query.pageSize,
-        hasNext: goingBack ? items.length > 0 : page.hasMore,
-        hasPrevious: goingBack
-          ? page.hasMore
-          : query.after !== undefined && items.length > 0,
-        nextCursor: items.at(-1)?.id ?? null,
-        previousCursor: items[0]?.id ?? null,
-      },
-    };
+    return { items, meta: cursorPageMeta(items, page.hasMore, query) };
   }
 
   /**
@@ -210,38 +194,20 @@ export function createRevenueStripeService({
     meta: RevenueTransactionsMeta;
   }> {
     const { start, end } = rangeBounds(query);
-    let page: Awaited<ReturnType<typeof gateway.listLedgerPage>>;
-    try {
-      page = await gateway.listLedgerPage({
-        from: start,
-        to: end,
-        type: query.type === "all" ? undefined : query.type,
-        limit: query.pageSize,
-        startingAfter: query.after,
-        endingBefore: query.before,
-      });
-    } catch (error) {
-      throwIfStaleCursor(error);
-      reportFailure("[platform-revenue] Stripe ledger failed:", error);
-      throw new ServiceUnavailableError(
-        "STRIPE_UNAVAILABLE",
-        "Stripe is not available right now. Please try again.",
-      );
-    }
-    const goingBack = query.before !== undefined;
+    const page = await readStripePage(
+      () =>
+        gateway.listLedgerPage({
+          from: start,
+          to: end,
+          type: query.type === "all" ? undefined : query.type,
+          limit: query.pageSize,
+          startingAfter: query.after,
+          endingBefore: query.before,
+        }),
+      "[platform-revenue] Stripe ledger failed:",
+    );
     const items = page.lines.map(toLedgerLineRow);
-    return {
-      items,
-      meta: {
-        pageSize: query.pageSize,
-        hasNext: goingBack ? items.length > 0 : page.hasMore,
-        hasPrevious: goingBack
-          ? page.hasMore
-          : query.after !== undefined && items.length > 0,
-        nextCursor: items.at(-1)?.id ?? null,
-        previousCursor: items[0]?.id ?? null,
-      },
-    };
+    return { items, meta: cursorPageMeta(items, page.hasMore, query) };
   }
 
   /**

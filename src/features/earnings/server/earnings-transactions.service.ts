@@ -1,12 +1,11 @@
 import "server-only";
 import type { CurrentUser } from "../../../core/auth/server/auth-session";
 // Direct file imports: the core/http barrel also pulls in the route wrapper and cookies.
+import { ForbiddenError } from "../../../core/http/errors";
 import {
-  ForbiddenError,
-  ServiceUnavailableError,
-} from "../../../core/http/errors";
-import { reportFailure } from "../../../core/http/report-failure";
-import { throwIfStaleCursor } from "../../../core/http/stale-cursor";
+  cursorPageMeta,
+  readStripePage,
+} from "../../../core/stripe/cursor-page";
 import type {
   EarningsLedgerLineDto,
   EarningsTransactionsMeta,
@@ -94,36 +93,23 @@ export function createEarningsTransactionsService({
     };
     if (!account) return { items: [], meta: empty };
 
-    let page: Awaited<ReturnType<typeof gateway.listLedgerPage>>;
-    try {
-      page = await gateway.listLedgerPage(account.stripeAccountId, {
-        from: periodStart(query.period, now()) ?? undefined,
-        type: query.type === "all" ? undefined : query.type,
-        limit: query.pageSize,
-        startingAfter: query.after,
-        endingBefore: query.before,
-      });
-    } catch (error) {
-      throwIfStaleCursor(error);
-      reportFailure("[earnings] Stripe ledger failed:", error);
-      throw new ServiceUnavailableError(
-        "STRIPE_UNAVAILABLE",
-        "Stripe is not available right now. Please try again.",
-      );
-    }
+    const page = await readStripePage(
+      () =>
+        gateway.listLedgerPage(account.stripeAccountId, {
+          from: periodStart(query.period, now()) ?? undefined,
+          type: query.type === "all" ? undefined : query.type,
+          limit: query.pageSize,
+          startingAfter: query.after,
+          endingBefore: query.before,
+        }),
+      "[earnings] Stripe ledger failed:",
+    );
 
-    const goingBack = query.before !== undefined;
     const items = page.lines.map(toLedgerLineRow);
     return {
       items,
       meta: {
-        pageSize: query.pageSize,
-        hasNext: goingBack ? items.length > 0 : page.hasMore,
-        hasPrevious: goingBack
-          ? page.hasMore
-          : query.after !== undefined && items.length > 0,
-        nextCursor: items.at(-1)?.id ?? null,
-        previousCursor: items[0]?.id ?? null,
+        ...cursorPageMeta(items, page.hasMore, query),
         hasClosedAccounts,
       },
     };

@@ -7,7 +7,10 @@ import {
   ServiceUnavailableError,
 } from "../../../core/http/errors";
 import { reportFailure } from "../../../core/http/report-failure";
-import { throwIfStaleCursor } from "../../../core/http/stale-cursor";
+import {
+  cursorPageMeta,
+  readStripePage,
+} from "../../../core/stripe/cursor-page";
 import type {
   EarningsPayoutDetailDto,
   EarningsPayoutsMeta,
@@ -148,32 +151,22 @@ export function createEarningsPayoutsService({
     };
     if (!current) return empty;
 
-    let page: Awaited<ReturnType<typeof gateway.listPayoutsPage>>;
-    try {
-      page = await gateway.listPayoutsPage(current.stripeAccountId, {
-        from: periodStart(query.period, now()) ?? undefined,
-        status: query.status === "all" ? undefined : query.status,
-        limit: query.pageSize,
-        startingAfter: query.after,
-        endingBefore: query.before,
-      });
-    } catch (error) {
-      throwIfStaleCursor(error);
-      reportFailure("[earnings] Stripe payouts page failed:", error);
-      throw unavailable();
-    }
-    const goingBack = query.before !== undefined;
+    const page = await readStripePage(
+      () =>
+        gateway.listPayoutsPage(current.stripeAccountId, {
+          from: periodStart(query.period, now()) ?? undefined,
+          status: query.status === "all" ? undefined : query.status,
+          limit: query.pageSize,
+          startingAfter: query.after,
+          endingBefore: query.before,
+        }),
+      "[earnings] Stripe payouts page failed:",
+    );
     const items = page.payouts.map(toPayoutRow);
     return {
       items,
       meta: {
-        pageSize: query.pageSize,
-        hasNext: goingBack ? items.length > 0 : page.hasMore,
-        hasPrevious: goingBack
-          ? page.hasMore
-          : query.after !== undefined && items.length > 0,
-        nextCursor: items.at(-1)?.id ?? null,
-        previousCursor: items[0]?.id ?? null,
+        ...cursorPageMeta(items, page.hasMore, query),
         hasClosedAccounts,
       },
     };
