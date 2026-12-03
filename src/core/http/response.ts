@@ -49,6 +49,19 @@ export function paginated<T, M extends PageMeta = PageMeta>(
   return Response.json({ data, meta }, { status: 200, ...init });
 }
 
+/**
+ * A list read by cursor (Stripe's `starting_after` / `ending_before`), which has no page number and
+ * no total: `meta` carries whatever the cursors need (`hasNext`, `nextCursor`, ...). Same
+ * `{ data, meta }` envelope as `paginated`, so the client parses it the same way.
+ */
+export function cursorPaginated<T, M extends object>(
+  data: T[],
+  meta: M,
+  init?: ResponseInit,
+): Response {
+  return Response.json({ data, meta }, { status: 200, ...init });
+}
+
 /** 201. Pass `location` (the new resource's URL) so clients know where it lives. */
 export function created<T>(data: T, location?: string): Response {
   return Response.json(

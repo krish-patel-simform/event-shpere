@@ -1,33 +1,34 @@
 # EventSphere – everything that is still pending
 
-One list of all open work, checked against the code and the spec on 2026-11-12. Tick an item when
-its API, UI and tests are done, then update its status in
+One list of all open work. Checked against the code on 2026-12-03 (branch `feature/payment-history`).
+Tick an item when its API, UI and tests are done, then update its status in
 [requirements-catalog.md](requirements-catalog.md). It replaces the open items of
 `auth-remaining.md`, which can be removed once you agree.
 
 IDs like `DISC-3` are from the catalog. "Static" means the screen exists but shows sample data.
+Section 9 is the next step to build.
 
 ## 1. What is finished (verified in the code, tests passing)
 
-| Area               | What works today                                                                                                                                                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth and admin     | sign up (user, organizer), verify email, login, logout, refresh, forgot and reset password, set password from an invite, admin users and organizers pages (approve, reject, reopen, suspend, reactivate, resend invite, send reset link), create organizer. |
-| Speakers           | public list and profile (Postgres + Strapi), admin or organizer adds a speaker and resends the invite, the speaker edits their own profile.                                                                                                                 |
-| Public listing     | `/events`: search by title, Date (upcoming / past), Price (free / paid), sort (soonest, latest, price, popular), server paging. Card: banner, title, date, venue, price, seats left.                                                                        |
-| Public event page  | banner, tagline, about, schedule by day, speakers, venue with map, FAQ, cancelled banner, "coming soon" when Strapi is down. Each session opens `/events/[slug]/sessions/[sessionId]`.                                                                      |
-| Organizer events   | create (stepper), edit, page content in Strapi, cover and gallery, publish, cancel, delete a draft (also removes the Strapi page, session entries and files), My events with tabs, counts, search, sort, paging.                                            |
-| Organizer sessions | list, add, edit, cancel, speakers, content and cover, halls, hall availability, schedule board with drag and drop and clash rules.                                                                                                                          |
-| Venues and halls   | admin list, create, detail, edit venue and hall, add or delete a hall, delete a never-used venue, activate or deactivate venue or halls (blocked while a session that is not over uses them), public venue browse.                                          |
+| Area                      | What works today                                                                                                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Auth and admin            | sign up (user, organizer), verify email, login, logout, refresh, forgot and reset password, set password from an invite, admin users and organizers pages (approve, reject, reopen, suspend, reactivate, resend invite, send reset link), create organizer.        |
+| Speakers                  | public list and profile (Postgres + Strapi), admin or organizer adds a speaker and resends the invite, the speaker edits their own profile.                                                                                                                        |
+| Public listing            | `/events`: search by title, Date (upcoming / past), Price (free / paid), sort (soonest, latest, price, popular), server paging. Card: banner, title, date, venue, price, seats left.                                                                               |
+| Public event page         | banner, tagline, about, schedule by day, speakers, venue with map, FAQ, cancelled banner, "coming soon" when Strapi is down, Register card. Each session opens `/events/[slug]/sessions/[sessionId]` with a booking card.                                          |
+| Registration and check-in | free and paid register (paid is not yet run on real Stripe), cancel, My tickets `/my-tickets`, session booking and cancel, event and session check-in doors, attendee lists with counts and Refresh, admin view-only on organizers' events (admin keeps check-in). |
+| Organizer events          | create (stepper), edit, page content in Strapi, cover and gallery, publish, cancel, delete a draft (also removes the Strapi page, session entries and files), My events with tabs, counts, search, sort, paging.                                                   |
+| Organizer sessions        | list, add, edit, cancel, speakers, content and cover, halls, hall availability, schedule board with drag and drop and clash rules, session page with attendees.                                                                                                    |
+| Venues and halls          | admin list, create, detail, edit venue and hall, add or delete a hall, delete a never-used venue, activate or deactivate venue or halls (blocked while a session that is not over uses them), public venue browse.                                                 |
+| Payments (built)          | Stripe Checkout with a 15-minute seat hold, verified webhook, refunds on cancel, saved cards, payout accounts, payment history and receipts. Earnings and platform revenue are UI, partly on sample data, with partly built APIs.                                  |
 
 ## 2. Suggested order (and why)
 
-1. **Finish week 1 auth** (section 4): profile, avatar, change password, route protection, rate
-   limits. Small tasks that close a module, and `/profile` is already built on sample data.
-2. **Free registration** (REG-1, 2, 3, 4): the next click after the event page. Register, cancel,
-   see status, with the seat check inside one database transaction. Unlocks agenda, attendees,
-   real seats left, popular sort and the dashboards.
-3. **Paid registration with Stripe** (REG-5, 6, 7): Checkout in test mode, a verified webhook marks
-   the ticket paid, confirmation page, transaction history. Builds on step 2.
+1. **Finish week 1 auth** (section 4). **Next step: AUTH-3, see section 9.** Small tasks that close a
+   module, and `/profile` is already built on sample data.
+2. **Free registration** (REG-1, 2, 3, 4): done, API and UI (section 5).
+3. **Paid registration with Stripe** (REG-5, 6, 7): built. It waits for the run-through by hand in
+   `docs/payment-refund-flow.md` ("Start here"), then its catalog status can move.
 4. **Close the discovery gaps** (section 3A): category, event type, date range, city, sold-out
    filter. They are spec items (DISC-1, DISC-3) that are only partly met.
 5. **Personal agenda and bookmarks** (AGD-1, 2, 3, 5) and keyboard drag and drop (AGD-4).
@@ -41,34 +42,35 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
 
 ### 3A. Discovery and listing (DISC-1, DISC-3)
 
-- [ ] **Event category**: `events` has no category column, so the card cannot show one and the
-      list cannot filter by it. Decide (Postgres enum, or a small table), then: column and
-      migration, create and update schemas, form field, public DTO and card badge, `category`
-      filter, filter group in `PublicEventFilters`.
+- [ ] **Event category**: `events` has no category column (checked 2026-12-03), so the card cannot
+      show one and the list cannot filter by it. Decide (Postgres enum, or a small table), then:
+      column and migration, create and update schemas, form field, public DTO and card badge,
+      `category` filter, filter group in `PublicEventFilters`.
 - [ ] **Event type**: the catalog says `in_person | online | hybrid` on `events`, but the column
       does not exist (only sessions have a `mode`). Add it, with the publish rule "in person and
       hybrid need a venue" in the service, the form field and a list filter.
-- [ ] **Date filter**: only Upcoming / Past today. Add a date range or quick choices (this week,
-      this month).
-- [ ] **City filter**: shown disabled (Static). Add `city` and `state` to the list query and
-      repository (venues have both), then enable it.
+- [ ] **Date filter**: only Upcoming / Past events today (`PublicEventFilters`). Add a date range or
+      quick choices (this week, this month).
+- [ ] **City filter**: shown disabled with a Static badge (`PublicEventFilters`). Add `city` and
+      `state` to the list query and repository (venues have both), then enable it.
 - [ ] **"Hide sold-out events"**: shown disabled. Filter on seats left above zero, or no limit.
-- [ ] **Popular sort** works but counts registrations, so every event is 0 until REG-1 exists.
+- [ ] **Popular sort** counts registrations. REG-1 exists now, so check by hand that the order
+      follows the real counts.
 
-### 3B. Event and session pages (DET-1, DET-2)
+### 3B. Event and session pages (DET-1, DET-2, DET-3)
 
-- [ ] **"Organised by"** on the public event page is a fixed "Organiser" (Static). Add the
-      organisation name to the public detail DTO and show it.
-- [ ] **Public session page: "Book this session"** (DET-3) shows the real price and seats left,
-      but the button is a disabled "Booking opens soon" placeholder until session booking (REG)
-      exists. Then it should book, and say "Booked" / "Log in to book". Also check by hand: the
-      cover hero (with and without an image), the speakers' photo, job title and company (they
-      come from `GET /api/speakers?ids=`), and the venue and seats in Details. The new SQL
-      (venue join and booked-seats count in `findPublicSession`) was never run against Postgres.
+- [ ] **"Organised by"** on the public event page is a fixed "Organiser" (Static,
+      `PublicEventDetail.tsx`). Add the organisation name to the public detail DTO and show it.
+- [ ] **Public session booking (DET-3)**: the booking card is built (`SessionBookingCard`, slice 2).
+      Check by hand: a guest sees "Log in to book"; a booking moves the seats left and shows as
+      booked; a paid session shows the held state. Also check: the cover hero (with and without an
+      image), the speakers' photo, job title and company (they come from `GET /api/speakers?ids=`),
+      and the venue and seats in Details. The new SQL (venue join and booked-seats count in
+      `findPublicSession`) was never run against Postgres.
 - [ ] **Session description on the schedule** (DET-2): rows show name, speakers, start and end;
       the description is only on the session's own page. Decide: accept that, or add a one-line
       summary to the public session list item.
-- [ ] **Register button** is disabled until registration exists.
+- [x] **Register button** on the event page: done (`EventRegistrationCard`, slice 1).
 - [ ] **Check by hand: speaker page "Sessions"** (SPK-2; built and unit tested, the SQL was only
       rendered, never run against Postgres). `GET /api/speakers/[slug]/sessions?timeline=now|upcoming|past`
       (grouped by event, paged by event). Check: a speaker with a live, an upcoming and a past session
@@ -78,27 +80,27 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       rating; there is no ratings table), event thumbnails (they live in Strapi), the "Log in to
       book" banner for guests, the "At a glance" card (dropped on purpose), and co-speakers on a
       session row (dropped on purpose).
-- [ ] **Session page actions**: add to my agenda, bookmark, register (need AGD-1, AGD-5, REG-1).
+- [ ] **Session page actions**: add to my agenda and bookmark (need AGD-1 and AGD-5). Register is done.
 
 ### 3C. Schedule board (AGD-4)
 
 - [ ] **Keyboard drag and drop**: the board has only Mouse and Touch sensors
-      (`ScheduleBoard.tsx`). Add dnd-kit's `KeyboardSensor` with screen-reader announcements, or a
-      "Move to…" dialog on each block. Today the keyboard route is the Edit session form, which
-      works but is not drag and drop. The spec and the `drag-and-drop` skill ask for keyboard access.
+      (`ScheduleBoard.tsx`, checked 2026-12-03). Add dnd-kit's `KeyboardSensor` with screen-reader
+      announcements, or a "Move to…" dialog on each block. Today the keyboard route is the Edit
+      session form, which works but is not drag and drop. The spec and the `drag-and-drop` skill ask
+      for keyboard access.
 
 ### 3D. Organizer screens still static
 
-- [ ] **Attendees tab** `/organizer/events/[eventId]/attendees`: all sample data, Export CSV off.
-      The API is done (`GET /api/events/[eventId]/attendees`: search by name, email or ticket
-      code, `status` and `checkedIn` filters, paging, owner check, tab counts in `meta.counts`).
-      Still to do: wire the page to it (hook, loading, empty and error states, tests) and
-      Export CSV.
+- [x] **Attendees tab** `/organizer/events/[eventId]/attendees`: wired to the API (slice 4,
+      `EventAttendeeList`, route 5), with search, filters, the day picker and Refresh.
+      Still open: **Export CSV** is a disabled Static button, and the page's comment in
+      `attendees/page.tsx` still says "sample data" (fix it with the CSV work).
 - [ ] **Quick actions** on the event overview (send notification, manage polls, view analytics) are
-      switched off. They come with NOTIF-6, ORG-3, ORG-4 and DASH.
+      switched off (`EventContentCards.tsx`). They come with NOTIF-6, ORG-3, ORG-4 and DASH.
 - [ ] **Speaker "My sessions"** `/speaker/sessions`, its detail page and **submit a session**
-      `/speaker/sessions/new` use sample data. The spec has organizers assigning speakers, not
-      speakers proposing sessions. Decide: wire "My sessions" to real data
+      `/speaker/sessions/new` use sample data (`MySessions.tsx`). The spec has organizers assigning
+      speakers, not speakers proposing sessions. Decide: wire "My sessions" to real data
       (`GET /api/me/sessions` through `session_speakers`) and drop the submission call, or build
       it. File upload for materials and the live console are shown as not available.
 
@@ -114,59 +116,68 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       sessions); once they are over or cancelled it can. Venue edits are not locked yet.
 - [ ] **Hall guard race**: saving a session checks "hall is active" without locking, so a session
       saved at the same instant as a deactivation could still land in an inactive hall. Lock the
-      hall row when a session is saved (sessions repository).
+      hall row when a session is saved (`session.repository.ts` has no `FOR UPDATE`; the venue side
+      does).
 
 ## 4. Auth and admin (week 1 leftovers)
 
 - [ ] **AUTH-3** profile: `GET` and `PATCH /api/me/profile` (names in `users`; phone, city, postal
-      code in `user_profiles`). `/profile` runs on sample data until this exists.
+      code in `user_profiles`). `/profile` runs on sample data until this exists. **Next step, see
+      section 9.**
 - [ ] **AUTH-4** avatar: `POST` and `DELETE /api/me/profile/avatar`, stored in `user_profiles`
       (reuse the speaker photo checks; delete the old file).
 - [ ] **AUTH-5** change password: `PATCH /api/me/password`. A wrong current password is a 400 on
       the field, not 401. One transaction updates it and ends the user's other sessions.
 - [ ] **Profile page** `/profile`: wire the name form, avatar and password form (React Hook Form +
       Zod, loading, error and success states). Time zone, two-step verification, device list and
-      delete account stay off.
-- [ ] **AUTH-8** route protection in `proxy.ts` (the file does not exist yet): guests to
-      `/dashboard`, `/profile`, `/admin/*` go to `/login`; signed-in users on `/login` or
-      `/signup` go to `/dashboard`. Only a cookie check; the real check stays in each API route.
-- [ ] **BE-7** rate limiting: only resend-invite and the password-reset link have a cooldown.
-      Add it to login, resend-otp and the reset submit; vote routes later.
+      delete account stay off. The form schemas already exist (`profile.schemas.ts`).
+- [ ] **AUTH-8** route protection: `proxy.ts` exists (checked 2026-12-03) but only runs the global
+      API rate limit (`matcher: /api/:path*`). Page protection is not added yet: guests to
+      `/dashboard`, `/profile`, `/admin/*` go to `/login`; signed-in users on `/login` or `/signup`
+      go to `/dashboard`. Only a cookie check in `proxy.ts`; the real check stays in each API route.
+- [ ] **BE-7** rate limiting: login, forgot-password, reset-password and resend-otp now use the
+      `auth-ip` policy (route config, checked 2026-12-03), and every API has the global limit in
+      `proxy.ts`. Still open: the vote routes (with POLL-1), and a check by hand that a blocked
+      request answers 429.
 - [ ] **ADM-6 to ADM-9** are marked In progress in the catalog: verify and close them.
-- [ ] **Admin dashboard on real data**: `AdminOverview` uses `ADMIN_OVERVIEW_SAMPLE`. Wire the
+- [ ] **Admin dashboard on real data**: `DashboardHome` still uses `ADMIN_OVERVIEW_SAMPLE`. Wire the
       approval queue to `useGetOrganizerList({ verification: "pending" })` and add
       `GET /api/admin/stats` (users, new users, approved and pending organizers, suspended,
-      weekly sign-ups). Published and draft events and registrations can use the events tables now
-      and the registrations table later.
+      weekly sign-ups; the route does not exist). Published and draft events and registrations can
+      use the events and registration tables now.
 - [ ] **Organizer review screen** `app/(app)/dashboard/page.tsx` still uses `SAMPLE_APPLICATION`:
-      load `GET /api/me/organizer-application`. Known gap: an attendee with a pending or rejected
-      application sees the attendee home instead of the review screen until this is wired.
+      load `GET /api/me/organizer-application` (the route exists). Known gap: an attendee with a
+      pending or rejected application sees the attendee home instead of the review screen until this
+      is wired.
 - [ ] **Organizers page**: Resend invite and Delete organizer (only while not verified) have APIs
-      but no buttons or hooks. The Events and Registrations columns stay hidden until the data
-      exists.
+      but no buttons or hooks (checked 2026-12-03). The Events and Registrations columns stay hidden
+      until the data exists.
 - [ ] **Users page**: tab counts (one `count(*) FILTER` query), an Unverified email filter,
-      `organizerStatus` per row, "Last active" (needs `users.last_login_at`, set at login), and
-      the menu actions Change role and Send password setup link.
-- [ ] **User profile page**: event registrations (after REG), audit log (needs an audit table),
-      Last active, Change role (`USER_ROLE_MANAGE`, one role per user).
+      `organizerStatus` per row, "Last active" (needs `users.last_login_at`, which does not exist
+      yet; set it at login), and the menu actions Change role and Send password setup link.
+- [ ] **User profile page**: "Last active" and Change role (`USER_ROLE_MANAGE`, one role per user).
+      The user decided on 2026-10-27 that this page shows the account only (no organizer or speaker
+      data). Event registrations and an audit log are open: ask before adding them here.
 - [ ] **Role home dashboards** (attendee, speaker, organizer) are sample data. They get real data
       as registrations, sessions and analytics arrive.
 
-## 5. Modules not started
+## 5. Modules not started or partly started
 
 ### Registration and payments (REG-1 to REG-7)
 
-- [x] **Event registration API (REG-1, 2, 3, 4), no UI yet.** Done and tested: register
+- [x] **Event registration API (REG-1, 2, 3, 4)**. Done and tested: register
       `POST /api/events/[eventId]/registrations` (free or complimentary ticket, seat check and
       unique registration in one transaction, 409 `ALREADY_REGISTERED` on a repeat), my standing
       in one event `GET …/registrations/me`, cancel `DELETE …/registrations/me` (until
       registration closes, also frees the user's session seats), and my tickets
       `GET /api/me/registrations` (paged, `status` and `when` filters). A paid ticket holds the
       seat for 15 minutes and goes on to checkout (see `docs/payment-refund-flow.md`).
-- [ ] **Registration UI**: Register / Cancel buttons on the event page, a My tickets page, loading,
-      empty and error states, and their tests. Hide the My tickets link from organizers and admins
-      (they have no `REGISTRATION_VIEW_OWN`; they use a separate user account to attend).
-- [x] **Organizer/admin registration APIs, no UI yet.** Done and tested: the attendee list
+- [x] **Registration UI (REG-1 to REG-4)**. Done (slices 1 to 3): `EventRegistrationCard` on the
+      event page, `SessionBookingCard` on the session page, the My tickets page `/my-tickets` with
+      `TicketDialog` and the cancel dialogs, loading, empty and error states. Check by hand: an
+      organizer or admin should not see My tickets (they have no `REGISTRATION_VIEW_OWN`; they use a
+      separate user account to attend).
+- [x] **Organizer/admin registration APIs**. Done and tested: the attendee list
       (see the Attendees tab item in 3D) and manual event check-in
       `POST /api/events/[eventId]/check-ins` (body is only the ticket code; organizer for own
       events, admin for any; window from 6 hours before the start until the end; one check-in per
@@ -177,30 +188,30 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       method and who did it; search by name, email or ticket code, `date` for one event day,
       `sort` newest, oldest or name, paging, `meta.counts` of people checked in out of
       registered), and `sort` (newest, oldest, name) on the attendee list.
-- [ ] **Check-ins tab and check-in box (UI).** A new "Check-ins" tab in `EventSectionTabs`
-      (`/organizer/events/[eventId]/check-ins`): the "142 of 250 checked in" badge, a box to check
-      a person in by ticket code (calls the POST), the log table with search, sort, a day filter
-      for multi-day events and paging, and loading, empty and error states. Same page for the
-      organizer and the admin. QR scan is BONUS-1.
-- [x] **Session attendees API, no UI yet.** Done and tested:
+- [x] **Check-in tab (UI)**. Built as the tab "Check-in" (`/organizer/events/[eventId]/check-in`,
+      `EventCheckInDesk` with the door in `CheckInDoors`): ticket code entry, the day picker (days
+      whose check-in is not open are disabled), result rows with the day and the check-in time, and
+      the per-day counts. Not confirmed in the code: the "142 of 250 checked in" badge on the tab,
+      so check it by hand. The separate log table was not built: the attendee list on the
+      Registrations tab shows the same data. QR scan is BONUS-1.
+- [ ] **Remove the event check-in LOG route (`GET /api/events/[eventId]/check-ins`)**. It still
+      exists (2026-12-03) and no client calls its GET. Delete the `GET` (keep the `POST` in the same
+      file) and the log's repository method, DTO, schemas and tests.
+- [x] **Session attendees API and list UI**. Done and tested:
       `GET /api/events/[eventId]/sessions/[sessionId]/attendees`: one row per seat with the
       person, ticket code and `checkedInAt`; the event list's query (`status`, `checkedIn`
       yes/no = pending, `search`, `sort` newest/oldest/name, paging); counts `registered`,
       `cancelled`, `checkedIn` (from the check-in rows, so a session cancelled half-way keeps its
       attendance) and `pending`. A session of another event is a 404. It also has the sort
-      `checkedIn` (latest check-in first).
-- [x] **Event attendee list: pending by day and the log's details, no UI yet.** Done and tested:
-      `GET /api/events/[eventId]/attendees` has an optional `date` (one event day, filters the
-      check-in by `event_check_ins.attendance_date`, so "pending on day 2" works and `checkedIn`,
-      `checkedInAt`, `checkedInBy` and the counts all mean that day; without it: any day and the
-      latest check-in), the sort `checkedIn` (latest check-in first, not checked in last), on each
-      row `checkedInBy` (name only) and `checkInMethod`, and `pending` in `meta.counts`. No
+      `checkedIn` (latest check-in first). The list is on the session page (`SessionAttendeeList`).
+- [x] **Event attendee list: pending by day and the log's details**. Done and tested, with the UI on
+      the Registrations tab: `GET /api/events/[eventId]/attendees` has an optional `date` (one event
+      day, filters the check-in by `event_check_ins.attendance_date`, so "pending on day 2" works and
+      `checkedIn`, `checkedInAt`, `checkedInBy` and the counts all mean that day; without it: any day
+      and the latest check-in), the sort `checkedIn` (latest check-in first, not checked in last), on
+      each row `checkedInBy` (name only) and `checkInMethod`, and `pending` in `meta.counts`. No
       migration.
-- [ ] **Remove the event check-in LOG route (`GET /api/events/[eventId]/check-ins`) once the UI
-      is wired.** The attendee list now covers what the log shows (day, latest-first, who checked
-      in), so after the Check-ins tab uses the attendee list, delete the `GET` (keep the `POST`
-      in the same file) and the log's repository method, DTO, schemas and tests.
-- [x] **Session booking API, no UI yet.** Done and tested:
+- [x] **Session booking API and UI**. Done and tested:
       `POST /api/events/[eventId]/sessions/[sessionId]/registrations` (no body, 201 with the
       booking). Needs a live event registration (409 `EVENT_REGISTRATION_REQUIRED`), booking stops
       when the session starts (409 `SESSION_STARTED`) or when registration for the event closes (409
@@ -210,69 +221,98 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
       it free), a full hall (booked or held seats) is 409 `SESSION_FULL`. The limit is the hall's
       capacity; an online session has no hall and no limit; an in-person or hybrid session with no
       hall yet cannot be booked. A cancelled booking is revived by booking again.
-- [x] **Session cancel API, no UI yet.** Done and tested:
+- [x] **Session cancel API and UI**. Done and tested:
       `DELETE /api/events/[eventId]/sessions/[sessionId]/registrations/me` answers the booking as
-      `cancelled`. Allowed until registration for the event closes (`registrationClosesAt`, or the
-      event start): 409 `CANCELLATION_CLOSED` after. A seat used for the session check-in is 409
-      `ALREADY_CHECKED_IN`; cancelling twice answers the cancelled booking; no booking or a
-      session of another event is a 404. "Do I hold a seat?" is `bookedSessionIds` of
-      `GET /api/events/[eventId]/registrations/me` (no per-session GET on purpose).
+      `cancelled` (`CancelSeatDialog`). Allowed until registration for the event closes
+      (`registrationClosesAt`, or the event start): 409 `CANCELLATION_CLOSED` after. A seat used for
+      the session check-in is 409 `ALREADY_CHECKED_IN`; cancelling twice answers the cancelled
+      booking; no booking or a session of another event is a 404. "Do I hold a seat?" is
+      `bookedSessionIds` of `GET /api/events/[eventId]/registrations/me` (no per-session GET on purpose).
 - [x] **Cancelling a SESSION or an EVENT (organizer) already cancels the seats and registrations**
       in the same transaction (`session.repository.cancelSession`, `event.repository.cancelEvent`).
       Both are final (no reopen). Still open for them: tell the attendees (notifications) and
-      refund paid tickets and paid sessions once Stripe exists (see the Stripe item).
-- [x] **Session check-in API, no UI yet.** Done and tested:
+      refund paid tickets and paid sessions once Stripe exists (refunds are built, see the payments
+      item below).
+- [x] **Session check-in API and door UI**. Done and tested:
       `POST /api/events/[eventId]/sessions/[sessionId]/check-ins` (body is only the ticket code,
       which says who is at the door; organizer for own events, admin for any). Needs a registered
       seat in that session (409 `SESSION_NOT_BOOKED`; a walk-in is not recorded) and the person's
       event check-in of today (409 `EVENT_CHECK_IN_REQUIRED`). One per seat (409
       `ALREADY_CHECKED_IN`). Window: from `SESSION_CHECK_IN_OPENS_HOURS_BEFORE` before the session
       starts (2 in production, a year in `next dev`) until it ends (409 `CHECK_IN_NOT_OPEN` /
-      `CHECK_IN_CLOSED`); a cancelled session is 409 `SESSION_CANCELLED`.
-- [ ] **Session attendance: log, counts and UI.** A session check-in log and "checked in / booked"
-      count (like the event one), a check-in box on the session screen. Attendance must count
-      from `session_check_ins`, not from the booking status, so a session cancelled mid-way keeps
-      its numbers. Also: cancelling an EVENT should leave sessions that already ended alone.
-- [ ] **Registration window after publish.** Publishing now asks for when registration opens and
+      `CHECK_IN_CLOSED`); a cancelled session is 409 `SESSION_CANCELLED`. The door is in
+      `CheckInDoors` (slice 7, wired to the API).
+- [ ] **Session attendance log**. The counts and the list are on the session page, and the door
+      works. Still open: a session check-in LOG (there is no GET route under
+      `sessions/[sessionId]/check-ins`, only the POST). Decide whether it is needed, since the
+      attendee list covers the same people. Attendance must count from `session_check_ins`, not from
+      the booking status, so a session cancelled mid-way keeps its numbers. Also: cancelling an
+      EVENT should leave sessions that already ended alone.
+- [ ] **Registration window after publish.** Publishing asks for when registration opens and
       closes (both required, from today to before the event starts; `POST /api/events/[id]/publish`
-      and the Publish dialog). Still missing: change the window on a published event (`PATCH`
-      does not accept it yet, so a mistake cannot be fixed) and show the window on the
-      organizer's overview Details card. Events published before this have empty dates (open when
-      published, close at the start).
-- [ ] **Paid registration (REG-2, 3, 5, 6; `payment-refund-flow.md` phases 3, 4, 6): built and
-      unit-tested, NOT yet run on real Stripe.** Done: the 15-minute seat hold, the checkout page
-      (PaymentIntent + Payment Element, saved card or new card, 3-D Secure), the verified webhook,
-      the "ask Stripe" sync, the daily sweep that also settles a payment whose webhook was lost,
-      refunds of duplicate and stray payments, "Payment pending" and "Complete payment" on the event
-      card and My tickets, held seats shown on the public pages. **Start with the run-through in
-      "Start here" of `docs/payment-refund-flow.md`** (`pnpm dev` + `pnpm stripe:listen`), which also
-      recovers two payments that succeeded on Stripe but are still pending here. **Phase 5 (paid
-      session seats, 2026-11-27) is built and unit-tested too, with the SAME platform fee as a
-      ticket (migration `0016`, applied).** Event speakers book other sessions of their event
-      free. **A speaker's ticket takes no seat** (`event_registrations.ticket_kind =
-  'complimentary'`, migration `0017`, applied). **Phase 7, cancel and refund, is built and
-      unit-tested (2026-11-27), migration `0018` applied; first real Stripe check done
-      2026-11-30:** a user cancelled a paid session seat and the job
-      `GET /api/cron/payments/process-refunds` confirmed the refund (the local `stripe listen` had
-      closed, so the webhook did not arrive: the payment stays `succeeded` until the webhook or the
-      job confirms, then becomes `partially_refunded`). A user's cancel of a paid ticket or seat
-      returns the price (the fee stays); an organizer's cancel of an event or session returns
-      everything, and is allowed only before the start and while registration is open
-      (`EVENT_STARTED`, `SESSION_STARTED`, `CANCELLATION_CLOSED`). **Still to try by hand:** the
-      `charge.refunded` webhook path (with `pnpm stripe:listen` running), an organizer's cancel
-      with the full refund (price and fee), and a refused refund (`refund.failed`). Still to do: - Phase 8 (REG-7), "My payments" and receipts, and the "My payments" breadcrumb link. - Phase 10: a Playwright test of the payment (TEST-2; the card form is Stripe's iframe), and the
-      Vercel setup (the Dashboard webhook destination with its own `whsec_`, `CRON_SECRET`, daily cron). - Open decisions (see "Start here"): fees on late and duplicate refunds, a user who became a
-      speaker after paying, and the platform fee that loses money per ticket at ₹50.
-- [ ] **Payout accounts (PAY-1): built, a few things left.** Done and tested: onboarding,
-      sync on return, the thin-event webhook (tried locally with `stripe listen`), the organizer
-      page `/organizer/payout` (connect, continue, fix, refresh, dashboard in a new tab,
-      disconnect, connect again, replace), the admin page `/admin/payout-accounts` (real API,
-      five tabs), the public `GET /api/platform-fee` for the "How you get paid" card. Still to do: - Run migration `0015_payout_account_history` everywhere (adds `closed_at`, allows many
-      rows per organizer with one open). - Try **Replace** once in test mode: Stripe needs `applied_configurations` to close a v2
-      account (fixed in the gateway, not yet seen working). - Refuse disconnect and replace with 409 while payments are waiting (TODO in the service);
-      needs the checkout service. - Disconnect only pauses in our database. Mirroring it to Stripe (deactivate the recipient
-      configuration) is optional and untested. - Register the thin-event destination on the deployed Vercel URL and set
-      `STRIPE_CONNECT_WEBHOOK_SECRET` there. - The paid-events card on the design was left out on purpose (no API, counts removed). - Sentry is not set up (MON-*): Stripe failures go to the console with `describeError`.
+      and the Publish dialog). Still missing (checked 2026-12-03: `updateEventBodySchema` has no
+      window fields): change the window on a published event through `PATCH`, so a mistake can be
+      fixed, and show the window on the organizer's overview Details card. Events published before
+      this have empty dates (open when published, close at the start).
+- [ ] **Paid registration (REG-2, 3, 5, 6; `docs/payment-refund-flow.md`)**: built and unit-tested,
+      **not yet run on real Stripe** except where noted.
+  - Done: the 15-minute seat hold; the checkout page (PaymentIntent + Payment Element, saved or new
+    card, 3-D Secure); the verified webhook; the "ask Stripe" sync; the daily sweep that also
+    settles a payment whose webhook was lost; refunds of duplicate and stray payments; "Payment
+    pending" and "Complete payment" on the event card and My tickets; held seats on the public pages.
+  - Paid session seats (Phase 5, same platform fee, migration `0016`, applied). A speaker's ticket
+    takes no seat (`ticket_kind = 'complimentary'`, migration `0017`, applied). Event speakers book
+    their event's other sessions free.
+  - Cancel and refund (Phase 7, migration `0018`, applied). A user's refund was confirmed on Stripe
+    test mode on 2026-11-30 by `GET /api/cron/payments/process-refunds` (the local `stripe listen`
+    had closed, so the webhook did not arrive; the payment stays `succeeded` until the webhook or the
+    job confirms it, then becomes `partially_refunded`). A user's cancel returns the price (the fee
+    stays). An organizer's cancel of an event or session returns everything, and is allowed only
+    before the start and while registration is open (`EVENT_STARTED`, `SESSION_STARTED`,
+    `CANCELLATION_CLOSED`).
+  - **Start with the run-through in "Start here" of `docs/payment-refund-flow.md`** (`pnpm dev` +
+    `pnpm stripe:listen`). It also recovers the two payments that succeeded on Stripe but are still
+    pending here.
+  - Still to try by hand: the `charge.refunded` webhook path (with `pnpm stripe:listen` running), an
+    organizer's cancel with the full refund (price and fee), and a refused refund (`refund.failed`).
+  - Still to do: Phase 10, a Playwright test of the payment (TEST-2; the card form is Stripe's
+    iframe), and the Vercel setup (the Dashboard webhook destination with its own `whsec_`,
+    `CRON_SECRET`, the daily cron).
+  - Open decisions: fees on late and duplicate refunds; a user who became a speaker after paying;
+    the platform fee, which loses money per ticket at the current fee amount.
+- [ ] **Payment history, earnings and platform revenue (REG-7; Phase 8)**.
+  - Buyer's Payment history and receipts: built (feature `payment-history`, `/payment-history`,
+    `GET /api/me/payment-history`, `GET /api/me/receipts/[id]`). Try it in a browser and check the
+    merged SQL against the database (it was never run).
+  - Organizer's Earnings `/organizer/earnings` (feature `earnings`) and admin's Platform revenue
+    `/admin/revenue` (feature `platform-revenue`): the UI is built, and some screens still run on
+    sample data with a Static preview picker. The Stripe Balance, balance transactions and payouts
+    are to be learned first (see "Part F" of `docs/stripe-integration-topics.md`).
+  - The earnings and revenue APIs are partly built (progress table and checklist in
+    `docs/earnings-revenue-api-guide.md`). The admin Overview fees, cost and net and the Transactions
+    tab come from the Stripe platform ledger with Stripe's own cursor paging (step 4b, 2026-12-02,
+    no new table). The Payouts and Transactions lists of the admin and the organizer use Stripe's
+    cursors, with no tab counts. Still to try by hand in the browser.
+  - Still to do: the payments inside a payout, CSV exports, the nightly "Matches Stripe" job, a PDF
+    receipt, and the "My payments" breadcrumb on Saved cards (still a label; link it to
+    `/payment-history`).
+- [ ] **Payout accounts (PAY-1): built, a few things left.** Done and tested: onboarding, sync on
+      return, the thin-event webhook (tried locally with `stripe listen`), the organizer page
+      `/organizer/payout` (connect, continue, fix, refresh, dashboard in a new tab, disconnect, connect
+      again, replace), the admin page `/admin/payout-accounts` (real API, five tabs), the public
+      `GET /api/platform-fee` for the "How you get paid" card.
+  - Run migration `0015_payout_account_history` everywhere (adds `closed_at`, allows many rows per
+    organizer with one open).
+  - Try **Replace** once in test mode: Stripe needs `applied_configurations` to close a v2 account
+    (fixed in the gateway, not yet seen working).
+  - Refuse disconnect and replace with 409 while payments are waiting (TODO in the service). The
+    checkout service exists now, so this can be done.
+  - Disconnect only pauses in our database. Mirroring it to Stripe (deactivate the recipient
+    configuration) is optional and untested.
+  - Register the thin-event destination on the deployed Vercel URL and set
+    `STRIPE_CONNECT_WEBHOOK_SECRET` there.
+  - The paid-events card on the design was left out on purpose (no API, counts removed).
+  - Sentry is not set up (MON-*): Stripe failures go to the console with `describeError`.
 - [ ] **Stripe Customer and saved cards (PAY-2): built, tried only in tests.** Done and tested: the
       Customer made on first need (race-safe), `GET/POST/DELETE /api/me/payment-methods`,
       `…/setup` and `…/setup/complete` (same-card check by fingerprint), the page `/saved-cards`
@@ -282,11 +322,11 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
     twice, remove, and a user with no Customer (empty list).
   - Check in the Stripe dashboard logs that the SetupIntent is card-only (no Bank tab in the form);
     the `allowed_payment_method_types` name comes from the SDK types and was never seen working.
-  - Webhook `setup_intent.succeeded` to remove a duplicate when the browser never made the
-    follow-up call (with the payment webhook).
+  - Webhook `setup_intent.succeeded` to remove a duplicate when the browser never made the follow-up
+    call (with the payment webhook).
   - Speaker is free for their own event and its sessions: done in Phase 5 (a speaker of any session
     of the event books its other paid sessions with no payment).
-  - The "My payments" breadcrumb is a label until REG-7 exists; the cardholder name is not shown.
+  - The cardholder name is not shown.
 - [ ] **Platform fee page `/admin/platform-fee` (REG-8): try it by hand against Neon** (set a
       fee, schedule one, cancel it, schedule at the same time twice for the 409). The repository
       SQL has never run against Postgres. "Fees collected this month" on it is a Static figure
@@ -295,50 +335,59 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
 ### Personal agenda (AGD-1, 2, 3, 5)
 
 - [ ] Agenda and bookmark tables, API, add, remove, reorder with positions saved in one
-      transaction, `/my-schedule` on real data and a real `.ics` export.
+      transaction, `/my-schedule` on real data (it still uses `schedule.sample`) and a real `.ics`
+      export.
 
 ### CMS leftovers (CMS-2, CMS-3)
 
 - [ ] Content types for announcements and blog articles in Strapi (only speakers, event pages and
       session details exist), and the secret-protected revalidate route for the CMS webhook (no
-      revalidate route exists).
+      revalidate route exists, checked 2026-12-03).
 
 ### Polls (ORG-4, POLL-1 to 5)
 
 - [ ] Poll, option and vote tables (one vote per user enforced by a unique constraint), organizer
       create and open or close, single and multiple choice limits, results, bar, pie and donut
-      charts. `/speaker/polls` is on sample data.
+      charts. `/speaker/polls` is on sample data (`LivePollsPage`), and there are no poll routes.
 
 ### Notifications and announcements (NOTIF-1 to 7, ORG-3)
 
 - [ ] Notifications table, SSE route with reconnect, reminder job (Vercel Cron, secret-protected),
       registration confirmation, session updates (event cancelled, session moved or cancelled),
       poll announcements, organizer announcements, notification center UI and unread badge
-      (`/notifications` is on sample data).
+      (`/notifications` is on sample data, and there are no notification routes).
 
 ### Analytics dashboard (DASH-1 to 8, BE-6)
 
 - [ ] KPI, line, bar, pie and donut charts, date filter, interaction and refresh, built on SQL
-      aggregations scoped to the organizer's own events. `echarts` is installed.
+      aggregations scoped to the organizer's own events. `echarts` is installed; the dashboard
+      widgets are on sample data.
 
 ### PWA (PWA-1 to 5)
 
 - [ ] Manifest, Serwist service worker, cached assets and schedules, previously viewed events
-      offline, offline banner and fallback page. Nothing exists in `public/` yet.
+      offline, offline banner and fallback page. Nothing exists in `public/` yet (only the Next.js
+      starter SVGs), and Serwist is not installed.
 
 ## 6. Quality, monitoring and delivery
 
 - [ ] **Sentry** (MON-1 to 3): not installed. Failures should be reported without personal data.
-- [ ] **Error pages and states** (ERR-1 to 4): no `error.tsx`, `global-error.tsx` or
-      `not-found.tsx`, and no offline or network detection.
-- [ ] **State** (STATE-1): only one Redux slice exists (`auth-flow`). The project fetches with
-      React Query and keeps Redux for client state, so decide which of auth, profile, events,
-      registrations, notifications, polling and dashboard need a slice, and note it in the docs.
-- [ ] **Structured logs and request IDs** (BE-8): not checked yet.
-- [ ] **Tests**: Playwright does not exist (TEST-2: sign up, login, register for an event, poll,
-      payment, plus the event journey: create, add session, publish, find, open). Repositories are
-      only covered through mocks, so add tests against a test Postgres (TEST-3).
-- [ ] **CI and SonarCloud** (SETUP-3, QUAL-1): no workflow or Sonar config exists.
+      One place is ready: `reportFailure` in `src/core/http/report-failure.ts` logs a description
+      without the raw error and has a TODO for `Sentry.captureException`.
+- [ ] **Error pages and states** (ERR-1 to 4): no `error.tsx`, `global-error.tsx`, `not-found.tsx`
+      or `loading.tsx` (checked 2026-12-03), and no offline or network detection.
+- [ ] **State** (STATE-1): only one Redux slice exists (`auth-flow`, in `src/redux/slices`). The
+      project fetches with React Query and keeps Redux for client state, so decide which of auth,
+      profile, events, registrations, notifications, polling and dashboard need a slice, and note it
+      in the docs.
+- [ ] **Structured logs and request IDs** (BE-8): not done. Failures go through `reportFailure`; add
+      request IDs and structured logs there.
+- [ ] **Tests**: Playwright does not exist (no `playwright.config`, no e2e folder; TEST-2: sign up,
+      login, register for an event, poll, payment, plus the event journey: create, add session,
+      publish, find, open). Jest is set up (`jest.config.ts`). Repositories are only covered through
+      mocks, so add tests against a test Postgres (TEST-3).
+- [ ] **CI and SonarCloud** (SETUP-3, QUAL-1): no `.github/workflows` and no Sonar config exist
+      (checked 2026-12-03).
 - [ ] **Deploy** (DEP-1): Vercel project, environment variables, migrations on Neon.
 - [ ] **Email in production**: `EMAIL_TO` sends every email to one inbox because Resend's test
       sender only delivers to the account owner. Verify a domain, set `EMAIL_FROM` on it and make
@@ -356,12 +405,120 @@ IDs like `DISC-3` are from the catalog. "Static" means the screen exists but sho
 - [ ] **Hall guard**: an upcoming scheduled session in a hall blocks deactivating the hall and its
       venue (409 naming the hall); cancel it, or use one that has ended, and it works. The SQL
       was checked by rendering it, not against Postgres.
+- [ ] **Check-in door**: check a person in at the event door and at a session door (organizer and
+      admin); a repeat, a wrong day, and a cancelled ticket each show the right message.
 
 ## 8. Housekeeping
 
 - [ ] Review and mark Done in the catalog: AUTH-1, 2, 6, 7, 9 and BE-1 to BE-5 (built, still
       Todo).
+- [ ] **Catalog drift (checked 2026-12-03)**: REG-5 and REG-6 say Todo, but they are built (mark
+      Done only after the Stripe run-through). REG-7 says In progress, which is right. REG-1 to REG-4
+      are Done, which matches the code. DISC-1, DISC-3, DET-2 and AGD-4 say In progress, which
+      matches the open items above.
 - [x] New IDs are in the catalog: `VEN-1` admin manages venues and halls, `VEN-2` edit a venue or
       hall, `VEN-3` delete a never-used venue, `DET-3` public session detail page.
-- [ ] Commit the seed work (`scripts/seed.ts`, `src/db/seeds/`, still untracked) in its own
-      commit with its requirement ID (BE-3).
+- [ ] **Commit the seed work** (`scripts/seed.ts`, `src/db/seeds/`) in its own commit with its
+      requirement ID (BE-3). Both paths are hidden from `git status` by `.git/info/exclude`
+      (checked 2026-12-03), so remove those two lines before adding the files.
+
+## 9. Next step: AUTH-3 profile API (not started, waiting for "Implement it")
+
+**Goal:** a signed-in user can read and change their own first name, last name, phone, city and
+postal code. Email and role stay out of this step.
+
+**Requirement:** AUTH-3 (catalog: Todo). It unblocks the profile page (section 4), which still runs on
+`profile.sample.ts`.
+
+**Why now (checked 2026-12-03):**
+
+- `users` (`first_name`, `last_name`) and `user_profiles` (`phone`, `city`, `postal_code`,
+  `avatar_url`) already exist in `src/db/schemas/auth.schema.ts`. No migration is needed.
+- The route wrapper (`route({ auth: "signed-in" })`) and `GET /api/auth/me` already work.
+- The closest existing pattern is the speaker's own profile: `app/api/me/speaker-profile/route.ts`
+  (GET and PATCH, no id in the URL, `PER_USER_HEADERS` on the GET, `user-read` and `user-write`
+  limits), with `src/features/speakers/server/speaker.service.ts` and `speaker.dto.ts`.
+
+**Concepts (backend):**
+
+- Ownership comes from the login, not the URL: the user id is `currentUser.id`, never a param or a
+  body field. [OWASP: Broken access control](https://owasp.org/Top10/A01_2021-Broken_Access_Control/)
+- One transaction for two tables: [Drizzle transactions](https://orm.drizzle.team/docs/transactions)
+- Create-or-update for a `user_profiles` row that may not exist yet:
+  [Drizzle insert, on conflict](https://orm.drizzle.team/docs/insert#on-conflict-do-update)
+- Strict Zod objects (unknown keys become an error): [Zod `.strict()`](https://zod.dev/api#strict)
+
+**Concepts (frontend, for the step after):** TanStack Query mutations, to send the PATCH and refresh
+the profile:
+[TanStack Query mutations](https://tanstack.com/query/latest/docs/framework/react/guides/mutations).
+
+**Files (feature-based; one line each):**
+
+- `src/features/profile/schemas/profile.schemas.ts`: add the API body schema (optional fields, at
+  least one, strict) and the response schema. The form schemas are already here.
+- `src/features/profile/server/profile.repository.ts`: read the user with its profile row; write the
+  names and the profile columns, with the transaction passed in.
+- `src/features/profile/server/profile.dto.ts`: map the rows to the response. No password hash.
+- `src/features/profile/server/profile.service.ts`: `getOwnProfile(userId)` and
+  `updateOwnProfile(userId, body)`; the service owns the transaction.
+- `src/features/profile/server/index.ts`: the server barrel (as in `speakers/server`). Do not export
+  it from `src/features/profile/index.ts`.
+- `app/api/me/profile/route.ts`: GET and PATCH, thin (parse, call the service, respond).
+- Tests: `profile.service.test.ts` (mocked repository), route tests in
+  `app/api/me/profile/__tests__/` (follow `app/api/me/speaker-profile/__tests__/`), and the schema
+  tests in `profile.schemas.test.ts`.
+
+**Step by step (hints, not the full solution):**
+
+1. Read `speaker.service.ts` (`updateOwnProfile`) and `speaker.repository.ts`: copy the shape, not
+   the code.
+2. Write the body schema: `firstName`, `lastName` (1 to 100), `phone` (up to 32), `city` (up to 100),
+   `postalCode` (up to 20). Trim the text. Use `.strict()` and a refine "at least one field".
+3. Repository: `findProfileByUserId`, `updateUserNames(tx, …)`, and `upsertUserProfile(tx, …)` with
+   `onConflictDoUpdate` on `user_id`.
+4. Service: one transaction. Write the names if they were sent, write the profile fields if they
+   were sent, then read back through the DTO.
+5. Route: GET with `PER_USER_HEADERS` and the response parsed; PATCH with `parseBody` and
+   `user-write`.
+6. Tests: the schema rejects `email` and `role` and an empty body; the service sends only the sent
+   fields to the repository and returns "not found" for a missing user; the route gives 401 without a
+   session, 400 for a bad body, and 200 with a DTO that has no hash.
+7. Run lint, typecheck and the tests.
+
+**Pitfalls:**
+
+- An id from the body or the URL lets one user change another user's profile. The route uses only
+  `currentUser.id`.
+- Letting the client send `email`, `role` or a password hash: `.strict()` answers 400, and the DTO
+  never carries the hash.
+- Two writes without a transaction: the names save but the profile fields fail on an error.
+- A missing `user_profiles` row (an account created by an admin has none until the first save):
+  upsert, do not update.
+- Absent, `""` and `null` mean different things. Recommended: absent = leave it, `""` = clear it
+  (store null). Say so in a comment.
+- Do not log the body (it holds personal data). Report a server failure with `reportFailure`.
+
+**Acceptance criteria (AUTH-3):**
+
+- GET returns the user's own first name, last name, email, phone, city and postal code. No other
+  user's data is ever returned.
+- PATCH with only `city` changes only `city`. Names stay as they were.
+- An unknown field, an empty value, a value too long or an empty body gives 400 with field errors.
+- No session gives 401. The `user-write` limit applies.
+- No password hash, token or raw row appears in any response.
+- Tests, typecheck and lint pass. Catalog AUTH-3 becomes Done after the check.
+
+**Decisions (my recommendation; tell me if you want otherwise):**
+
+1. Unknown fields: reject with 400 (`.strict()`), do not drop them silently.
+2. Phone: free text up to 32 characters, no format check for now (E.164 can come later).
+3. An empty string clears an optional field (stored as null); an absent field is left alone.
+4. Email is shown but not editable here: changing it needs a verification step, which is a later task.
+
+**After AUTH-3, in this order:** AUTH-4 avatar (Vercel Blob, reusing the checks in
+`speaker-photo.ts`), AUTH-5 password (one transaction also ends the user's other sessions), then the
+profile page wired to the API (form, hook, loading, error and success states), then AUTH-8 page
+protection.
+
+**My verdict:** implement the AUTH-3 API and its tests now. The profile page is a separate step after
+it. Say "Implement it" to start.

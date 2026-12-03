@@ -11,21 +11,27 @@ import {
   MapPin,
   Mic,
   Percent,
+  Receipt,
   ShieldCheck,
   SlidersHorizontal,
   Ticket,
+  TrendingUp,
   User,
   UserCog,
   Users,
   Vote,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionCode } from "@/src/core/auth/permission-catalog";
+import { EARNINGS_ROUTES } from "@/src/features/earnings";
 import { EVENT_ROUTES } from "@/src/features/events";
 import { NOTIFICATION_ROUTES } from "@/src/features/notifications";
 import { ORGANIZER_ROUTES } from "@/src/features/organizer";
+import { PAYMENT_HISTORY_ROUTES } from "@/src/features/payment-history";
 import { PAYMENT_ROUTES } from "@/src/features/payments";
 import { POLL_ROUTES } from "@/src/features/polls";
+import { REVENUE_ROUTES } from "@/src/features/platform-revenue";
 import { PROFILE_ROUTES } from "@/src/features/profile";
 import { REGISTRATION_ROUTES } from "@/src/features/registrations";
 import { SCHEDULE_ROUTES } from "@/src/features/schedule";
@@ -119,6 +125,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         icon: CreditCard,
         access: "PAYMENT_CHECKOUT",
       },
+      {
+        // The buyer's payments and refunds with receipts (user and speaker, who can pay).
+        label: "Payment history",
+        href: PAYMENT_HISTORY_ROUTES.list,
+        icon: Receipt,
+        access: "PAYMENT_VIEW_OWN",
+      },
     ],
   },
   {
@@ -199,6 +212,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     heading: "Payments",
     items: [
       {
+        // Fee income, Stripe costs and payouts to the platform bank.
+        label: "Platform revenue",
+        href: REVENUE_ROUTES.overview,
+        icon: TrendingUp,
+        access: "PAYMENT_VIEW_ALL",
+      },
+      {
         label: "Platform fee",
         href: ADMIN_ROUTES.platformFee,
         icon: Percent,
@@ -215,6 +235,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
   {
     heading: "Account",
     items: [
+      {
+        // The organizer's money: balance, sales, payouts to their bank.
+        label: "Earnings",
+        href: EARNINGS_ROUTES.overview,
+        icon: Wallet,
+        access: "PAYMENT_VIEW_EVENT",
+      },
       {
         // Where the organizer connects their own Stripe account to get paid.
         label: "Payout account",
