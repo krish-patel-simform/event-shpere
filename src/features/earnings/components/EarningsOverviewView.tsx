@@ -1,9 +1,14 @@
 "use client";
 
 import { Receipt } from "lucide-react";
-import type { ReactNode } from "react";
 import { DailyBarChartCard } from "@/src/core/charts/DailyBarChartCard";
-import { Button, Kpi, SourceBadge, type DataSource } from "@/src/core/ui";
+import {
+  Button,
+  Kpi,
+  SourceBadge,
+  StateMessage,
+  type DataSource,
+} from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import type { EarningsOverview } from "../types/earnings";
 import {
@@ -75,24 +80,8 @@ function Loading() {
   );
 }
 
-function Message({
-  title,
-  text,
-  action,
-}: {
-  title: string;
-  text: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center gap-2 rounded-lg border border-line bg-surface px-5 py-12 text-center">
-      <Receipt aria-hidden="true" className="size-8 text-brand" />
-      <p className="text-base font-semibold">{title}</p>
-      <p className="max-w-md text-muted">{text}</p>
-      {action}
-    </div>
-  );
-}
+/** The message stands alone on the page, not in a card, so it draws its own frame. */
+const MESSAGE_FRAME = "rounded-lg border border-line bg-surface";
 
 /**
  * The organizer's Earnings overview: where the money is (Stripe's balance), what was sold in the
@@ -146,7 +135,9 @@ export function EarningsOverviewView({
       {state === "loading" && <Loading />}
 
       {state === "error" && (
-        <Message
+        <StateMessage
+          icon={Receipt}
+          className={MESSAGE_FRAME}
           title="We could not load your earnings"
           text="Your money is not affected. Check your connection and try again."
           action={
@@ -210,7 +201,9 @@ export function EarningsOverviewView({
           </div>
 
           {noSales ? (
-            <Message
+            <StateMessage
+              icon={Receipt}
+              className={MESSAGE_FRAME}
               title={`No sales in ${periodPhrase(period)}`}
               text="Your balance and payouts do not depend on the period. Try a longer period to see earlier sales."
               action={

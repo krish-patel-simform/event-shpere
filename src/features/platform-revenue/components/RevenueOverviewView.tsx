@@ -1,9 +1,13 @@
 "use client";
 
 import { Receipt } from "lucide-react";
-import type { ReactNode } from "react";
 import { DailyBarChartCard } from "@/src/core/charts/DailyBarChartCard";
-import { Button, SourceBadge, type DataSource } from "@/src/core/ui";
+import {
+  Button,
+  SourceBadge,
+  StateMessage,
+  type DataSource,
+} from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
 import type { RevenueOverview } from "../types/revenue";
 import {
@@ -35,24 +39,8 @@ type Props = {
 const GROUP_WORD = { day: "day", week: "week", month: "month" } as const;
 const GROUP_HEADING = { day: "Date", week: "Week", month: "Month" } as const;
 
-function Message({
-  title,
-  text,
-  action,
-}: {
-  title: string;
-  text: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center gap-2 rounded-lg border border-line bg-surface px-5 py-12 text-center">
-      <Receipt aria-hidden="true" className="size-8 text-brand" />
-      <p className="text-base font-semibold">{title}</p>
-      <p className="max-w-md text-muted">{text}</p>
-      {action}
-    </div>
-  );
-}
+/** The message stands alone on the page, not in a card, so it draws its own frame. */
+const MESSAGE_FRAME = "rounded-lg border border-line bg-surface";
 
 /**
  * The admin's Platform revenue overview: net revenue and how it adds up, the platform balance and
@@ -99,7 +87,9 @@ export function RevenueOverviewView({
       )}
 
       {state === "error" && (
-        <Message
+        <StateMessage
+          icon={Receipt}
+          className={MESSAGE_FRAME}
           title="We could not load platform revenue"
           text="No money is affected. Check your connection and try again."
           action={
@@ -115,7 +105,9 @@ export function RevenueOverviewView({
           <RevenueAlerts overview={overview} now={now} onRefresh={onRefresh} />
 
           {noPayments ? (
-            <Message
+            <StateMessage
+              icon={Receipt}
+              className={MESSAGE_FRAME}
               title="No payments in this date range"
               text="Fees show up here once attendees pay for tickets or session seats. Try a wider range."
               action={
