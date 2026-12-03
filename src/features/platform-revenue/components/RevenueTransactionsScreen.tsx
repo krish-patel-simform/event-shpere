@@ -2,15 +2,13 @@
 
 import { useState } from "react";
 import { useNow } from "@/src/core/hooks/use-now";
+import { usePageByCursor } from "@/src/core/hooks/use-page-by-cursor";
 import { useGetRevenueTransactions } from "../hooks/useGetRevenueTransactions";
 import { presetRange, type DateRange } from "../utils/revenue-view";
 import {
   RevenueTransactionsView,
   type LedgerTypeFilter,
 } from "./RevenueTransactionsView";
-
-/** Which page of Stripe's list is shown: the newest, or the lines older or newer than a line. */
-type Cursor = { after?: string; before?: string };
 
 /** The range the page opens on: the last 30 days, counted from today in India time. */
 function initialRange(): DateRange {
@@ -29,16 +27,15 @@ export function RevenueTransactionsScreen() {
   const now = useNow(60_000);
   const [range, setRange] = useState<DateRange>(initialRange);
   const [type, setType] = useState<LedgerTypeFilter>("all");
-  const [pageSize, setPageSize] = useState(10);
-  const [cursor, setCursor] = useState<Cursor>({});
+  const paging = usePageByCursor();
 
   const live = useGetRevenueTransactions({
     from: range.from,
     to: range.to,
-    pageSize,
+    pageSize: paging.pageSize,
     type,
-    after: cursor.after,
-    before: cursor.before,
+    after: paging.after,
+    before: paging.before,
   });
   const meta = live.data?.meta;
 
@@ -50,27 +47,20 @@ export function RevenueTransactionsScreen() {
       hasPrevious={meta?.hasPrevious ?? false}
       type={type}
       range={range}
-      pageSize={pageSize}
+      pageSize={paging.pageSize}
       now={now}
       source="live"
       onTypeChange={(next) => {
         setType(next);
-        setCursor({});
+        paging.backToNewest();
       }}
       onRangeApply={(next) => {
         setRange(next);
-        setCursor({});
+        paging.backToNewest();
       }}
-      onNext={() => {
-        if (meta?.nextCursor) setCursor({ after: meta.nextCursor });
-      }}
-      onPrevious={() => {
-        if (meta?.previousCursor) setCursor({ before: meta.previousCursor });
-      }}
-      onPageSizeChange={(size) => {
-        setPageSize(size);
-        setCursor({});
-      }}
+      onNext={() => paging.goNext(meta)}
+      onPrevious={() => paging.goPrevious(meta)}
+      onPageSizeChange={paging.changePageSize}
       onRetry={() => void live.refetch()}
     />
   );

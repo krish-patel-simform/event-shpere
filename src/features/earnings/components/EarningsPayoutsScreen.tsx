@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePageByCursor } from "@/src/core/hooks/use-page-by-cursor";
 import { useGetEarningsPayouts } from "../hooks/useGetEarningsPayouts";
 import { isOverviewPeriod } from "../schemas/earnings-overview.schemas";
 import {
@@ -8,9 +9,6 @@ import {
   type PayoutFilters,
 } from "../utils/earnings-view";
 import { EarningsPayoutsView } from "./EarningsPayoutsView";
-
-/** Which page of Stripe's list is shown: the newest, or the payouts older or newer than a payout. */
-type Cursor = { after?: string; before?: string };
 
 /**
  * The routed Payouts tab. LIVE from Stripe through our server (`useGetEarningsPayouts`): the
@@ -22,16 +20,15 @@ type Cursor = { after?: string; before?: string };
  */
 export function EarningsPayoutsScreen() {
   const [filters, setFilters] = useState<PayoutFilters>(DEFAULT_PAYOUT_FILTERS);
-  const [pageSize, setPageSize] = useState(10);
-  const [cursor, setCursor] = useState<Cursor>({});
+  const paging = usePageByCursor();
 
   const live = useGetEarningsPayouts({
     status: filters.status,
     // "Custom range" is not offered; the guard keeps the type honest.
     period: isOverviewPeriod(filters.period) ? filters.period : "all_time",
-    pageSize,
-    after: cursor.after,
-    before: cursor.before,
+    pageSize: paging.pageSize,
+    after: paging.after,
+    before: paging.before,
   });
   const meta = live.data?.meta;
 
@@ -44,21 +41,14 @@ export function EarningsPayoutsScreen() {
       hasClosedAccounts={meta?.hasClosedAccounts ?? false}
       source="live"
       filters={filters}
-      pageSize={pageSize}
+      pageSize={paging.pageSize}
       onFiltersChange={(change) => {
         setFilters((current) => ({ ...current, ...change }));
-        setCursor({});
+        paging.backToNewest();
       }}
-      onNext={() => {
-        if (meta?.nextCursor) setCursor({ after: meta.nextCursor });
-      }}
-      onPrevious={() => {
-        if (meta?.previousCursor) setCursor({ before: meta.previousCursor });
-      }}
-      onPageSizeChange={(size) => {
-        setPageSize(size);
-        setCursor({});
-      }}
+      onNext={() => paging.goNext(meta)}
+      onPrevious={() => paging.goPrevious(meta)}
+      onPageSizeChange={paging.changePageSize}
       onRetry={() => void live.refetch()}
     />
   );
