@@ -40,11 +40,81 @@ When routes, auth, uploads, tokens, env or migrations changed, run `security-rev
 2. **Scope:** target, base, number of commits and files, and what is not committed.
 3. **Checks run:** command -> result.
 4. **Requirement status:** table ID | Met / Partial / Missing | note.
-5. **Must fix:** `file:line`, why it matters, suggested change.
-6. **Should improve**, then **Nice to have**.
-7. **Migrations and data notes** (only if any), and **Security notes** (only if any).
-8. **What is done well** (short, specific).
+5. **Findings:** **Must fix**, then **Should improve**, then **Nice to have**, each finding in the paste-ready format below (one separate copy block per finding).
+6. **Migrations and data notes** (only if any), and **Security notes** (only if any). Each real problem found here is also a finding in the paste-ready format under item 5, with the matching severity; this item is only the short context.
+7. **What is done well** (short, specific).
+8. **Whole review as one comment:** a single copy block with the full review for pasting as one general PR comment (format below).
+
+### Paste-ready format for every finding
+
+Every finding is shown as **two things, in this order**:
+
+1. **A one-line tag, outside the block**, that tells me where to attach the comment:
+   `#N · SEVERITY · path/from/repo/root.ts:LINE`
+   (for a range use `file.ts:LINE-LINE`; for a general finding that has no single line, use `General`).
+2. **A separate fenced code block that is the comment body itself.** It contains only what should appear in the PR, nothing else, so I can press the copy button and paste it into GitHub (a line comment in "Files changed", or a general comment) without editing.
+
+Use exactly this template. The block is fenced with **four backticks** so the inner code fences survive copying:
+
+```
+#N · MUST FIX · src/features/orders/routes.ts:42
+```
+
+````
+**🔴 Must fix: short title (max ~10 words)**
+
+**Location:** `src/features/orders/routes.ts:42`
+**Requirement:** `REQ-ID` _(only when a requirement or acceptance criterion is broken; otherwise leave this line out)_
+
+**Issue:** what is wrong and why it matters (bug, security risk, rule from CLAUDE.md or a skill, failing test). Two or three sentences, concrete, naming the function, route, column or rule.
+
+**Suggested fix:** the exact change to make, in plain words.
+
+```suggestion
+the replacement for the commented line(s)
+```
+````
+
+Severity markers: 🔴 **Must fix**, 🟡 **Should improve**, 🟢 **Nice to have**. The tag line uses the same words in capitals (`MUST FIX`, `SHOULD IMPROVE`, `NICE TO HAVE`).
+
+Rules:
+
+- **One finding = one tag line + one block.** Never merge two problems into one block, and never put text between the tag line and its block.
+- **The block must stand alone:** someone who reads only that block understands the problem, where it is and how to fix it. That is why Location is repeated inside the block, even though the tag line also has it.
+- **Number findings continuously** (#1, #2, #3...) across all severities, so I can answer "fix #1 and #4".
+- **Location is real and verified:** a repo-relative path and the line number you checked in the code, never a guess. For a missing file, test or migration, give the file where it should exist (`path/to/new-file.ts (missing)`) and tag it `General`. For a commit message, give the short hash and tag it `General`.
+- **`suggestion` block (GitHub "Apply suggestion" button):** use it **only** when the fix replaces exactly the line(s) the comment is attached to and the replacement is complete, valid code. Its content must be the full replacement for those lines (same indentation). When the fix is bigger, spans other files, or only describes a change, replace it with a normal fenced snippet (` ```ts `) or leave the snippet out. Never use a `suggestion` block for a guess.
+- Order inside each severity: highest impact first. If a severity has no findings, write "None." under its heading, with no empty block.
+- Keep Issue and Suggested fix specific to this code; no generic advice.
+
+### The whole review as one comment (item 8)
+
+After the per-finding blocks, give **one** four-backtick block with the whole review, ready to paste as a single general PR comment:
+
+```
+## Review: <verdict in one line>
+
+**Scope:** <target> → <base>, <N> commits, <N> files. <Not committed: ... if any>
+
+**Checks:** `pnpm lint` ✅/❌ · `pnpm typecheck` ✅/❌ · `pnpm test` ✅/❌ (<exact result, e.g. 142 passed, 2 failed>)
+
+**Requirements:** REQ-1 Met · REQ-2 Partial · REQ-3 Missing
+
+### 🔴 Must fix
+- **#1 short title**: `path:line`. Issue in one sentence. Fix in one sentence.
+
+### 🟡 Should improve
+- **#3 short title**: `path:line`. Issue. Fix.
+
+### 🟢 Nice to have
+- **#5 short title**: `path:line`. Issue. Fix.
+
+### 👍 Done well
+- <specific point>
+```
+
+One bullet per finding, using the same number as its own block, so the summary and the line comments match. Leave out a heading that has nothing under it.
 
 ## 6. Then ask, and wait
 
-"Do you want me to fix the Must fix items, draft the PR description with `/pr`, or post this as PR comments?" Do only what I choose. Fix only the items I name, explain each change, and re-run the checks afterwards. Never push, never merge, and never post comments to GitHub without my explicit yes.
+"Do you want me to fix the Must fix items, draft the PR description with `/pr`, or post this as PR comments?" Do only what I choose. Fix only the items I name (by number, for example "fix #1 and #4"), explain each change, and re-run the checks afterwards. If I choose PR comments, post each finding block as its own line comment on its file and line, plus the whole-review block as one general comment, and only after I say an explicit yes. Never push, never merge, and never post comments to GitHub without my explicit yes.
