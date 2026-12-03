@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../../core/api-client/base-api.service";
+import { describeStripeCursors } from "../../../../core/testing/describe-stripe-cursors";
+import { renderWithQuery } from "../../../../core/testing/query-client";
+import { bodyRows } from "../../../../core/testing/table";
 import { earningsApiService } from "../../api/earnings-api.service";
 import type {
   EarningsPayoutsMeta,
@@ -39,19 +41,7 @@ const meta = (
   ...over,
 });
 
-function renderScreen() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={queryClient}>
-      <EarningsPayoutsScreen />
-    </QueryClientProvider>,
-  );
-}
-
-/** The body rows of the table (the header row is not counted). */
-const bodyRows = () => screen.getAllByRole("row").slice(1);
+const renderScreen = () => renderWithQuery(<EarningsPayoutsScreen />);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -116,96 +106,52 @@ describe("EarningsPayoutsScreen (live)", () => {
     expect(screen.queryByText(/Showing \d/)).toBeNull();
   });
 
-  describe("Stripe's cursors", () => {
-    it("Next asks for the payouts OLDER than the last payout of the page (after)", async () => {
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-      expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-
-      await user.click(screen.getByRole("button", { name: "Next" }));
-
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            after: "po_1Ui8aTC9BiGAPoUm8POdXMsH",
-            before: undefined,
-          }),
-        ),
-      );
-    });
-
-    it("Previous asks for the payouts NEWER than the first payout of the page (before)", async () => {
-      api.listPayouts.mockResolvedValue({
+  describeStripeCursors({
+    noun: "payouts",
+    renderScreen,
+    list: () => api.listPayouts,
+    firstPage: {
+      response: { items: [row()], meta: meta() },
+      rows: 1,
+      nextCursor: "po_1Ui8aTC9BiGAPoUm8POdXMsH",
+    },
+    lastPage: {
+      response: {
         items: [row()],
         meta: meta({ hasNext: false, hasPrevious: true }),
-      });
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+      },
+      rows: 1,
+      previousCursor: "po_1Ui8aTC9BiGAPoUm8POdXMsA",
+    },
+    filterSteps: [
+      {
+        label: "Status",
+        option: "failed",
+        expected: { status: "failed", period: "all_time", pageSize: 10 },
+      },
+      {
+        label: "Period",
+        option: "90_days",
+        expected: { status: "failed", period: "90_days", pageSize: 10 },
+      },
+      {
+        label: "Rows per page",
+        option: "25",
+        expected: { status: "failed", period: "90_days", pageSize: 25 },
+      },
+    ],
+  });
 
-      await user.click(screen.getByRole("button", { name: "Previous" }));
-
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            before: "po_1Ui8aTC9BiGAPoUm8POdXMsA",
-            after: undefined,
-          }),
-        ),
-      );
+  it("disables Next on the last page and Previous on the first", async () => {
+    api.listPayouts.mockResolvedValue({
+      items: [row()],
+      meta: meta({ hasNext: false, hasPrevious: false }),
     });
+    renderScreen();
+    await waitFor(() => expect(bodyRows()).toHaveLength(1));
 
-    it("disables Next on the last page and Previous on the first", async () => {
-      api.listPayouts.mockResolvedValue({
-        items: [row()],
-        meta: meta({ hasNext: false, hasPrevious: false }),
-      });
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-
-      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    });
-
-    it("goes back to the newest page when the status, the period or the page size changes", async () => {
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-
-      await user.click(screen.getByRole("button", { name: "Next" }));
-      await user.selectOptions(screen.getByLabelText("Status"), "failed");
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith({
-          status: "failed",
-          period: "all_time",
-          pageSize: 10,
-          after: undefined,
-          before: undefined,
-        }),
-      );
-
-      await user.click(await screen.findByRole("button", { name: "Next" }));
-      await user.selectOptions(screen.getByLabelText("Period"), "90_days");
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            status: "failed",
-            period: "90_days",
-            after: undefined,
-          }),
-        ),
-      );
-
-      await user.click(await screen.findByRole("button", { name: "Next" }));
-      await user.selectOptions(screen.getByLabelText("Rows per page"), "25");
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({ pageSize: 25, after: undefined }),
-        ),
-      );
-    });
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
   });
 
   it("shows a new page's skeleton, never the previous rows", async () => {

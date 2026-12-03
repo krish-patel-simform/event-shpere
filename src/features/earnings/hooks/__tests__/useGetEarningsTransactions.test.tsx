@@ -1,8 +1,7 @@
 /** @jest-environment jsdom */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { ApiError } from "../../../../core/api-client/base-api.service";
+import { createQueryWrapper as wrapper } from "../../../../core/testing/query-client";
 import { earningsApiService } from "../../api/earnings-api.service";
 import type {
   EarningsTransactionsMeta,
@@ -28,15 +27,6 @@ const meta: EarningsTransactionsMeta = {
   previousCursor: null,
   hasClosedAccounts: false,
 };
-
-function wrapper() {
-  const queryClient = new QueryClient();
-  return function Wrapper({ children }: { children: ReactNode }) {
-    return (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    );
-  };
-}
 
 beforeEach(() => jest.clearAllMocks());
 

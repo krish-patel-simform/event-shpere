@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../../core/api-client/base-api.service";
+import { describeStripeCursors } from "../../../../core/testing/describe-stripe-cursors";
+import { renderWithQuery } from "../../../../core/testing/query-client";
+import { bodyRows } from "../../../../core/testing/table";
 import { revenueApiService } from "../../api/revenue-api.service";
 import type {
   RevenueLedgerLineDto,
@@ -58,19 +60,7 @@ const meta = (
   ...over,
 });
 
-function renderScreen() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RevenueTransactionsScreen />
-    </QueryClientProvider>,
-  );
-}
-
-/** The body rows of the table (the header row is not counted). */
-const bodyRows = () => screen.getAllByRole("row").slice(1);
+const renderScreen = () => renderWithQuery(<RevenueTransactionsScreen />);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -158,27 +148,21 @@ describe("RevenueTransactionsScreen (live, Stripe's ledger)", () => {
     expect(screen.getByLabelText("Type")).toBeInTheDocument();
   });
 
-  describe("Stripe's cursors", () => {
-    it("Next asks for the lines OLDER than the last line of the page (after)", async () => {
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(2));
-      expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-
-      await user.click(screen.getByRole("button", { name: "Next" }));
-
-      await waitFor(() =>
-        expect(api.listTransactions).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            after: "txn_3BBBBBB2",
-            before: undefined,
-          }),
-        ),
-      );
-    });
-
-    it("Previous asks for the lines NEWER than the first line of the page (before)", async () => {
-      api.listTransactions.mockResolvedValue({
+  const dayRange = {
+    from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+  };
+  describeStripeCursors({
+    noun: "lines",
+    renderScreen,
+    list: () => api.listTransactions,
+    firstPage: {
+      response: { items: [charge, fee], meta: meta() },
+      rows: 2,
+      nextCursor: "txn_3BBBBBB2",
+    },
+    lastPage: {
+      response: {
         items: [transfer],
         meta: meta({
           hasPrevious: true,
@@ -186,66 +170,22 @@ describe("RevenueTransactionsScreen (live, Stripe's ledger)", () => {
           previousCursor: "txn_3CCCCCC3",
           nextCursor: "txn_3CCCCCC3",
         }),
-      });
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-
-      await user.click(screen.getByRole("button", { name: "Previous" }));
-
-      await waitFor(() =>
-        expect(api.listTransactions).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            before: "txn_3CCCCCC3",
-            after: undefined,
-          }),
-        ),
-      );
-    });
-
-    it("goes back to the newest page when the type changes, because a cursor belongs to its list", async () => {
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(2));
-      await user.click(screen.getByRole("button", { name: "Next" }));
-      await waitFor(() =>
-        expect(api.listTransactions).toHaveBeenLastCalledWith(
-          expect.objectContaining({ after: "txn_3BBBBBB2" }),
-        ),
-      );
-
-      await user.selectOptions(screen.getByLabelText("Type"), "refund");
-
-      await waitFor(() =>
-        expect(api.listTransactions).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            type: "refund",
-            after: undefined,
-            before: undefined,
-          }),
-        ),
-      );
-    });
-
-    it("goes back to the newest page when the page size changes", async () => {
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(2));
-      await user.click(screen.getByRole("button", { name: "Next" }));
-
-      await user.selectOptions(screen.getByLabelText("Rows per page"), "25");
-
-      await waitFor(() =>
-        expect(api.listTransactions).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            pageSize: 25,
-            after: undefined,
-            before: undefined,
-          }),
-        ),
-      );
-    });
+      },
+      rows: 1,
+      previousCursor: "txn_3CCCCCC3",
+    },
+    filterSteps: [
+      {
+        label: "Type",
+        option: "refund",
+        expected: { ...dayRange, type: "refund", pageSize: 10 },
+      },
+      {
+        label: "Rows per page",
+        option: "25",
+        expected: { ...dayRange, type: "refund", pageSize: 25 },
+      },
+    ],
   });
 
   it("says when nothing is in the range, and when nothing is of the chosen type", async () => {

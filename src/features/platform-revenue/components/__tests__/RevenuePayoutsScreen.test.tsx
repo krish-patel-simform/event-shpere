@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../../core/api-client/base-api.service";
+import { describeStripeCursors } from "../../../../core/testing/describe-stripe-cursors";
+import { renderWithQuery } from "../../../../core/testing/query-client";
+import { bodyRows } from "../../../../core/testing/table";
 import { revenueApiService } from "../../api/revenue-api.service";
 import type {
   PlatformPayoutDto,
@@ -49,21 +51,10 @@ const balance = (over: Partial<RevenueBalanceDto> = {}): RevenueBalanceDto => ({
   ...over,
 });
 
-function renderScreen() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RevenuePayoutsScreen />
-    </QueryClientProvider>,
-  );
-}
+const renderScreen = () => renderWithQuery(<RevenuePayoutsScreen />);
 
 const tile = (label: string) =>
   screen.getByText(label, { selector: "p" }).parentElement!;
-/** The body rows of the table (the header row is not counted). */
-const bodyRows = () => screen.getAllByRole("row").slice(1);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -112,105 +103,46 @@ describe("RevenuePayoutsScreen (live): the payouts", () => {
     });
   });
 
-  describe("Stripe's cursors", () => {
-    it("Next asks for the payouts OLDER than the last payout of the page (after); Previous is off on the newest page", async () => {
-      api.listPayouts.mockResolvedValue({
+  const dayRange = {
+    from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+  };
+  describeStripeCursors({
+    noun: "payouts",
+    renderScreen,
+    list: () => api.listPayouts,
+    firstPage: {
+      response: {
         items: [row()],
         meta: meta({ hasNext: true, nextCursor: "po_OLDESTonPAGE001" }),
-      });
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-      expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-
-      await user.click(screen.getByRole("button", { name: "Next" }));
-
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            after: "po_OLDESTonPAGE001",
-            before: undefined,
-          }),
-        ),
-      );
-    });
-
-    it("Previous asks for the payouts NEWER than the first payout of the page (before); Next is off on the last page", async () => {
-      api.listPayouts.mockResolvedValue({
+      },
+      rows: 1,
+      nextCursor: "po_OLDESTonPAGE001",
+    },
+    lastPage: {
+      response: {
         items: [row()],
         meta: meta({
           hasPrevious: true,
           hasNext: false,
           previousCursor: "po_NEWESTonPAGE001",
         }),
-      });
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-
-      await user.click(screen.getByRole("button", { name: "Previous" }));
-
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            before: "po_NEWESTonPAGE001",
-            after: undefined,
-          }),
-        ),
-      );
-    });
-
-    it("sends the status to the server and goes back to the newest page, because a cursor belongs to its list", async () => {
-      api.listPayouts.mockResolvedValue({
-        items: [row()],
-        meta: meta({ hasNext: true, nextCursor: "po_OLDESTonPAGE001" }),
-      });
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-      await user.click(screen.getByRole("button", { name: "Next" }));
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({ after: "po_OLDESTonPAGE001" }),
-        ),
-      );
-
-      await user.selectOptions(screen.getByLabelText("Status"), "failed");
-
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            status: "failed",
-            after: undefined,
-            before: undefined,
-          }),
-        ),
-      );
-    });
-
-    it("goes back to the newest page when the page size changes", async () => {
-      api.listPayouts.mockResolvedValue({
-        items: [row()],
-        meta: meta({ hasNext: true, nextCursor: "po_OLDESTonPAGE001" }),
-      });
-      const user = userEvent.setup();
-      renderScreen();
-      await waitFor(() => expect(bodyRows()).toHaveLength(1));
-      await user.click(screen.getByRole("button", { name: "Next" }));
-
-      await user.selectOptions(screen.getByLabelText("Rows per page"), "25");
-
-      await waitFor(() =>
-        expect(api.listPayouts).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            pageSize: 25,
-            after: undefined,
-            before: undefined,
-          }),
-        ),
-      );
-    });
+      },
+      rows: 1,
+      previousCursor: "po_NEWESTonPAGE001",
+    },
+    filterSteps: [
+      {
+        label: "Status",
+        option: "failed",
+        expected: { ...dayRange, status: "failed", pageSize: 10 },
+      },
+      {
+        label: "Rows per page",
+        option: "25",
+        expected: { ...dayRange, status: "failed", pageSize: 25 },
+      },
+    ],
   });
 
   it("has no total and no tab counts: Stripe cannot count its payouts", async () => {
