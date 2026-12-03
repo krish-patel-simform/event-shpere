@@ -7,6 +7,7 @@ import {
   ServiceUnavailableError,
 } from "../../../core/http/errors";
 import { reportFailure } from "../../../core/http/report-failure";
+import { throwIfStaleCursor } from "../../../core/http/stale-cursor";
 import type {
   EarningsPayoutDetailDto,
   EarningsPayoutsMeta,
@@ -157,6 +158,7 @@ export function createEarningsPayoutsService({
         endingBefore: query.before,
       });
     } catch (error) {
+      throwIfStaleCursor(error);
       reportFailure("[earnings] Stripe payouts page failed:", error);
       throw unavailable();
     }
