@@ -6,6 +6,7 @@ import { ApiError } from "@/src/core/api-client/base-api.service";
 import { useHasPermission } from "@/src/features/auth";
 import { venueApiService } from "@/src/features/venues/api/venue-api.service";
 import {
+  FINTECH_ID,
   FUTURES_ID,
   findSampleOverview,
   MEETUP_ID,
@@ -60,6 +61,29 @@ jest.mock("@/src/features/registrations", () => ({
         {session.door.place} · {session.eventDoorHref}
       </p>
     </>
+  ),
+}));
+
+// The Polls tab has its own tests (and needs the polls API): a stand-in shows what this page hands
+// it, which is all this page is responsible for.
+jest.mock("../../../polls", () => ({
+  SessionPollsPanel: ({
+    context,
+  }: {
+    context: {
+      sessionId: string;
+      timeZone: string;
+      cancelled?: boolean;
+      eventDraft?: boolean;
+      sessionDraft?: boolean;
+    };
+  }) => (
+    <p>
+      Polls panel · {context.sessionId} · {context.timeZone} ·{" "}
+      {context.cancelled ? "cancelled" : "active"}
+      {context.eventDraft ? " · event draft" : ""}
+      {context.sessionDraft ? " · session draft" : ""}
+    </p>
   ),
 }));
 
@@ -168,6 +192,59 @@ describe("EventSessionDetail", () => {
       expect(screen.queryByRole("link", { name: "Edit session" })).toBeNull();
     },
   );
+
+  it("has an Attendees tab first and a Polls tab with the session's polls", async () => {
+    show(bookable);
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByRole("tab", { name: "Attendees", selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Polls panel/)).not.toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "Polls" }));
+
+    // The panel is told which session this is, in the event's own zone.
+    expect(
+      screen.getByText(`Polls panel · ${bookable.id} · Asia/Kolkata · active`),
+    ).toBeVisible();
+  });
+
+  it("tells the Polls tab when the session was cancelled, so it can take Create poll away", async () => {
+    show(cancelledKeynote);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("tab", { name: "Polls" }));
+
+    expect(
+      screen.getByText(
+        `Polls panel · ${cancelledKeynote.id} · Asia/Kolkata · cancelled`,
+      ),
+    ).toBeVisible();
+  });
+
+  it("tells the Polls tab when the event or the session is a draft, so it can say why Open is off", async () => {
+    const user = userEvent.setup();
+    // A scheduled session of a draft event: only the event is a draft.
+    show(bookable, FINTECH_ID);
+    await user.click(await screen.findByRole("tab", { name: "Polls" }));
+    expect(
+      screen.getByText(
+        `Polls panel · ${bookable.id} · Asia/Kolkata · active · event draft`,
+      ),
+    ).toBeVisible();
+  });
+
+  it("tells the Polls tab when the session is a draft", async () => {
+    const user = userEvent.setup();
+    show({ ...workshop, hallId: HALL_A_ID });
+    await user.click(await screen.findByRole("tab", { name: "Polls" }));
+    expect(
+      screen.getByText(
+        `Polls panel · ${workshop.id} · Asia/Kolkata · active · session draft`,
+      ),
+    ).toBeVisible();
+  });
 
   it("says a cancelled session was cancelled", async () => {
     show(cancelledKeynote);

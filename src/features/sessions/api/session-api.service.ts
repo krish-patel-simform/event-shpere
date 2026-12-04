@@ -1,9 +1,21 @@
 // Calls to the organizer's sessions API, built on the shared axios instance. React Query hooks
 // (../hooks) wrap these; components use the hooks. Every answer is parsed with the same schema the
 // server responds with. A session always lives under its event: /events/[eventId]/sessions/...
-import { apiRequest } from "../../../core/api-client/base-api.service";
+import {
+  apiRequest,
+  apiRequestPage,
+} from "../../../core/api-client/base-api.service";
 import { fileUploadRequest } from "../../../core/api-client/file-upload";
 import { SESSION_COVER_FORM_FIELD } from "../constants";
+import {
+  mySessionDetailSchema,
+  mySessionsMetaSchema,
+  mySessionsResponseSchema,
+  type ListMySessionsRequest,
+  type MySessionDetailDto,
+  type MySessionDto,
+  type MySessionsMeta,
+} from "../schemas/my-sessions.schemas";
 import {
   sessionContentResponseSchema,
   sessionCoverResponseSchema,
@@ -34,6 +46,33 @@ export const sessionApiService = {
     return apiRequest(
       { method: "GET", url: sessionsUrl(eventId) },
       sessionListResponseSchema,
+    );
+  },
+
+  /**
+   * One page of the sessions the signed-in speaker presents, across events, by the "My sessions"
+   * controls (tab, search, event, format, sort, page). `meta` also carries the count of every tab
+   * and the events for the Event select. 403 for someone who is not a speaker.
+   */
+  listMine(
+    query: ListMySessionsRequest = {},
+  ): Promise<{ items: MySessionDto[]; meta: MySessionsMeta }> {
+    return apiRequestPage(
+      { method: "GET", url: "/me/speaker-sessions", params: query },
+      mySessionsResponseSchema,
+      mySessionsMetaSchema,
+    );
+  },
+
+  /**
+   * One of the signed-in speaker's own sessions, for its page: facts, everyone presenting, seats,
+   * the last days of bookings and, once over, the check-in count. 404 for a session that is not
+   * theirs (or does not exist), 403 for someone who is not a speaker.
+   */
+  getMine(sessionId: string): Promise<MySessionDetailDto> {
+    return apiRequest(
+      { method: "GET", url: `/me/speaker-sessions/${sessionId}` },
+      mySessionDetailSchema,
     );
   },
 

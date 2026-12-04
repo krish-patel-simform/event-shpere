@@ -11,21 +11,20 @@ import {
   TablePagination,
 } from "@/src/core/ui";
 import { SESSION_ROUTES, sessionHref } from "../routes";
-import type { SessionItem } from "../types/session";
+import type { MySessionDto } from "../schemas/my-sessions.schemas";
+import { mySessionBadge, mySessionSubline } from "../utils/my-session-display";
 import {
-  ALMOST_FULL_PERCENT,
-  fillPercent,
-  formatDayFull,
-  formatTimeRange,
-  sessionStatusBadge,
-  sessionSubline,
-} from "../utils/session-display";
+  sessionDay,
+  sessionPlace,
+  sessionTimes,
+} from "../utils/organizer-session-display";
+import { ALMOST_FULL_PERCENT, fillPercent } from "../utils/session-display";
 
 const TH = "px-4 py-2.5 font-semibold";
 
 type SessionsTableProps = {
-  /** The sessions of this page, already filtered and sorted. */
-  sessions: readonly SessionItem[];
+  /** The sessions of this page, already filtered and sorted by the server. */
+  sessions: readonly MySessionDto[];
   /** Sessions matching the filters, over all pages. */
   total: number;
   page: number;
@@ -34,6 +33,8 @@ type SessionsTableProps = {
   /** A tab or filter is active, so an empty list means "no match". */
   isFiltered: boolean;
   onClearFilters: () => void;
+  /** The current time (ms): a scheduled session that is over is shown as Completed. */
+  now: number;
 };
 
 /** The speaker's sessions: one row per session, the whole row opens its page. */
@@ -45,6 +46,7 @@ export function SessionsTable({
   onPageChange,
   isFiltered,
   onClearFilters,
+  now,
 }: SessionsTableProps) {
   if (sessions.length === 0) {
     return isFiltered ? (
@@ -81,7 +83,7 @@ export function SessionsTable({
                 Event
               </th>
               <th scope="col" className={cn(TH, "whitespace-nowrap")}>
-                Date &amp; time (UTC)
+                Date &amp; time
               </th>
               <th scope="col" className={TH}>
                 Room
@@ -99,7 +101,7 @@ export function SessionsTable({
           </thead>
           <tbody>
             {sessions.map((session) => {
-              const status = sessionStatusBadge(session.status);
+              const status = mySessionBadge(session, now);
               return (
                 <ClickableRow
                   key={session.id}
@@ -113,14 +115,14 @@ export function SessionsTable({
                     >
                       {session.title}
                     </Link>
-                    <p className="text-muted">{sessionSubline(session)}</p>
+                    <p className="text-muted">{mySessionSubline(session)}</p>
                   </td>
-                  <td className="px-4 py-3">{session.eventName}</td>
+                  <td className="px-4 py-3">{session.event.title}</td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <When session={session} />
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
-                    {session.room ?? <Dash />}
+                    {session.hallName ? sessionPlace(session) : <Dash />}
                   </td>
                   <td className="min-w-36 px-4 py-3">
                     <Demand session={session} />
@@ -175,53 +177,54 @@ function Dash() {
   );
 }
 
-function When({ session }: { session: SessionItem }) {
-  if (!session.startsAt || !session.endsAt) {
+/** The day and the time, in the event's own zone (the zone is named, so nobody has to guess). */
+function When({ session }: { session: MySessionDto }) {
+  const day = sessionDay(session, session.event.timezone);
+  const times = sessionTimes(session, session.event.timezone);
+  if (!day || !times) {
     return <span className="text-muted">Not yet scheduled</span>;
   }
   return (
     <>
-      {formatDayFull(session.startsAt)}
-      <p className="text-muted">
-        {formatTimeRange(session.startsAt, session.endsAt)}
-      </p>
+      {day}
+      <p className="text-muted">{times}</p>
     </>
   );
 }
 
-/** Seats taken with a bar (and the numbers: the bar is never the only signal), or who attended. */
-function Demand({ session }: { session: SessionItem }) {
-  if (session.registrations) {
-    const { registered, capacity } = session.registrations;
-    const percent = fillPercent(registered, capacity);
-    const almostFull = percent >= ALMOST_FULL_PERCENT;
-    return (
-      <>
-        <p className="mb-1">
-          {formatCount(registered)} / {formatCount(capacity)}
-          {almostFull && <span className="text-warning"> · Almost full</span>}
-        </p>
+/**
+ * Seats taken with a bar (and the numbers: the bar is never the only signal). A session with no
+ * hall (online) has no seat limit, so it shows the count without a bar.
+ */
+function Demand({ session }: { session: MySessionDto }) {
+  const { registered, capacity } = session.registrations;
+  if (capacity === null) {
+    return <>{formatCount(registered)} booked</>;
+  }
+  const percent = fillPercent(registered, capacity);
+  const almostFull = percent >= ALMOST_FULL_PERCENT;
+  return (
+    <>
+      <p className="mb-1">
+        {formatCount(registered)} / {formatCount(capacity)}
+        {almostFull && <span className="text-warning"> · Almost full</span>}
+      </p>
+      <div
+        role="progressbar"
+        aria-label={`Seats taken for ${session.title}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="h-1.5 rounded-full bg-surface-subtle"
+      >
         <div
-          role="progressbar"
-          aria-label={`Seats taken for ${session.title}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="h-1.5 rounded-full bg-surface-subtle"
-        >
-          <div
-            style={{ width: `${percent}%` }}
-            className={cn(
-              "h-full rounded-full",
-              almostFull ? "bg-warning" : "bg-brand",
-            )}
-          />
-        </div>
-      </>
-    );
-  }
-  if (session.attended !== null) {
-    return <>{formatCount(session.attended)} attended</>;
-  }
-  return <Dash />;
+          style={{ width: `${percent}%` }}
+          className={cn(
+            "h-full rounded-full",
+            almostFull ? "bg-warning" : "bg-brand",
+          )}
+        />
+      </div>
+    </>
+  );
 }
