@@ -622,6 +622,23 @@ $13.19), 4 refunds, 11 `application_fee` lines ($15.78), 1 `application_fee_refu
 - [x] (2026-12-02) Tab counts removed everywhere (admin and organizer): Stripe cannot count its lists. Dropped `countTransactions`
       from the earnings repository, `transactionCount` from the overview DTOs, the all-payouts `payoutCount` / `truncated`
       from the payouts summary. Kept: "N payouts reached your bank" (paid payouts in the period).
+- [x] (2026-12-04) Payout interval, read from Stripe Balance Settings, shown Live on both sides. Organizer: a "Payout
+      interval" tile in "Where your money is" (`scheduleLabel` of `GET /api/organizer/earnings/balance`, called AS the
+      connected account). Admin: a "Payout interval" tile on the Payouts tab (`scheduleLabel` of `GET /api/admin/revenue/balance`,
+      `balanceSettings.retrieve()` with NO account header = the platform's own schedule). The label code and the
+      Stripe-to-view mapper (`toPayoutScheduleView`) are shared in `src/core/stripe/`.
+- [x] (2026-12-04) Change the payout interval (`stripe.balanceSettings.update`, only `payments.payouts.schedule`).
+      Organizer: `PUT /api/organizer/earnings/payout-schedule` (permission `PAYOUT_ACCOUNT_MANAGE_OWN`, the account is
+      the organizer's OPEN active payout account from our rows, never from the request). Admin:
+      `PUT /api/admin/revenue/payout-schedule` (new permission `PLATFORM_PAYOUT_SCHEDULE_MANAGE`, the platform's own
+      account, no header; run `pnpm db:seed` so the permission row and the admin link exist). Body: `daily`, `weekly` +
+      one weekday, or `monthly` + one day 1-31; `manual` is never offered (no screen could send a manual payout);
+      unknown fields are rejected. The answer is what Stripe says AFTER the change. Stripe refusing gives 409
+      `PAYOUT_SCHEDULE_REJECTED`, no active account gives 409 `PAYOUT_ACCOUNT_NOT_ACTIVE`, Stripe down gives 503; none
+      of them changes anything. UI: one shared `PayoutScheduleDialog` (preview in words, "No change to save"), opened
+      from "Change interval" under the Payout interval tile on the organizer Earnings overview and the admin Payouts
+      tab (not on the admin Revenue overview, removed on request). **Not yet proven against Stripe:** Step 0 never tried writing the schedule
+      for a recipient-only v2 connected account; try it once in test mode.
 - [ ] Verify by hand: Stripe's `status=in_transit` payout filter (accepted without error, unverified: the test platform has no
       payouts), and a payout list on a real organizer with two accounts.
 - [ ] The payments inside a payout (payout detail) and the payout detail page still use numbered pages on a sample; CSV export
