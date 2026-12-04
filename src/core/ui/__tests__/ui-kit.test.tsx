@@ -6,7 +6,13 @@ import { Alert, Button, PasswordField, TextField } from "..";
 
 describe("TextField", () => {
   it("connects label, hint and error to the input", () => {
-    render(<TextField label="Email address" hint="Work email" error="Invalid email" />);
+    render(
+      <TextField
+        label="Email address"
+        hint="Work email"
+        error="Invalid email"
+      />,
+    );
 
     const input = screen.getByLabelText("Email address");
     expect(input).toHaveAttribute("aria-invalid", "true");
@@ -35,10 +41,14 @@ describe("PasswordField", () => {
     const input = screen.getByLabelText("Password");
     expect(input).toHaveAttribute("type", "password");
 
-    await userEvent.click(screen.getByRole("button", { name: "Show password" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show password" }),
+    );
     expect(input).toHaveAttribute("type", "text");
 
-    await userEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Hide password" }),
+    );
     expect(input).toHaveAttribute("type", "password");
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -54,7 +64,10 @@ describe("Button", () => {
 
   it("defaults to type=button so it never submits by accident", () => {
     render(<Button>Go</Button>);
-    expect(screen.getByRole("button", { name: "Go" })).toHaveAttribute("type", "button");
+    expect(screen.getByRole("button", { name: "Go" })).toHaveAttribute(
+      "type",
+      "button",
+    );
   });
 });
 
@@ -66,7 +79,9 @@ describe("Alert", () => {
         <Alert tone="info">Check your inbox.</Alert>
       </>,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("Invalid email or password.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Invalid email or password.",
+    );
     expect(screen.getByRole("status")).toHaveTextContent("Check your inbox.");
   });
 });

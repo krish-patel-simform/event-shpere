@@ -22,7 +22,12 @@ export function FormSection({
 
   if (variant === "box") {
     return (
-      <fieldset className={cn("min-w-0 rounded-md border border-line px-4 pb-4", className)}>
+      <fieldset
+        className={cn(
+          "min-w-0 rounded-md border border-line px-4 pb-4",
+          className,
+        )}
+      >
         <legend className="px-1.5 text-sm font-semibold">{title}</legend>
         <div className="space-y-3">
           {description && <p className="text-xs text-muted">{description}</p>}
@@ -34,7 +39,11 @@ export function FormSection({
 
   return (
     // A named group, not a <section>: a form with several headed parts should not add landmarks.
-    <div role="group" aria-labelledby={headingId} className={cn("space-y-3", className)}>
+    <div
+      role="group"
+      aria-labelledby={headingId}
+      className={cn("space-y-3", className)}
+    >
       <h2
         id={headingId}
         className="border-b border-line pb-2 text-xs font-semibold uppercase tracking-wider text-muted"

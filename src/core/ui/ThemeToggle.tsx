@@ -5,7 +5,11 @@ import { applyThemePreference, type ThemePreference } from "../theme/theme";
 import { useThemePreference } from "../theme/use-theme-preference";
 import { cn } from "./cn";
 
-const OPTIONS: readonly { value: ThemePreference; label: string; icon: LucideIcon }[] = [
+const OPTIONS: readonly {
+  value: ThemePreference;
+  label: string;
+  icon: LucideIcon;
+}[] = [
   { value: "light", label: "Light theme", icon: Sun },
   { value: "system", label: "System theme", icon: Monitor },
   { value: "dark", label: "Dark theme", icon: Moon },
@@ -19,7 +23,10 @@ export function ThemeToggle({ className }: { className?: string }) {
     <div
       role="group"
       aria-label="Theme"
-      className={cn("inline-flex rounded-md border border-field bg-surface p-0.5", className)}
+      className={cn(
+        "inline-flex rounded-md border border-field bg-surface p-0.5",
+        className,
+      )}
     >
       {OPTIONS.map(({ value, label, icon: Icon }) => (
         <button

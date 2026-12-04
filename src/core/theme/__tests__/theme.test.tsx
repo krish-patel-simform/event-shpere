@@ -56,9 +56,11 @@ describe("THEME_INIT_SCRIPT (runs before first paint)", () => {
   });
 
   it("does not throw when storage is blocked", () => {
-    const spy = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    const spy = jest
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("blocked");
+      });
     expect(run).not.toThrow();
     spy.mockRestore();
   });
@@ -94,9 +96,13 @@ describe("ThemeToggle", () => {
         <ThemeToggle />
       </>,
     );
-    await userEvent.click(screen.getAllByRole("button", { name: "Dark theme" })[0]);
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Dark theme" })[0],
+    );
 
-    for (const button of screen.getAllByRole("button", { name: "Dark theme" })) {
+    for (const button of screen.getAllByRole("button", {
+      name: "Dark theme",
+    })) {
       expect(button).toHaveAttribute("aria-pressed", "true");
     }
   });
@@ -105,8 +111,13 @@ describe("ThemeToggle", () => {
     render(<ThemeToggle />);
     act(() => {
       window.localStorage.setItem(THEME_STORAGE_KEY, "light");
-      window.dispatchEvent(new StorageEvent("storage", { key: THEME_STORAGE_KEY }));
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: THEME_STORAGE_KEY }),
+      );
     });
-    expect(screen.getByRole("button", { name: "Light theme" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Light theme" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });
