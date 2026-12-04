@@ -48,6 +48,29 @@ beforeEach(() => {
   api.listPayouts.mockResolvedValue({ items: [row()], meta: meta() });
 });
 
+describe("EarningsPayoutsScreen: Refresh", () => {
+  it("asks Stripe again and shows the skeleton until it answers", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByRole("table");
+    const firstAnswer = api.listPayouts.mock.results[0].value;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    api.listPayouts.mockImplementationOnce(() => gate.then(() => firstAnswer));
+
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(
+      screen.getByRole("status", { name: "Loading payouts" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+
+    answer();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+});
+
 describe("EarningsPayoutsScreen (live)", () => {
   it("shows a skeleton, then the payouts Stripe lists, marked Live", async () => {
     renderScreen();

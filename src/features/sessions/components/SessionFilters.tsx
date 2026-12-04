@@ -1,16 +1,18 @@
 import { Search } from "lucide-react";
-import { SESSION_FORMAT_LABELS, SESSION_FORMATS } from "../constants";
-import type {
-  SessionFilters as Filters,
-  SessionSort,
-} from "../utils/session-display";
+import type { MySessionSort } from "../schemas/my-sessions.schemas";
+import {
+  MY_SESSION_SORTS,
+  MY_SESSION_TYPE_OPTIONS,
+  type MySessionFilters as Filters,
+} from "../utils/my-session-display";
 
 const selectClass =
   "rounded-md border border-field bg-surface px-3 py-2 text-sm";
 
 /**
  * Search box plus the event, format and sort selects. Controlled: the page owns the values. The
- * status is picked with the tabs above, so there is no status select.
+ * status is picked with the tabs above, so there is no status select. The events are the ones
+ * the speaker has a session in, as the API lists them.
  */
 export function SessionFilters({
   filters,
@@ -18,8 +20,8 @@ export function SessionFilters({
   onChange,
 }: {
   filters: Filters;
-  /** Event names to offer in the Event select. */
-  events: readonly string[];
+  /** The events to offer in the Event select (id and title). */
+  events: readonly { id: string; title: string }[];
   onChange: (patch: Partial<Filters>) => void;
 }) {
   return (
@@ -32,7 +34,7 @@ export function SessionFilters({
         <input
           type="search"
           aria-label="Search sessions"
-          placeholder="Search by title or track"
+          placeholder="Search by title"
           value={filters.search}
           onChange={(event) => onChange({ search: event.target.value })}
           className="w-full rounded-md border border-field bg-surface py-2 pl-9 pr-3 text-sm placeholder:text-muted/70"
@@ -40,27 +42,27 @@ export function SessionFilters({
       </div>
       <select
         aria-label="Event"
-        value={filters.event}
-        onChange={(event) => onChange({ event: event.target.value })}
+        value={filters.eventId}
+        onChange={(event) => onChange({ eventId: event.target.value })}
         className={selectClass}
       >
         <option value="all">All events</option>
-        {events.map((name) => (
-          <option key={name} value={name}>
-            {name}
+        {events.map((event) => (
+          <option key={event.id} value={event.id}>
+            {event.title}
           </option>
         ))}
       </select>
       <select
         aria-label="Format"
-        value={filters.format}
-        onChange={(event) => onChange({ format: event.target.value })}
+        value={filters.type}
+        onChange={(event) => onChange({ type: event.target.value })}
         className={selectClass}
       >
         <option value="all">All formats</option>
-        {SESSION_FORMATS.map((format) => (
-          <option key={format} value={format}>
-            {SESSION_FORMAT_LABELS[format]}
+        {MY_SESSION_TYPE_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
           </option>
         ))}
       </select>
@@ -68,12 +70,15 @@ export function SessionFilters({
         aria-label="Sort"
         value={filters.sort}
         onChange={(event) =>
-          onChange({ sort: event.target.value as SessionSort })
+          onChange({ sort: event.target.value as MySessionSort })
         }
         className={selectClass}
       >
-        <option value="date">Sort: Date (soonest)</option>
-        <option value="registrations">Sort: Registrations</option>
+        {MY_SESSION_SORTS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
       </select>
     </div>
   );

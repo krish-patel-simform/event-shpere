@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { payoutScheduleDtoSchema } from "../../../core/stripe/payout-schedule.schemas";
 import { REVENUE_PAGE_SIZES } from "./revenue-transactions.schemas";
 
 // The PLATFORM's own Stripe money, read LIVE from Stripe through our server (no `Stripe-Account`
@@ -95,6 +96,14 @@ export const revenueBalanceResponseSchema = z.object({
     .nullable(),
   /** The latest payout that failed and has not been followed by one that went out. */
   failedPayout: platformPayoutRowSchema.nullable(),
+  /**
+   * How often Stripe pays the platform bank, in words ("Daily", "Weekly on Fridays"), from the
+   * platform's Balance Settings. Null when Stripe did not say (or does not answer): the screen then
+   * shows a dash, never a guess.
+   */
+  scheduleLabel: z.string().nullable(),
+  /** The same schedule as data, for the "Change interval" form to start from; null when unknown. */
+  schedule: payoutScheduleDtoSchema.nullable(),
   /** When Stripe was asked. */
   asOf: z.iso.datetime(),
 });

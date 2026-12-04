@@ -48,6 +48,10 @@ type Props = {
   onPrevious: () => void;
   onPageSizeChange: (pageSize: number) => void;
   onRetry: () => void;
+  /** Reads the page again: the Refresh button appears when this is given. */
+  onRefresh?: () => void;
+  /** True while a Refresh is running: the list is replaced by its skeleton. */
+  refreshing?: boolean;
 };
 
 /** What each of Stripe's ledger types means for the organizer, in plain words. */
@@ -174,11 +178,17 @@ export function EarningsTransactionsView({
   onPrevious,
   onPageSizeChange,
   onRetry,
+  onRefresh,
+  refreshing = false,
 }: Props) {
   const filtered = type !== "all" || period !== "all_time";
 
   return (
-    <EarningsShell current="transactions">
+    <EarningsShell
+      current="transactions"
+      onRefresh={onRefresh}
+      refreshing={refreshing}
+    >
       <CursorListCard
         state={state}
         rows={rows}

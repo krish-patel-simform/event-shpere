@@ -41,6 +41,27 @@ export {
   type UpdateSessionContentRequest,
 } from "./schemas/session-content.schemas";
 export {
+  listMySessionsQuerySchema,
+  mySessionDetailSchema,
+  mySessionParams,
+  mySessionSchema,
+  mySessionSorts,
+  mySessionsMetaSchema,
+  mySessionsResponseSchema,
+  mySessionStatuses,
+  mySessionTabCountsSchema,
+  type ListMySessionsQuery,
+  type ListMySessionsRequest,
+  type MySessionDetailDto,
+  type MySessionDto,
+  type MySessionSpeaker,
+  type RegistrationDay,
+  type MySessionSort,
+  type MySessionStatus,
+  type MySessionTabCounts,
+  type MySessionsMeta,
+} from "./schemas/my-sessions.schemas";
+export {
   createSessionBodySchema,
   sessionListResponseSchema,
   sessionParams,
@@ -66,4 +87,4 @@ export {
   sessionSubmissionSchema,
   type SessionSubmission,
 } from "./schemas/session-submission.schema";
-export type { SessionItem, SessionStatus } from "./types/session";
+export type { SessionStatus } from "./types/session";

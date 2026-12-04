@@ -42,6 +42,10 @@ type Props = {
   onPrevious: () => void;
   onPageSizeChange: (pageSize: number) => void;
   onRetry: () => void;
+  /** Reads the page again: the Refresh button appears when this is given. */
+  onRefresh?: () => void;
+  /** True while a Refresh is running: the list is replaced by its skeleton. */
+  refreshing?: boolean;
 };
 
 const STATUSES: PayoutStatus[] = [
@@ -157,13 +161,19 @@ export function EarningsPayoutsView({
   onPrevious,
   onPageSizeChange,
   onRetry,
+  onRefresh,
+  refreshing = false,
 }: Props) {
   const active =
     filters.status !== DEFAULT_PAYOUT_FILTERS.status ||
     filters.period !== DEFAULT_PAYOUT_FILTERS.period;
 
   return (
-    <EarningsShell current="payouts">
+    <EarningsShell
+      current="payouts"
+      onRefresh={onRefresh}
+      refreshing={refreshing}
+    >
       <CursorListCard
         state={state}
         rows={rows}

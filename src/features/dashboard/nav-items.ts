@@ -64,6 +64,7 @@ export const ADMIN_ROUTES = {
   organizers: ORGANIZER_ROUTES.list,
   events: EVENT_ROUTES.manage,
   sessions: SESSION_ROUTES.manage,
+  polls: POLL_ROUTES.admin,
   users: USER_ROUTES.list,
   venues: VENUE_ROUTES.list,
   platformFee: PAYMENT_ROUTES.platformFee,
@@ -135,6 +136,18 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
+    // Polls of the events the person registered for (every account can vote).
+    heading: "Live",
+    items: [
+      {
+        label: "Live polls",
+        href: POLL_ROUTES.attendee,
+        icon: Vote,
+        access: "POLL_VOTE",
+      },
+    ],
+  },
+  {
     // Organizer workspace. "My tickets" above is the attendee's registrations; this one lists the
     // events the organizer runs, so it needs a permission only organizers (and admins) have.
     heading: "Manage events",
@@ -144,6 +157,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: EVENT_ROUTES.list,
         icon: CalendarCheck,
         access: "EVENT_MANAGE_OWN",
+      },
+      {
+        // The polls of the sessions of the organizer's own events.
+        label: "Polls",
+        href: POLL_ROUTES.organizer,
+        icon: Vote,
+        access: "POLL_MANAGE_EVENT",
       },
     ],
   },
@@ -156,12 +176,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: SESSION_ROUTES.list,
         icon: Mic,
         access: "SPEAKER_MANAGE_OWN",
-      },
-      {
-        label: "Live polls & Q&A",
-        href: POLL_ROUTES.list,
-        icon: Vote,
-        access: "POLL_CREATE_ASSIGNED",
       },
       {
         label: "Edit my profile",
@@ -192,6 +206,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: ADMIN_ROUTES.sessions,
         icon: ListChecks,
         access: "EVENT_MANAGE_ALL",
+      },
+      {
+        // The polls of every event on the platform.
+        label: "Polls",
+        href: ADMIN_ROUTES.polls,
+        icon: Vote,
+        access: "POLL_MANAGE_ALL",
       },
       {
         label: "Users",

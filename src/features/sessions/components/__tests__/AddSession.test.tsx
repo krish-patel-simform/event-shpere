@@ -293,7 +293,6 @@ describe("AddSession: saving", () => {
       hallId: HALL_A_ID,
       startAt: "2026-12-04T10:00:00+05:30",
       endAt: "2026-12-04T11:00:00+05:30",
-      requiresRegistration: false,
       price: 0,
       speakers: [{ speakerId: ananya.id, role: "speaker" }],
     });
@@ -305,22 +304,31 @@ describe("AddSession: saving", () => {
     );
   });
 
-  it("sends the price in cents and the registration choice", async () => {
+  it("has no booking option: every session needs a booked seat", async () => {
+    await renderPage();
+
+    expect(screen.queryByLabelText(/must book a seat/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(
+      screen.getByText(/Attendees book a seat in every session/),
+    ).toBeInTheDocument();
+  });
+
+  it("sends the price in cents, and never sends a booking choice", async () => {
     const user = userEvent.setup();
     api.create.mockResolvedValue(talk);
     await renderPage();
     await fillInPersonSession(user);
     await user.clear(screen.getByLabelText("Extra price ($)"));
     await user.type(screen.getByLabelText("Extra price ($)"), "499.50");
-    await user.click(screen.getByLabelText(/Attendees must book a seat/));
 
     await submit(user);
 
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
-    expect(api.create.mock.calls[0]?.[1]).toMatchObject({
-      price: 49950,
-      requiresRegistration: true,
-    });
+    expect(api.create.mock.calls[0]?.[1]).toMatchObject({ price: 49950 });
+    expect(api.create.mock.calls[0]?.[1]).not.toHaveProperty(
+      "requiresRegistration",
+    );
   });
 
   it("shows the progress, and blocks a second save while it runs", async () => {

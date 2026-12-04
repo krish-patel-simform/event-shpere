@@ -5,6 +5,13 @@ import {
   cursorPageMeta,
   readStripePage,
 } from "../../../core/stripe/cursor-page";
+import { changeScheduleOrExplain } from "../../../core/stripe/payout-schedule-errors";
+import { payoutScheduleLabel } from "../../../core/stripe/payout-schedule-label";
+import {
+  toPayoutScheduleDto,
+  type UpdatePayoutScheduleBody,
+  type UpdatePayoutScheduleResponse,
+} from "../../../core/stripe/payout-schedule.schemas";
 import type { RevenueRangeQuery } from "../schemas/revenue-overview.schemas";
 import type {
   PlatformPayoutDto,
@@ -37,6 +44,8 @@ export type RevenueStripeServiceDeps = {
   gateway: Pick<
     typeof stripePlatformGateway,
     | "retrieveBalance"
+    | "retrievePayoutSchedule"
+    | "updatePayoutSchedule"
     | "listPayouts"
     | "listPayoutsPage"
     | "listLedgerPage"
@@ -105,9 +114,17 @@ export function createRevenueStripeService({
   async function getBalance(): Promise<RevenueBalanceDto> {
     const asOf = now().toISOString();
     try {
-      const [balance, { payouts }] = await Promise.all([
+      const [balance, { payouts }, schedule] = await Promise.all([
         gateway.retrieveBalance(),
         gateway.listPayouts({ max: RECENT_PAYOUTS }),
+        // Only a label: if it fails the balance is still shown, with a dash for the interval.
+        gateway.retrievePayoutSchedule().catch((error) => {
+          reportFailure(
+            "[platform-revenue] Stripe balance settings failed:",
+            error,
+          );
+          return null;
+        }),
       ]);
       const onItsWay = payouts.filter(
         (payout) =>
@@ -132,6 +149,8 @@ export function createRevenueStripeService({
               : null,
         },
         failedPayout: failed ? toPlatformPayoutRow(failed) : null,
+        scheduleLabel: payoutScheduleLabel(schedule),
+        schedule: toPayoutScheduleDto(schedule),
         asOf,
       };
     } catch (error) {
@@ -140,9 +159,30 @@ export function createRevenueStripeService({
         stripe: "unavailable",
         balances: null,
         failedPayout: null,
+        scheduleLabel: null,
+        schedule: null,
         asOf,
       };
     }
+  }
+
+  /**
+   * Changes how often Stripe pays the PLATFORM's balance to the platform bank (daily, weekly on one
+   * day, monthly on one day). The caller is an admin: the route checked the permission, and nothing
+   * of this call takes an account from the request (it is always EventSphere's own). The answer is
+   * what Stripe says AFTER the change, never what was asked for. If Stripe refuses or does not
+   * answer, nothing changed and the person is told so (`changeScheduleOrExplain`).
+   */
+  async function updatePayoutSchedule(
+    input: UpdatePayoutScheduleBody,
+  ): Promise<UpdatePayoutScheduleResponse> {
+    const schedule = await changeScheduleOrExplain("[platform-revenue]", () =>
+      gateway.updatePayoutSchedule(input),
+    );
+    return {
+      schedule: toPayoutScheduleDto(schedule),
+      scheduleLabel: payoutScheduleLabel(schedule),
+    };
   }
 
   /**
@@ -271,7 +311,13 @@ export function createRevenueStripeService({
     }
   }
 
-  return { getBalance, listPayouts, listTransactions, getSummary };
+  return {
+    getBalance,
+    updatePayoutSchedule,
+    listPayouts,
+    listTransactions,
+    getSummary,
+  };
 }
 
 export type RevenueStripeService = ReturnType<

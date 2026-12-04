@@ -128,7 +128,10 @@ describe("SpeakerHome with the sample data", () => {
       screen.getByRole("link", { name }).getAttribute("href");
 
     expect(href("View session")).toBe(`/speaker/sessions/${SESSION_ID}`);
-    expect(href("Prepare polls")).toBe("/speaker/polls");
+    // No polls overview for a speaker: the button opens the Polls tab of the next session.
+    expect(href("Prepare polls")).toMatch(
+      /^\/speaker\/sessions\/[^/?]+\?tab=polls$/,
+    );
     expect(href("My schedule")).toBe("/my-schedule");
     expect(href("View all")).toBe("/speaker/sessions");
     expect(href("Open profile")).toBe("/profile");

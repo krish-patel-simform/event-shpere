@@ -31,7 +31,8 @@ export function applyThemePreference(preference: ThemePreference): void {
   else root.setAttribute("data-theme", preference);
 
   try {
-    if (preference === "system") window.localStorage.removeItem(THEME_STORAGE_KEY);
+    if (preference === "system")
+      window.localStorage.removeItem(THEME_STORAGE_KEY);
     else window.localStorage.setItem(THEME_STORAGE_KEY, preference);
   } catch {
     // Storage blocked (private mode): the choice still applies until the page is closed.

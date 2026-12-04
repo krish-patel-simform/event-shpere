@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { payoutScheduleDtoSchema } from "../../../core/stripe/payout-schedule.schemas";
 
 // The organizer's balance, read LIVE from Stripe: GET /api/organizer/earnings/balance. Money is
 // whole cents. It is a separate answer from the overview on purpose: a Stripe outage must never
@@ -14,6 +15,8 @@ export const earningsBalanceResponseSchema = z.object({
     disconnectedOn: z.iso.datetime().nullable(),
     /** "Weekly on Fridays", from Stripe's payout schedule; null when Stripe did not say. */
     scheduleLabel: z.string().nullable(),
+    /** The same schedule as data, for the "Change interval" form to start from; null when unknown. */
+    schedule: payoutScheduleDtoSchema.nullable(),
     /** "STRIPE TEST BANK ••0009", from the latest payout's bank; null until a payout exists. */
     bankLabel: z.string().nullable(),
   }),

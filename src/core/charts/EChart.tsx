@@ -2,7 +2,7 @@
 
 // Load this file with next/dynamic and { ssr: false } from a Client Component: ECharts needs the
 // DOM, and the dynamic import keeps it out of every page that has no chart.
-import { BarChart } from "echarts/charts";
+import { BarChart, PieChart } from "echarts/charts";
 import {
   AriaComponent,
   GridComponent,
@@ -16,9 +16,10 @@ import { subscribeThemePreference } from "../theme/theme";
 import { resolveChartPalette, type ChartPalette } from "./chart-palette";
 
 // Only what the charts use (tree-shaken); importing "echarts" itself would ship the whole library.
-// Add LineChart / PieChart here when a chart needs them.
+// Add LineChart here when a chart needs it.
 echarts.use([
   BarChart,
+  PieChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,

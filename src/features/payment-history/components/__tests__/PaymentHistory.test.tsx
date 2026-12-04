@@ -65,6 +65,29 @@ describe("PaymentHistory: the lines", () => {
     expect(within(row).getByText(uuid(1482))).toBeInTheDocument();
   });
 
+  it("says whether the id belongs to a payment or to a refund", () => {
+    setup({
+      rows: [paymentLine(), refundLine()],
+      total: 2,
+    });
+    const [payment, refund] = bodyRows();
+
+    expect(within(payment).getByText("Payment ID")).toBeInTheDocument();
+    expect(within(payment).queryByText("Refund ID")).not.toBeInTheDocument();
+    expect(within(payment).getByText(uuid(1482))).toBeInTheDocument();
+
+    expect(within(refund).getByText("Refund ID")).toBeInTheDocument();
+    expect(within(refund).queryByText("Payment ID")).not.toBeInTheDocument();
+    expect(within(refund).getByText(uuid(264))).toBeInTheDocument();
+  });
+
+  it("shows no id, and so no label, for a failed attempt (it has no receipt)", () => {
+    setup({ rows: [failedLine()] });
+    const row = bodyRows()[0];
+
+    expect(within(row).queryByText("Payment ID")).not.toBeInTheDocument();
+  });
+
   it("links to the receipt by the line's id", () => {
     setup();
     expect(screen.getByRole("link", { name: "View receipt" })).toHaveAttribute(
@@ -156,6 +179,49 @@ describe("PaymentHistory: the lines", () => {
     const row = bodyRows()[0];
     expect(within(row).getByText("Partially refunded")).toBeInTheDocument();
     expect(within(row).getByText("$200 refunded on 3 Nov")).toBeInTheDocument();
+  });
+
+  it("shows the refunded amount as the value of a refunded payment, with what was paid under it", () => {
+    setup({
+      rows: [
+        paymentLine({
+          status: "partially_refunded",
+          amount: 104_900,
+          refundedAmount: 20_000,
+          refundedAt: "2026-11-03T06:10:00.000Z",
+        }),
+      ],
+    });
+    const amount = within(bodyRows()[0]).getAllByRole("cell")[2];
+
+    expect(within(amount).getByText("$200")).toBeInTheDocument();
+    expect(within(amount).getByText("of $1,049 paid")).toBeInTheDocument();
+    // The amount paid is not the value any more, and the price + fee split is not shown.
+    expect(within(amount).queryByText("$1,049")).not.toBeInTheDocument();
+    expect(within(amount).queryByText(/fee/)).not.toBeInTheDocument();
+  });
+
+  it("shows the amount paid when there is no refund and no refund date", () => {
+    setup({
+      rows: [
+        paymentLine({ amount: 104_900, refundedAmount: 0, refundedAt: null }),
+        paymentLine({
+          id: uuid(1483),
+          amount: 20_000,
+          refundedAmount: 5_000,
+          refundedAt: null,
+        }),
+      ],
+    });
+    const [plain, undated] = bodyRows().map(
+      (row) => within(row).getAllByRole("cell")[2],
+    );
+
+    expect(within(plain).getByText("$1,049")).toBeInTheDocument();
+    expect(within(plain).getByText("$999 + $50 fee")).toBeInTheDocument();
+    // A refunded amount without its date is not trusted: the amount paid shows.
+    expect(within(undated).getByText("$200")).toBeInTheDocument();
+    expect(within(undated).queryByText(/of .* paid/)).not.toBeInTheDocument();
   });
 
   it("notes a refund that is on its way", () => {

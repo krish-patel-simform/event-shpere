@@ -121,9 +121,11 @@ describe("SpeakerSessions", () => {
     await screen.findByText("No upcoming sessions yet.");
     expect(api.listSessions).toHaveBeenCalledTimes(3);
     for (const timeline of ["now", "upcoming", "past"]) {
+      // At most 3 events per category: the page asks for 3 and has no pager.
       expect(api.listSessions).toHaveBeenCalledWith(slug, {
         timeline,
         page: 1,
+        pageSize: 3,
       });
     }
   });
@@ -269,56 +271,29 @@ describe("SpeakerSessions", () => {
     ).toBeVisible();
   });
 
-  it("pages by event: Next asks for page 2 and shows only its rows", async () => {
-    const page2 = [
-      group("Pune React Meetup", "pune-react-meetup", [
-        {
-          id: sessionC,
-          title: "Server Components in Practice",
-          seatsLeft: null,
-        },
-      ]),
-    ];
-    api.listSessions.mockImplementation(
-      async (_slug, { timeline, page = 1 }) => {
-        if (timeline !== "upcoming") return { items: [], meta: meta(0, 0) };
-        return page === 1
-          ? {
-              items: upcomingGroups,
-              meta: { page: 1, pageSize: 2, total: 3, totalSessions: 4 },
-            }
-          : {
-              items: page2,
-              meta: { page: 2, pageSize: 2, total: 3, totalSessions: 4 },
-            };
-      },
-    );
+  it("shows at most 3 events in a category, with no pager, and says how many more there are", async () => {
+    serve({
+      upcoming: { items: upcomingGroups, total: 7, sessions: 9 },
+      past: { items: upcomingGroups, total: 5, sessions: 6 },
+    });
     renderCard();
 
-    const upcoming = await screen.findByRole("region", { name: "Upcoming" });
-    expect(await within(upcoming).findByText("Events 1–2 of 3")).toBeVisible();
+    const upcoming = await loadedSection("Upcoming");
     expect(
-      within(upcoming).getByRole("button", { name: "Previous" }),
-    ).toBeDisabled();
-
-    await userEvent.click(
-      within(upcoming).getByRole("button", { name: "Next" }),
-    );
-
-    expect(api.listSessions).toHaveBeenCalledWith(slug, {
-      timeline: "upcoming",
-      page: 2,
-    });
-    expect(
-      await within(upcoming).findByRole("link", { name: "Pune React Meetup" }),
+      within(upcoming).getByText("Showing the next 2 of 7 events."),
     ).toBeVisible();
-    // The first page's rows are gone, not shown next to the new ones.
+    const past = await loadedSection("Also spoken at");
     expect(
-      within(upcoming).queryByRole("link", { name: "Design Tokens at Scale" }),
-    ).not.toBeInTheDocument();
+      within(past).getByText("Showing the most recent 2 of 5 events."),
+    ).toBeVisible();
+    // Never a way to page on: the rest is on the events' own pages.
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
     expect(
-      within(upcoming).getByRole("button", { name: "Next" }),
-    ).toBeDisabled();
+      screen.queryByRole("navigation", { name: "Event pages" }),
+    ).toBeNull();
+    // The jump link still counts every session, not just the ones shown.
+    expect(screen.getByRole("link", { name: /Upcoming · 9/ })).toBeVisible();
   });
 
   it("folds and unfolds an event with its button, keeping the folded rows out of reach", async () => {
@@ -358,13 +333,11 @@ describe("SpeakerSessions", () => {
     expect(rows).not.toHaveAttribute("inert");
   });
 
-  it("has no pager when everything fits on one page", async () => {
+  it("says nothing about more events when every event is shown", async () => {
     serve({ upcoming: { items: upcomingGroups, total: 2, sessions: 3 } });
     renderCard();
 
     await screen.findByRole("link", { name: "Design Tokens at Scale" });
-    expect(
-      screen.queryByRole("navigation", { name: "Event pages" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing the/)).not.toBeInTheDocument();
   });
 });

@@ -1,20 +1,27 @@
 import { ExternalLink, FileDown } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, PageTabs } from "@/src/core/ui";
+import { Button, PageTabs, RefreshButton } from "@/src/core/ui";
 import { EARNINGS_ROUTES } from "../routes";
 
 type EarningsTabKey = "overview" | "transactions" | "payouts";
 
 /**
- * The frame every Earnings page shares: the title, the two actions, and the tabs. The actions are
- * switched off because nothing backs them yet (the CSV export and the Stripe dashboard link need
- * the API); the Static badge on the page says so. The page tells which tab it is.
+ * The frame every Earnings page shares: the title, Refresh, the two actions, and the tabs. The two
+ * actions are switched off because nothing backs them yet (the CSV export and the Stripe dashboard
+ * link need the API); the Static badge on the page says so. The page tells which tab it is and,
+ * when it reads live figures, hands over `onRefresh` to show the Refresh button.
  */
 export function EarningsShell({
   current,
+  onRefresh,
+  refreshing = false,
   children,
 }: {
   current: EarningsTabKey;
+  /** Reads the page's figures again. Without it there is no Refresh button. */
+  onRefresh?: () => void;
+  /** True while that is going on: the button shows its spinner. */
+  refreshing?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -28,6 +35,9 @@ export function EarningsShell({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {onRefresh && (
+            <RefreshButton onRefresh={onRefresh} refreshing={refreshing} />
+          )}
           <Button
             variant="secondary"
             disabled

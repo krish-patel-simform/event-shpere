@@ -588,19 +588,9 @@ export function createSessionService(deps: SessionServiceDeps) {
       }
 
       // Seats already booked must not be broken by this edit. Counted only when it matters.
-      const turnsOffBooking =
-        session.requiresRegistration && body.requiresRegistration === false;
-      if (turnsOffBooking || hallChanged) {
+      if (hallChanged) {
         const booked = await repo.countActiveBookings(session.id);
-        if (booked > 0 && turnsOffBooking) {
-          throw new ConflictError(
-            "SESSION_HAS_BOOKINGS",
-            "This session already has bookings, so it must keep requiring registration",
-          );
-        }
-        const needsSeats =
-          body.requiresRegistration ?? session.requiresRegistration;
-        if (hall && needsSeats && booked > hall.capacity) {
+        if (hall && session.requiresRegistration && booked > hall.capacity) {
           throw new ConflictError(
             "HALL_TOO_SMALL",
             "This hall has fewer seats than the session already has bookings",
@@ -617,9 +607,6 @@ export function createSessionService(deps: SessionServiceDeps) {
       if (body.onlineUrl !== undefined) patch.onlineUrl = body.onlineUrl;
       if (body.startAt !== undefined) patch.startAt = body.startAt;
       if (body.endAt !== undefined) patch.endAt = body.endAt;
-      if (body.requiresRegistration !== undefined) {
-        patch.requiresRegistration = body.requiresRegistration;
-      }
       if (body.price !== undefined) patch.price = body.price;
 
       let updated: Awaited<ReturnType<typeof repo.updateSession>>;
@@ -815,7 +802,6 @@ export function createSessionService(deps: SessionServiceDeps) {
           onlineUrl: body.onlineUrl ?? null,
           startAt: body.startAt,
           endAt: body.endAt,
-          requiresRegistration: body.requiresRegistration,
           price: body.price,
           speakers: body.speakers,
         });

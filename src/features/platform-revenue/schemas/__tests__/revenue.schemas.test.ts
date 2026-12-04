@@ -171,16 +171,41 @@ describe("response schemas", () => {
           inTransitArrivesAt: null,
         },
         failedPayout: null,
+        scheduleLabel: "Daily",
+        schedule: { interval: "daily", weeklyDay: null, monthlyDay: null },
         asOf: "2026-12-02T09:56:05.878Z",
       }).success,
     ).toBe(true);
-    // Stripe not answering: no balances at all.
+    // Stripe not answering: no balances at all, and no interval.
     expect(
       revenueBalanceResponseSchema.safeParse({
         stripe: "unavailable",
         balances: null,
         failedPayout: null,
+        scheduleLabel: null,
+        schedule: null,
         asOf: "2026-12-02T09:56:05.878Z",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("requires the payout interval to be words or null, never missing or a number", () => {
+    const base = {
+      stripe: "ok",
+      balances: null,
+      failedPayout: null,
+      schedule: null,
+      asOf: "2026-12-02T09:56:05.878Z",
+    };
+    expect(revenueBalanceResponseSchema.safeParse(base).success).toBe(false);
+    expect(
+      revenueBalanceResponseSchema.safeParse({ ...base, scheduleLabel: 7 })
+        .success,
+    ).toBe(false);
+    expect(
+      revenueBalanceResponseSchema.safeParse({
+        ...base,
+        scheduleLabel: "Weekly on Fridays",
       }).success,
     ).toBe(true);
   });

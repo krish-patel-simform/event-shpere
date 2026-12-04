@@ -79,6 +79,8 @@ function balanceDto(over: Partial<RevenueBalanceDto> = {}): RevenueBalanceDto {
       inTransitArrivesAt: null,
     },
     failedPayout: null,
+    scheduleLabel: "Daily",
+    schedule: { interval: "daily", weeklyDay: null, monthlyDay: null },
     asOf: new Date().toISOString(),
     ...over,
   };
@@ -107,6 +109,39 @@ beforeEach(() => {
   api.getOverview.mockResolvedValue(OVERVIEW);
   api.getBalance.mockResolvedValue(balanceDto());
   api.getStripeSummary.mockResolvedValue(summaryDto());
+});
+
+describe("RevenueOverviewScreen: Refresh", () => {
+  it("reads all three sources again and shows the skeleton until each has answered", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("status", { name: "Loading revenue" }),
+      ).toBeNull(),
+    );
+    const firstAnswer = api.getOverview.mock.results[0].value;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    api.getOverview.mockImplementationOnce(() => gate.then(() => firstAnswer));
+
+    await user.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
+
+    expect(
+      screen.getByRole("status", { name: "Loading revenue" }),
+    ).toBeInTheDocument();
+    expect(api.getOverview).toHaveBeenCalledTimes(2);
+    expect(api.getBalance).toHaveBeenCalledTimes(2);
+    expect(api.getStripeSummary).toHaveBeenCalledTimes(2);
+
+    answer();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("status", { name: "Loading revenue" }),
+      ).toBeNull(),
+    );
+    expect(screen.getAllByRole("button", { name: "Refresh" })[0]).toBeEnabled();
+  });
 });
 
 describe("RevenueOverviewScreen: our records", () => {
@@ -400,6 +435,20 @@ describe("RevenueOverviewScreen: no cross-check of our records against Stripe's"
     await screen.findByText("Fees collected");
 
     expect(screen.queryByLabelText("Preview state")).not.toBeInTheDocument();
+  });
+});
+
+describe("RevenueOverviewScreen: no payout interval here", () => {
+  it("leaves the payout interval, and the button to change it, to the Payouts tab", async () => {
+    renderScreen();
+    await waitFor(() =>
+      expect(screen.getByText("Platform balance")).toBeInTheDocument(),
+    );
+
+    expect(screen.queryByText("Payout interval")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Change interval" }),
+    ).not.toBeInTheDocument();
   });
 });
 

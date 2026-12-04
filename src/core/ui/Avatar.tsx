@@ -9,7 +9,13 @@ export function getInitials(name: string): string {
 }
 
 /** A round badge with the user's initials. Decorative: the name is always shown next to it. */
-export function Avatar({ name, className }: { name: string; className?: string }) {
+export function Avatar({
+  name,
+  className,
+}: {
+  name: string;
+  className?: string;
+}) {
   return (
     <span
       aria-hidden="true"

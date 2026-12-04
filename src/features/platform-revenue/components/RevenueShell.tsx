@@ -1,6 +1,6 @@
 import { ExternalLink, FileDown } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, PageTabs } from "@/src/core/ui";
+import { Button, PageTabs, RefreshButton } from "@/src/core/ui";
 import { REVENUE_ROUTES } from "../routes";
 import type { DateRange } from "../utils/revenue-view";
 import { DateRangeControl } from "./DateRangeControl";
@@ -8,21 +8,28 @@ import { DateRangeControl } from "./DateRangeControl";
 type RevenueTabKey = "overview" | "transactions" | "payouts";
 
 /**
- * The frame every Platform revenue page shares: the title, the two actions, the tabs (no counts:
- * Stripe cannot count its lists) and the date range. The actions are switched off because nothing backs them yet (the CSV export and the Stripe
- * dashboard link need the API); the Static badge on the page says so.
+ * The frame every Platform revenue page shares: the title, Refresh, the two actions, the tabs (no
+ * counts: Stripe cannot count its lists) and the date range. The two actions are switched off
+ * because nothing backs them yet (the CSV export and the Stripe dashboard link need the API); the
+ * Static badge on the page says so.
  */
 export function RevenueShell({
   current,
   range,
   now,
   onRangeApply,
+  onRefresh,
+  refreshing = false,
   children,
 }: {
   current: RevenueTabKey;
   range: DateRange;
   now: Date;
   onRangeApply: (range: DateRange) => void;
+  /** Reads the page's figures again. Without it there is no Refresh button. */
+  onRefresh?: () => void;
+  /** True while that is going on: the button shows its spinner. */
+  refreshing?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -35,6 +42,9 @@ export function RevenueShell({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {onRefresh && (
+            <RefreshButton onRefresh={onRefresh} refreshing={refreshing} />
+          )}
           <Button
             variant="secondary"
             disabled

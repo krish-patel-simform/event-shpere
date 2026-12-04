@@ -5,5 +5,6 @@ export {
   hallBookingService,
   type HallBookingService,
 } from "./hall-booking.service";
+export { mySessionService, type MySessionService } from "./my-session.service";
 export { sessionService, type SessionService } from "./session.service";
 export { readCoverUpload } from "./session-cover";

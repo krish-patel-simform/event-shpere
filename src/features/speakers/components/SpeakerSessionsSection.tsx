@@ -5,6 +5,8 @@ import { Alert, Badge, Button } from "@/src/core/ui";
 import { useGetSpeakerSessions } from "../hooks/useGetSpeakerSessions";
 import {
   countLabel,
+  moreEventsNote,
+  SPEAKER_SESSION_EVENT_LIMIT,
   SPEAKER_SESSION_SECTIONS,
 } from "../utils/speaker-session-display";
 import { SpeakerEventGroup } from "./SpeakerEventGroup";
@@ -17,8 +19,8 @@ export const sectionAnchor = (section: Section) =>
 
 /**
  * One category of the speaker's sessions (GET /api/speakers/[slug]/sessions?timeline=…): its own
- * loading, empty and error states, the events with their sessions, and Previous / Next when the
- * category has more events than one page.
+ * loading, empty and error states, and the events with their sessions. At most 3 events are
+ * shown (the next ones, or the most recent past ones); when there are more, a line says how many.
  */
 export function SpeakerSessionsSection({
   slug,
@@ -27,10 +29,9 @@ export function SpeakerSessionsSection({
   slug: string;
   section: Section;
 }) {
-  const [page, setPage] = useState(1);
   const sessions = useGetSpeakerSessions(slug, {
     timeline: section.timeline,
-    page,
+    pageSize: SPEAKER_SESSION_EVENT_LIMIT,
   });
   // The clock the "In 3 days" badges count from, taken once when the section first shows.
   const [now] = useState(() => new Date());
@@ -97,11 +98,12 @@ export function SpeakerSessionsSection({
                 />
               ))}
             </div>
-            <Pager
-              page={sessions.data.meta.page}
-              pageSize={sessions.data.meta.pageSize}
-              total={sessions.data.meta.total}
-              onPageChange={setPage}
+            <MoreEventsNote
+              note={moreEventsNote(
+                section.timeline,
+                sessions.data.items.length,
+                sessions.data.meta.total,
+              )}
             />
           </>
         ))}
@@ -109,46 +111,7 @@ export function SpeakerSessionsSection({
   );
 }
 
-/** "Events 6–10 of 12" with Previous / Next; nothing when everything fits on one page. */
-function Pager({
-  page,
-  pageSize,
-  total,
-  onPageChange,
-}: {
-  page: number;
-  pageSize: number;
-  total: number;
-  onPageChange: (page: number) => void;
-}) {
-  if (total <= pageSize) return null;
-  const first = (page - 1) * pageSize + 1;
-  const last = Math.min(page * pageSize, total);
-
-  return (
-    <nav
-      aria-label="Event pages"
-      className="flex flex-wrap items-center justify-between gap-3 text-sm"
-    >
-      <p className="text-muted">
-        Events {first}–{last} of {total}
-      </p>
-      <div className="flex gap-1.5">
-        <Button
-          variant="secondary"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
-        >
-          Previous
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={last >= total}
-          onClick={() => onPageChange(page + 1)}
-        >
-          Next
-        </Button>
-      </div>
-    </nav>
-  );
+/** "Showing the next 3 of 7 events." under the list; nothing when every event is shown. */
+function MoreEventsNote({ note }: { note: string | null }) {
+  return note ? <p className="text-sm text-muted">{note}</p> : null;
 }

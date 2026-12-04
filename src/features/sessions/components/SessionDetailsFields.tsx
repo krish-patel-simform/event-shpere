@@ -198,23 +198,10 @@ export function SessionDetailsFields({
 
       <Card title="Booking and price">
         <div className="space-y-4">
-          <label className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              disabled={isPending}
-              className="mt-1 size-4"
-              {...register("requiresRegistration")}
-            />
-            <span>
-              <span className="block text-sm font-semibold">
-                Attendees must book a seat
-              </span>
-              <span className="block text-xs text-muted">
-                The seats are the hall&apos;s capacity. Leave it off for a
-                session anyone with a ticket can walk into.
-              </span>
-            </span>
-          </label>
+          <p className="text-sm text-muted">
+            Attendees book a seat in every session. The seats are the
+            hall&apos;s capacity.
+          </p>
           <TextField
             label="Extra price ($)"
             inputMode="decimal"

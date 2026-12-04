@@ -62,6 +62,32 @@ beforeEach(() => {
   });
 });
 
+describe("EarningsTransactionsScreen: Refresh", () => {
+  it("asks Stripe again, shows the skeleton until it answers, then the lines", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await waitFor(() => expect(bodyRows()).toHaveLength(2));
+    const firstAnswer = api.listTransactions.mock.results[0].value;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    api.listTransactions.mockImplementationOnce(() =>
+      gate.then(() => firstAnswer),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(
+      screen.getByRole("status", { name: "Loading transactions" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    expect(api.listTransactions).toHaveBeenCalledTimes(2);
+
+    answer();
+    await waitFor(() => expect(bodyRows()).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+});
+
 describe("EarningsTransactionsScreen (live, the organizer's Stripe ledger)", () => {
   it("shows a skeleton, then the ledger lines, marked Live", async () => {
     renderScreen();

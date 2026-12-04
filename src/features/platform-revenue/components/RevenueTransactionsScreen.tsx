@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useNow } from "@/src/core/hooks/use-now";
 import { usePageByCursor } from "@/src/core/hooks/use-page-by-cursor";
+import { useRefresh } from "@/src/core/hooks/use-refresh";
 import { useGetRevenueTransactions } from "../hooks/useGetRevenueTransactions";
 import { presetRange, type DateRange } from "../utils/revenue-view";
 import {
@@ -38,10 +39,19 @@ export function RevenueTransactionsScreen() {
     before: paging.before,
   });
   const meta = live.data?.meta;
+  const { refreshing, refresh } = useRefresh([() => live.refetch()]);
 
   return (
     <RevenueTransactionsView
-      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      state={
+        live.isPending || refreshing
+          ? "loading"
+          : live.isError
+            ? "error"
+            : "ready"
+      }
+      onRefresh={refresh}
+      refreshing={refreshing}
       rows={live.data?.items ?? []}
       hasNext={meta?.hasNext ?? false}
       hasPrevious={meta?.hasPrevious ?? false}
