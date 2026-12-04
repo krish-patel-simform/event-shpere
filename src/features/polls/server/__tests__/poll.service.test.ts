@@ -1,0 +1,792 @@
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../../../../core/http/errors";
+import { createPollService, type PollActor } from "../poll.service";
+import type { PollWithOptions } from "../poll.repository";
+
+// Empty factories: the DB client and env are never loaded.
+jest.mock("../poll.repository", () => ({ pollRepository: {} }));
+jest.mock("../../../organizer/server", () => ({ organizerService: {} }));
+
+const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+const EVENT_ID = "22222222-2222-4222-8222-222222222222";
+const POLL_ID = "33333333-3333-4333-8333-333333333333";
+const OPT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OPT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const ORGANIZER_PROFILE = "44444444-4444-4444-8444-444444444444";
+
+const ctx = {
+  sessionId: SESSION_ID,
+  sessionStatus: "scheduled" as const,
+  eventId: EVENT_ID,
+  organizerId: ORGANIZER_PROFILE,
+  eventStatus: "published" as const,
+};
+
+const actor = (
+  role: PollActor["role"],
+  permissions: string[],
+  id = "99999999-9999-4999-8999-999999999999",
+): PollActor => ({ id, role, permissions: new Set(permissions) });
+
+const attendee = actor("user", ["POLL_VIEW", "POLL_VOTE"]);
+const speaker = actor("speaker", [
+  "POLL_VIEW",
+  "POLL_VOTE",
+  "POLL_CREATE_ASSIGNED",
+  "POLL_MANAGE_ASSIGNED",
+]);
+const organizer = actor("organizer", [
+  "POLL_VIEW",
+  "POLL_CREATE_EVENT",
+  "POLL_MANAGE_EVENT",
+]);
+const admin = actor("admin", [
+  "POLL_VIEW",
+  "POLL_CREATE_ALL",
+  "POLL_MANAGE_ALL",
+]);
+
+const poll = (over: Partial<PollWithOptions> = {}): PollWithOptions => ({
+  id: POLL_ID,
+  sessionId: SESSION_ID,
+  createdBy: speaker.id,
+  question: "Favourite?",
+  type: "single_choice",
+  status: "open",
+  showResults: false,
+  openedAt: new Date("2026-12-03T10:00:00Z"),
+  closedAt: null,
+  createdAt: new Date("2026-12-03T09:00:00Z"),
+  updatedAt: new Date("2026-12-03T09:00:00Z"),
+  options: [
+    { id: OPT_A, pollId: POLL_ID, label: "A", sortOrder: 0 },
+    { id: OPT_B, pollId: POLL_ID, label: "B", sortOrder: 1 },
+  ],
+  ...over,
+});
+
+function setup(current: PollWithOptions | null = poll()) {
+  const repository = {
+    findSessionContext: jest.fn().mockResolvedValue(ctx),
+    isSpeakerOfSession: jest.fn().mockResolvedValue(true),
+    hasActiveSessionRegistration: jest.fn().mockResolvedValue(true),
+    findPollById: jest.fn().mockResolvedValue(current),
+    listBySession: jest.fn().mockResolvedValue(current ? [current] : []),
+    findSessionDetails: jest.fn().mockResolvedValue({
+      event: {
+        id: EVENT_ID,
+        slug: "summit",
+        title: "Summit",
+        startAt: new Date("2026-12-03T04:00:00Z"),
+        endAt: new Date("2026-12-05T12:00:00Z"),
+        timezone: "Asia/Kolkata",
+        venueName: "Hall Centre",
+        venueCity: "Pune",
+      },
+      session: {
+        id: SESSION_ID,
+        title: "Scaling Next.js",
+        startAt: new Date("2026-12-03T10:00:00Z"),
+        endAt: new Date("2026-12-03T11:00:00Z"),
+        hallName: "Main Hall",
+        speakers: ["Ananya Rao"],
+        roomSize: 40,
+      },
+    }),
+    listMyPollEvents: jest.fn().mockResolvedValue({
+      groups: [],
+      totalEvents: 0,
+      totalSessions: 0,
+      totalPolls: 0,
+    }),
+    createDraft: jest
+      .fn()
+      .mockResolvedValue(poll({ status: "draft", openedAt: null })),
+    updateDraft: jest.fn().mockResolvedValue(poll({ status: "draft" })),
+    updateShowResults: jest.fn().mockResolvedValue(true),
+    open: jest.fn().mockResolvedValue(true),
+    close: jest.fn().mockResolvedValue(true),
+    deleteDraft: jest.fn().mockResolvedValue(true),
+    castVotes: jest.fn().mockResolvedValue("voted"),
+    removeVotes: jest.fn().mockResolvedValue("removed"),
+    findVotesOfUser: jest.fn().mockResolvedValue(new Map()),
+    tally: jest
+      .fn()
+      .mockResolvedValue({ perOption: new Map([[OPT_A, 1]]), voters: 1 }),
+  };
+  const organizerVerification = {
+    assertVerifiedOrganizer: jest.fn().mockResolvedValue(ORGANIZER_PROFILE),
+  };
+  const service = createPollService({
+    repository: repository as never,
+    organizerVerification,
+    now: () => new Date("2026-12-03T12:00:00Z"),
+  });
+  return { service, repository, organizerVerification };
+}
+
+const createBody = {
+  question: "Q?",
+  type: "single_choice" as const,
+  showResults: false,
+  options: ["A", "B"],
+};
+
+describe("createPoll", () => {
+  it("lets the speaker of the session create a draft", async () => {
+    const { service, repository } = setup();
+    await service.createPoll(SESSION_ID, createBody, speaker);
+    expect(repository.isSpeakerOfSession).toHaveBeenCalledWith(
+      SESSION_ID,
+      speaker.id,
+    );
+    expect(repository.createDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ createdBy: speaker.id, sessionId: SESSION_ID }),
+    );
+  });
+
+  it("answers 404 for a speaker who does not present the session", async () => {
+    const { service, repository } = setup();
+    repository.isSpeakerOfSession.mockResolvedValue(false);
+    await expect(
+      service.createPoll(SESSION_ID, createBody, speaker),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(repository.createDraft).not.toHaveBeenCalled();
+  });
+
+  it("lets the organizer of the event create, and 404s for another organizer's event", async () => {
+    const { service, organizerVerification } = setup();
+    await expect(
+      service.createPoll(SESSION_ID, createBody, organizer),
+    ).resolves.toBeDefined();
+
+    organizerVerification.assertVerifiedOrganizer.mockResolvedValue("other");
+    await expect(
+      service.createPoll(SESSION_ID, createBody, organizer),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("lets an admin create on any session", async () => {
+    const { service } = setup();
+    await expect(
+      service.createPoll(SESSION_ID, createBody, admin),
+    ).resolves.toBeDefined();
+  });
+
+  it("refuses a plain attendee (403)", async () => {
+    const { service } = setup();
+    await expect(
+      service.createPoll(SESSION_ID, createBody, attendee),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("refuses a cancelled session (409)", async () => {
+    const { service, repository } = setup();
+    repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      sessionStatus: "cancelled",
+    });
+    await expect(
+      service.createPoll(SESSION_ID, createBody, admin),
+    ).rejects.toMatchObject({ code: "SESSION_CANCELLED" });
+  });
+
+  it("answers 404 for an unknown session", async () => {
+    const { service, repository } = setup();
+    repository.findSessionContext.mockResolvedValue(null);
+    await expect(
+      service.createPoll(SESSION_ID, createBody, admin),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("getPoll: the event and session around the poll", () => {
+  it("answers the poll for this caller with its event and session", async () => {
+    const { service, repository } = setup();
+
+    const dto = await service.getPoll(POLL_ID, attendee);
+
+    expect(repository.findSessionDetails).toHaveBeenCalledWith(SESSION_ID);
+    expect(dto).toMatchObject({
+      id: POLL_ID,
+      question: "Favourite?",
+      myVote: [],
+      event: {
+        id: EVENT_ID,
+        title: "Summit",
+        timezone: "Asia/Kolkata",
+        startAt: "2026-12-03T04:00:00.000Z",
+        venue: { name: "Hall Centre", city: "Pune" },
+      },
+      session: {
+        id: SESSION_ID,
+        title: "Scaling Next.js",
+        hallName: "Main Hall",
+        speakers: ["Ananya Rao"],
+        roomSize: 40,
+        startAt: "2026-12-03T10:00:00.000Z",
+      },
+    });
+  });
+
+  it("has no venue for an online event, and no hall for an online session", async () => {
+    const { service, repository } = setup();
+    const details = await repository.findSessionDetails();
+    repository.findSessionDetails.mockResolvedValue({
+      event: { ...details.event, venueName: null, venueCity: null },
+      session: {
+        ...details.session,
+        hallName: null,
+        startAt: null,
+        endAt: null,
+      },
+    });
+
+    const dto = await service.getPoll(POLL_ID, attendee);
+
+    expect(dto.event.venue).toBeNull();
+    expect(dto.session).toMatchObject({
+      hallName: null,
+      startAt: null,
+      endAt: null,
+    });
+  });
+
+  it("answers 404 when the session cannot be read any more, like a vanished poll", async () => {
+    const { service, repository } = setup();
+    repository.findSessionDetails.mockResolvedValue(null);
+
+    await expect(service.getPoll(POLL_ID, attendee)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
+  it("does not read the context for someone with no seat (403 first)", async () => {
+    const { service, repository } = setup();
+    repository.hasActiveSessionRegistration.mockResolvedValue(false);
+
+    await expect(service.getPoll(POLL_ID, attendee)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(repository.findSessionDetails).not.toHaveBeenCalled();
+  });
+
+  it("sends the poll's fields and only the context fields of the contract", async () => {
+    const { service } = setup();
+
+    const dto = await service.getPoll(POLL_ID, attendee);
+
+    expect(Object.keys(dto.event).sort()).toEqual(
+      ["endAt", "id", "slug", "startAt", "timezone", "title", "venue"].sort(),
+    );
+    expect(Object.keys(dto.session).sort()).toEqual(
+      [
+        "endAt",
+        "hallName",
+        "id",
+        "roomSize",
+        "speakers",
+        "startAt",
+        "title",
+      ].sort(),
+    );
+  });
+});
+
+describe("listPolls / getPoll", () => {
+  it("lets a registered attendee see the poll but no results while hidden", async () => {
+    const { service } = setup();
+    const [dto] = await service.listPolls(SESSION_ID, attendee);
+    expect(dto.results).toBeNull();
+  });
+
+  it("shows results to an attendee when the poll shows them, and when it is closed", async () => {
+    const shown = setup(poll({ showResults: true }));
+    expect(
+      (await shown.service.getPoll(POLL_ID, attendee)).results?.voters,
+    ).toBe(1);
+
+    const closed = setup(poll({ status: "closed", closedAt: new Date() }));
+    expect(
+      (await closed.service.getPoll(POLL_ID, attendee)).results,
+    ).not.toBeNull();
+  });
+
+  it("refuses someone with no seat in the session (403 REGISTRATION_REQUIRED)", async () => {
+    const { service, repository } = setup();
+    repository.hasActiveSessionRegistration.mockResolvedValue(false);
+    await expect(service.listPolls(SESSION_ID, attendee)).rejects.toMatchObject(
+      {
+        code: "REGISTRATION_REQUIRED",
+      },
+    );
+  });
+
+  it("checks the booking of this session, not the event registration", async () => {
+    const { service, repository } = setup();
+    await service.listPolls(SESSION_ID, attendee);
+    expect(repository.hasActiveSessionRegistration).toHaveBeenCalledWith(
+      SESSION_ID,
+      attendee.id,
+    );
+  });
+
+  it("hides a draft from an attendee (404) but shows it to the manager", async () => {
+    const { service } = setup(poll({ status: "draft", openedAt: null }));
+    await expect(service.getPoll(POLL_ID, attendee)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    await expect(service.getPoll(POLL_ID, speaker)).resolves.toBeDefined();
+  });
+
+  it("asks the repository for drafts only when the caller manages the session", async () => {
+    const { service, repository } = setup();
+    await service.listPolls(SESSION_ID, attendee);
+    expect(repository.listBySession).toHaveBeenLastCalledWith(
+      SESSION_ID,
+      false,
+    );
+    await service.listPolls(SESSION_ID, admin);
+    expect(repository.listBySession).toHaveBeenLastCalledWith(SESSION_ID, true);
+  });
+});
+
+describe("listMyPolls", () => {
+  const SECOND_POLL_ID = "55555555-5555-4555-8555-555555555555";
+  const SECOND_SESSION_ID = "66666666-6666-4666-8666-666666666666";
+  const query = {
+    status: "open" as const,
+    order: "newest" as const,
+    page: 2,
+    pageSize: 5,
+  };
+  const eventRow = {
+    id: EVENT_ID,
+    slug: "summit",
+    title: "Summit",
+    startAt: new Date("2026-12-03T04:00:00Z"),
+    endAt: new Date("2026-12-05T12:00:00Z"),
+    timezone: "Asia/Kolkata",
+    venueName: "Hall Centre",
+    venueCity: "Pune",
+  };
+  const sessionRow = (id: string, polls: PollWithOptions[]) => ({
+    id,
+    title: `Session ${id.slice(0, 2)}`,
+    startAt: new Date("2026-12-03T10:00:00Z"),
+    endAt: new Date("2026-12-03T11:00:00Z"),
+    hallName: "Main Hall",
+    speakers: ["Ananya Rao"],
+    roomSize: 40,
+    polls,
+  });
+
+  it("turns the page into limit and offset, and asks for the caller's own polls", async () => {
+    const { service, repository } = setup();
+
+    await service.listMyPolls(query, attendee);
+
+    expect(repository.listMyPollEvents).toHaveBeenCalledWith({
+      userId: attendee.id,
+      status: "open",
+      order: "newest",
+      limit: 5,
+      offset: 5,
+    });
+  });
+
+  it("answers event → sessions → polls, in the order the repository gave, with the paging meta", async () => {
+    const { service, repository } = setup();
+    const first = poll({ id: POLL_ID });
+    const second = poll({
+      id: SECOND_POLL_ID,
+      sessionId: SECOND_SESSION_ID,
+    });
+    repository.listMyPollEvents.mockResolvedValue({
+      groups: [
+        {
+          event: eventRow,
+          sessions: [
+            sessionRow(SESSION_ID, [first]),
+            sessionRow(SECOND_SESSION_ID, [second]),
+          ],
+        },
+      ],
+      totalEvents: 11,
+      totalSessions: 14,
+      totalPolls: 20,
+    });
+
+    const { items, meta } = await service.listMyPolls(query, attendee);
+
+    expect(meta).toEqual({
+      page: 2,
+      pageSize: 5,
+      total: 11,
+      totalSessions: 14,
+      totalPolls: 20,
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].event).toMatchObject({
+      id: EVENT_ID,
+      timezone: "Asia/Kolkata",
+      venue: { name: "Hall Centre", city: "Pune" },
+    });
+    expect(items[0].sessions.map((session) => session.id)).toEqual([
+      SESSION_ID,
+      SECOND_SESSION_ID,
+    ]);
+    expect(items[0].sessions[0]).toMatchObject({
+      hallName: "Main Hall",
+      speakers: ["Ananya Rao"],
+      roomSize: 40,
+    });
+    expect(items[0].sessions[1].polls.map((p) => p.id)).toEqual([
+      SECOND_POLL_ID,
+    ]);
+  });
+
+  it("includes the caller's own answer, and hides results while the poll hides them", async () => {
+    const { service, repository } = setup();
+    repository.listMyPollEvents.mockResolvedValue({
+      groups: [
+        { event: eventRow, sessions: [sessionRow(SESSION_ID, [poll()])] },
+      ],
+      totalEvents: 1,
+      totalSessions: 1,
+      totalPolls: 1,
+    });
+    repository.findVotesOfUser.mockResolvedValue(new Map([[POLL_ID, [OPT_A]]]));
+
+    const { items } = await service.listMyPolls(query, attendee);
+
+    const [dto] = items[0].sessions[0].polls;
+    expect(dto.myVote).toEqual([OPT_A]);
+    expect(dto.results).toBeNull();
+    expect(repository.findVotesOfUser).toHaveBeenCalledWith(
+      [POLL_ID],
+      attendee.id,
+    );
+  });
+
+  it("shows results of a closed poll, and of an open one that shows them", async () => {
+    const { service, repository } = setup();
+    const closed = poll({ status: "closed", closedAt: new Date() });
+    repository.listMyPollEvents.mockResolvedValue({
+      groups: [
+        { event: eventRow, sessions: [sessionRow(SESSION_ID, [closed])] },
+      ],
+      totalEvents: 1,
+      totalSessions: 1,
+      totalPolls: 1,
+    });
+
+    const { items } = await service.listMyPolls(
+      { ...query, status: "closed" },
+      attendee,
+    );
+
+    expect(items[0].sessions[0].polls[0].results?.voters).toBe(1);
+  });
+
+  it("shapes a manager's list as an attendee's too: it is the list of what they can vote in", async () => {
+    const { service, repository } = setup();
+    repository.listMyPollEvents.mockResolvedValue({
+      groups: [
+        { event: eventRow, sessions: [sessionRow(SESSION_ID, [poll()])] },
+      ],
+      totalEvents: 1,
+      totalSessions: 1,
+      totalPolls: 1,
+    });
+
+    const { items } = await service.listMyPolls(query, speaker);
+
+    expect(items[0].sessions[0].polls[0].results).toBeNull();
+  });
+
+  it("answers an empty page for someone with no seats, without counting any votes", async () => {
+    const { service, repository } = setup();
+
+    const { items, meta } = await service.listMyPolls(query, attendee);
+
+    expect(items).toEqual([]);
+    expect(meta.total).toBe(0);
+    expect(repository.tally).not.toHaveBeenCalled();
+  });
+
+  it("refuses a caller without POLL_VIEW (403) before touching the database", async () => {
+    const { service, repository } = setup();
+
+    await expect(
+      service.listMyPolls(query, actor("user", [])),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(repository.listMyPollEvents).not.toHaveBeenCalled();
+  });
+});
+
+describe("updatePoll", () => {
+  it("edits a draft", async () => {
+    const { service, repository } = setup(
+      poll({ status: "draft", openedAt: null }),
+    );
+    await service.updatePoll(POLL_ID, { question: "New?" }, speaker);
+    expect(repository.updateDraft).toHaveBeenCalled();
+  });
+
+  it("lets an open poll change only showResults", async () => {
+    const { service, repository } = setup();
+    await service.updatePoll(POLL_ID, { showResults: true }, speaker);
+    expect(repository.updateShowResults).toHaveBeenCalledWith(POLL_ID, true);
+    await expect(
+      service.updatePoll(POLL_ID, { question: "Changed?" }, speaker),
+    ).rejects.toMatchObject({ code: "POLL_NOT_DRAFT" });
+  });
+
+  it("refuses a closed poll", async () => {
+    const { service } = setup(poll({ status: "closed", closedAt: new Date() }));
+    await expect(
+      service.updatePoll(POLL_ID, { showResults: true }, speaker),
+    ).rejects.toMatchObject({ code: "POLL_NOT_DRAFT" });
+  });
+});
+
+describe("openPoll / closePoll / deletePoll", () => {
+  const draft = () => poll({ status: "draft", openedAt: null });
+
+  it("opens a draft and stamps the time", async () => {
+    const { service, repository } = setup(draft());
+    await service.openPoll(POLL_ID, speaker);
+    expect(repository.open).toHaveBeenCalledWith(
+      POLL_ID,
+      new Date("2026-12-03T12:00:00Z"),
+    );
+  });
+
+  it("refuses to open a poll while the event is not published (409 EVENT_NOT_PUBLISHED)", async () => {
+    const { service, repository } = setup(draft());
+    repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      eventStatus: "draft",
+    });
+
+    await expect(service.openPoll(POLL_ID, speaker)).rejects.toMatchObject({
+      code: "EVENT_NOT_PUBLISHED",
+    });
+    expect(repository.open).not.toHaveBeenCalled();
+  });
+
+  it("refuses to open a poll while the session is not scheduled (409 SESSION_NOT_SCHEDULED)", async () => {
+    const { service, repository } = setup(draft());
+    repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      sessionStatus: "draft",
+    });
+
+    await expect(service.openPoll(POLL_ID, speaker)).rejects.toMatchObject({
+      code: "SESSION_NOT_SCHEDULED",
+    });
+    expect(repository.open).not.toHaveBeenCalled();
+  });
+
+  it("keeps its own answer for a cancelled session or event (SESSION_CANCELLED)", async () => {
+    const session = setup(draft());
+    session.repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      sessionStatus: "cancelled",
+    });
+    await expect(
+      session.service.openPoll(POLL_ID, speaker),
+    ).rejects.toMatchObject({ code: "SESSION_CANCELLED" });
+
+    const event = setup(draft());
+    event.repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      eventStatus: "cancelled",
+    });
+    await expect(
+      event.service.openPoll(POLL_ID, speaker),
+    ).rejects.toMatchObject({ code: "SESSION_CANCELLED" });
+  });
+
+  it("still lets a draft poll be created and edited before the event is published", async () => {
+    const { service, repository } = setup(draft());
+    repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      eventStatus: "draft",
+      sessionStatus: "draft",
+    });
+
+    await service.createPoll(SESSION_ID, createBody, speaker);
+
+    expect(repository.createDraft).toHaveBeenCalled();
+  });
+
+  it("answers 409 POLL_ALREADY_OPEN when the session has another open poll", async () => {
+    const { service, repository } = setup(draft());
+    repository.open.mockRejectedValue({
+      code: "23505",
+      constraint: "polls_one_open_per_session",
+    });
+    await expect(service.openPoll(POLL_ID, speaker)).rejects.toMatchObject({
+      code: "POLL_ALREADY_OPEN",
+    });
+  });
+
+  it("does not open a poll twice", async () => {
+    const { service } = setup();
+    await expect(service.openPoll(POLL_ID, speaker)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+  });
+
+  it("closes an open poll, and refuses closing a draft", async () => {
+    const open = setup();
+    await open.service.closePoll(POLL_ID, speaker);
+    expect(open.repository.close).toHaveBeenCalled();
+
+    const notOpen = setup(draft());
+    await expect(
+      notOpen.service.closePoll(POLL_ID, speaker),
+    ).rejects.toMatchObject({ code: "POLL_NOT_OPEN" });
+  });
+
+  it("deletes only a draft", async () => {
+    const d = setup(draft());
+    await d.service.deletePoll(POLL_ID, speaker);
+    expect(d.repository.deleteDraft).toHaveBeenCalledWith(POLL_ID);
+
+    const o = setup();
+    await expect(o.service.deletePoll(POLL_ID, speaker)).rejects.toMatchObject({
+      code: "POLL_NOT_DRAFT",
+    });
+    expect(o.repository.deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it("404s for an organizer of another event", async () => {
+    const { service, organizerVerification } = setup(draft());
+    organizerVerification.assertVerifiedOrganizer.mockResolvedValue("other");
+    await expect(service.deletePoll(POLL_ID, organizer)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+});
+
+describe("castVote", () => {
+  it("records a vote of a registered attendee", async () => {
+    const { service, repository } = setup();
+    await service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee);
+    expect(repository.castVotes).toHaveBeenCalledWith({
+      pollId: POLL_ID,
+      userId: attendee.id,
+      optionIds: [OPT_A],
+    });
+  });
+
+  it("refuses a user with no seat in the session (403)", async () => {
+    const { service, repository } = setup();
+    repository.hasActiveSessionRegistration.mockResolvedValue(false);
+    await expect(
+      service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toMatchObject({ code: "REGISTRATION_REQUIRED" });
+    expect(repository.castVotes).not.toHaveBeenCalled();
+  });
+
+  it("refuses without POLL_VOTE", async () => {
+    const { service } = setup();
+    await expect(
+      service.castVote(POLL_ID, { optionIds: [OPT_A] }, organizer),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("refuses a closed poll (409) and hides a draft (404)", async () => {
+    const closed = setup(poll({ status: "closed", closedAt: new Date() }));
+    await expect(
+      closed.service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toMatchObject({ code: "POLL_NOT_OPEN" });
+
+    const draft = setup(poll({ status: "draft", openedAt: null }));
+    await expect(
+      draft.service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("refuses an option of another poll and, for single choice, two options (400)", async () => {
+    const { service } = setup();
+    await expect(
+      service.castVote(
+        POLL_ID,
+        { optionIds: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"] },
+        attendee,
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      service.castVote(POLL_ID, { optionIds: [OPT_A, OPT_B] }, attendee),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("accepts several options in a multiple-choice poll", async () => {
+    const { service, repository } = setup(poll({ type: "multiple_choice" }));
+    await service.castVote(POLL_ID, { optionIds: [OPT_A, OPT_B] }, attendee);
+    expect(repository.castVotes).toHaveBeenCalled();
+  });
+
+  it("answers 409 ALREADY_VOTED, from the repository or from the database constraint", async () => {
+    const first = setup();
+    first.repository.castVotes.mockResolvedValue("already_voted");
+    await expect(
+      first.service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toMatchObject({ code: "ALREADY_VOTED" });
+
+    const race = setup();
+    race.repository.castVotes.mockRejectedValue({
+      code: "23505",
+      constraint: "poll_votes_single_choice_unique",
+    });
+    await expect(
+      race.service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toMatchObject({ code: "ALREADY_VOTED" });
+  });
+});
+
+describe("removeVote", () => {
+  it("takes the vote back while the poll is open", async () => {
+    const { service, repository } = setup();
+    await service.removeVote(POLL_ID, attendee);
+    expect(repository.removeVotes).toHaveBeenCalledWith({
+      pollId: POLL_ID,
+      userId: attendee.id,
+    });
+  });
+
+  it("answers 409 when the poll is closed or there is no vote", async () => {
+    const closed = setup();
+    closed.repository.removeVotes.mockResolvedValue("not_open");
+    await expect(
+      closed.service.removeVote(POLL_ID, attendee),
+    ).rejects.toMatchObject({
+      code: "POLL_NOT_OPEN",
+    });
+
+    const none = setup();
+    none.repository.removeVotes.mockResolvedValue("no_vote");
+    await expect(
+      none.service.removeVote(POLL_ID, attendee),
+    ).rejects.toMatchObject({
+      code: "NO_VOTE",
+    });
+  });
+
+  it("refuses a user with no seat in the session (403)", async () => {
+    const { service, repository } = setup();
+    repository.hasActiveSessionRegistration.mockResolvedValue(false);
+    await expect(service.removeVote(POLL_ID, attendee)).rejects.toMatchObject({
+      code: "REGISTRATION_REQUIRED",
+    });
+    expect(repository.removeVotes).not.toHaveBeenCalled();
+  });
+});

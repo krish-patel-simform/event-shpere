@@ -1,16 +1,44 @@
 // Client-safe public API of the polls feature (UI only for now: sample data, no API yet).
-export { LivePollsPage } from "./components/LivePollsPage";
+export { AttendeePollDetail } from "./components/AttendeePollDetail";
+export { AttendeePollsPage } from "./components/AttendeePollsPage";
+export { PollsOverview } from "./components/PollsOverview";
+export { SessionPollsPanel } from "./components/SessionPollsPanel";
+export { POLL_ROUTES, attendeePollHref, sessionPollsHref } from "./routes";
+export type { SessionPollContext } from "./types/session-polls.types";
 export {
-  LivePollsError,
-  LivePollsSkeleton,
-  NoPollSessions,
-} from "./components/LivePollsStates";
-export { POLL_ROUTES } from "./routes";
-export type {
-  AudienceQuestion,
-  Poll,
-  PollKind,
-  PollOption,
-  PollSession,
-  PollStatus,
-} from "./types/poll.types";
+  listMyPollsQuerySchema,
+  myPollEventGroupSchema,
+  myPollOrders,
+  myPollsMetaSchema,
+  myPollsResponseSchema,
+  myPollStatuses,
+  myPollSessionSchema,
+  pollDetailDtoSchema,
+  pollEventInfoSchema,
+  pollSessionInfoSchema,
+  type PollDetailDto,
+  type PollEventInfo,
+  type PollSessionInfo,
+  type ListMyPollsQuery,
+  type ListMyPollsRequest,
+  type MyPollEventGroupDto,
+  type MyPollOrder,
+  type MyPollSessionDto,
+  type MyPollsMeta,
+  type MyPollStatus,
+} from "./schemas/my-polls.schemas";
+export {
+  castVoteBodySchema,
+  createPollBodySchema,
+  pollDtoSchema,
+  pollListResponseSchema,
+  pollParams,
+  pollResultsDtoSchema,
+  sessionPollsParams,
+  updatePollBodySchema,
+  type CastVoteBody,
+  type CreatePollBody,
+  type PollDto,
+  type PollResultsDto,
+  type UpdatePollBody,
+} from "./schemas/poll.schemas";

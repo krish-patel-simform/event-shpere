@@ -124,6 +124,39 @@ describe("SidebarNav", () => {
     expect(links()).not.toContain("Manage sessions");
   });
 
+  it("gives a speaker no Polls link: their polls are on the Polls tab of each session", () => {
+    renderNavFor("speaker", ["POLL_CREATE_ASSIGNED", "PROFILE_VIEW"]);
+    expect(links()).not.toContain("Polls");
+    // The old "& Q&A" name is gone: this is polls only.
+    expect(links()).not.toContain("Live polls & Q&A");
+  });
+
+  it("an organizer with POLL_MANAGE_EVENT gets Polls under Manage events", () => {
+    renderNavFor("organizer", ["POLL_MANAGE_EVENT", "PROFILE_VIEW"]);
+
+    expect(screen.getByRole("link", { name: "Polls" })).toHaveAttribute(
+      "href",
+      "/organizer/polls",
+    );
+  });
+
+  it("an admin with POLL_MANAGE_ALL gets Polls under Manage", () => {
+    renderNavFor("admin", ["POLL_MANAGE_ALL", "PROFILE_VIEW"]);
+
+    expect(screen.getByRole("link", { name: "Polls" })).toHaveAttribute(
+      "href",
+      "/admin/polls",
+    );
+  });
+
+  it("shows no Polls overview to someone with none of the manage permissions", () => {
+    renderNavFor("user", ["POLL_VOTE", "PROFILE_VIEW"]);
+
+    // They get "Live polls" (the attendee's list), not an overview.
+    expect(links()).toContain("Live polls");
+    expect(links()).not.toContain("Polls");
+  });
+
   it("the admin's links go to the admin pages", () => {
     renderNavFor("admin", ["EVENT_MANAGE_ALL"]);
 
