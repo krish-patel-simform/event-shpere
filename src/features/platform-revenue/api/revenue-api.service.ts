@@ -5,6 +5,11 @@ import {
   apiRequestPage,
 } from "../../../core/api-client/base-api.service";
 import {
+  updatePayoutScheduleResponseSchema,
+  type UpdatePayoutScheduleBody,
+  type UpdatePayoutScheduleResponse,
+} from "../../../core/stripe/payout-schedule.schemas";
+import {
   revenueOverviewResponseSchema,
   type RevenueOverviewDto,
   type RevenueRangeQuery,
@@ -69,6 +74,20 @@ export const revenueApiService = {
       },
       revenueTransactionsResponseSchema,
       revenueTransactionsMetaSchema,
+    );
+  },
+
+  /**
+   * Changes how often Stripe pays the platform's own balance to the platform bank. The answer is
+   * what Stripe says after the change. 409 PAYOUT_SCHEDULE_REJECTED when Stripe refuses, 503 when
+   * it does not answer; either way nothing changed.
+   */
+  updatePayoutSchedule(
+    body: UpdatePayoutScheduleBody,
+  ): Promise<UpdatePayoutScheduleResponse> {
+    return apiRequest(
+      { method: "PUT", url: `${BASE_URL}/payout-schedule`, data: body },
+      updatePayoutScheduleResponseSchema,
     );
   },
 

@@ -5,11 +5,15 @@ import { env } from "../../../config/env";
 import {
   cursorParams,
   toLedgerLineView,
+  toPayoutScheduleView,
   toPayoutViewBase,
+  toScheduleUpdateParams,
   toUnix,
   usdAmount,
   type LedgerLineView,
 } from "../../../core/stripe/stripe-views";
+import type { PayoutScheduleView } from "../../../core/stripe/payout-schedule-label";
+import type { UpdatePayoutScheduleBody } from "../../../core/stripe/payout-schedule.schemas";
 import {
   PLATFORM_PAYOUT_STATUSES,
   type PlatformPayoutDto,
@@ -141,6 +145,39 @@ export async function listPayoutsPage(opts: {
     hasMore: page.has_more,
     payouts: page.data.flatMap((payout) => toPayoutView(payout) ?? []),
   };
+}
+
+/**
+ * Balance Settings API: `GET /v1/balance_settings` (SDK `stripe.balanceSettings.retrieve()`), no
+ * account header, so it is the PLATFORM's own payout schedule (how often Stripe sends EventSphere's
+ * balance to the platform bank), not an organizer's.
+ * https://docs.stripe.com/connect/manage-payout-schedule
+ *
+ * Why Stripe and not our tables: the schedule is a Stripe setting (it can be changed in the
+ * Dashboard), we store nothing about it. Fields read, through `toPayoutScheduleView`:
+ * - `payments.payouts.schedule.interval`: `manual`, `daily`, `weekly` or `monthly`;
+ * - `payments.payouts.schedule.weekly_payout_days`: only for weekly, e.g. ["friday"];
+ * - `payments.payouts.schedule.monthly_payout_days`: only for monthly, e.g. [5].
+ * Not read: `delay_days` (how long a payment is held), `minimum_balance_by_currency`,
+ * `statement_descriptor`, `status`.
+ */
+export async function retrievePayoutSchedule(): Promise<PayoutScheduleView | null> {
+  return toPayoutScheduleView(await stripe.balanceSettings.retrieve());
+}
+
+/**
+ * Balance Settings API, WRITE: `POST /v1/balance_settings` (SDK `stripe.balanceSettings.update`),
+ * no account header: changes the PLATFORM's own payout schedule. Only
+ * `payments.payouts.schedule` is sent. Returns what Stripe now says (the update answers with the
+ * whole settings object). Admin only; the service has checked that.
+ * https://docs.stripe.com/connect/manage-payout-schedule
+ */
+export async function updatePayoutSchedule(
+  input: UpdatePayoutScheduleBody,
+): Promise<PayoutScheduleView | null> {
+  return toPayoutScheduleView(
+    await stripe.balanceSettings.update(toScheduleUpdateParams(input)),
+  );
 }
 
 /**

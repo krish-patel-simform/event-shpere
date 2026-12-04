@@ -1,6 +1,7 @@
 "use client";
 
 import { Landmark } from "lucide-react";
+import type { ReactNode } from "react";
 import { formatWeekdayDay } from "@/src/core/format/format-india";
 import {
   Button,
@@ -41,6 +42,10 @@ type Props = {
   balancesNote?: string;
   /** `live` once the balances come from Stripe, `static` while they are sample data. */
   balancesSource?: DataSource;
+  /** How often Stripe pays the platform bank ("Daily", "Weekly on Fridays"); null when Stripe did not say. */
+  scheduleLabel?: string | null;
+  /** The "Change interval" button under the Payout interval tile; the container decides if it shows. */
+  scheduleAction?: ReactNode;
   /** `live` once the rows come from Stripe, `static` while they are sample data. */
   source?: DataSource;
   filters: PayoutFilters;
@@ -157,6 +162,8 @@ export function RevenuePayoutsView({
   balances,
   balancesNote = "Waiting for Stripe",
   balancesSource = "static",
+  scheduleLabel = null,
+  scheduleAction,
   source = "static",
   filters,
   pageSize,
@@ -180,7 +187,7 @@ export function RevenuePayoutsView({
       onRefresh={onRefresh}
       refreshing={refreshing}
     >
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
           label="Available now"
           badge={<SourceBadge source={balancesSource} />}
@@ -211,6 +218,19 @@ export function RevenuePayoutsView({
                 ? `Arrives ${formatWeekdayDay(balances.inTransitArrivesAt)}`
                 : "Nothing on its way"
           }
+        />
+        <Kpi
+          label="Payout interval"
+          badge={<SourceBadge source={balancesSource} />}
+          value={scheduleLabel ?? "—"}
+          note={
+            scheduleLabel
+              ? "How often Stripe pays the platform bank"
+              : balances
+                ? "Stripe did not say"
+                : balancesNote
+          }
+          action={scheduleAction}
         />
       </div>
 

@@ -3,6 +3,7 @@ import "@testing-library/jest-dom";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../../core/api-client/base-api.service";
+import { useHasPermission } from "@/src/features/auth";
 import { describeStripeCursors } from "../../../../core/testing/describe-stripe-cursors";
 import { renderWithQuery } from "../../../../core/testing/query-client";
 import { bodyRows } from "../../../../core/testing/table";
@@ -15,9 +16,16 @@ import type {
 import { RevenuePayoutsScreen } from "../RevenuePayoutsScreen";
 
 jest.mock("../../api/revenue-api.service", () => ({
-  revenueApiService: { listPayouts: jest.fn(), getBalance: jest.fn() },
+  revenueApiService: {
+    listPayouts: jest.fn(),
+    getBalance: jest.fn(),
+    updatePayoutSchedule: jest.fn(),
+  },
 }));
+// The "Change interval" button shows only for who may manage the platform's payout interval.
+jest.mock("@/src/features/auth", () => ({ useHasPermission: jest.fn() }));
 const api = jest.mocked(revenueApiService);
+const hasPermission = jest.mocked(useHasPermission);
 
 const row = (over: Partial<PlatformPayoutDto> = {}): PlatformPayoutDto => ({
   id: "po_1Ui8aTC9BiGAPoUm8POdXMsH",
@@ -47,6 +55,8 @@ const balance = (over: Partial<RevenueBalanceDto> = {}): RevenueBalanceDto => ({
     inTransitArrivesAt: null,
   },
   failedPayout: null,
+  scheduleLabel: "Weekly on Fridays",
+  schedule: { interval: "weekly", weeklyDay: "friday", monthlyDay: null },
   asOf: new Date().toISOString(),
   ...over,
 });
@@ -58,6 +68,7 @@ const tile = (label: string) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  hasPermission.mockReturnValue(true);
   api.listPayouts.mockResolvedValue({ items: [row()], meta: meta() });
   api.getBalance.mockResolvedValue(balance());
 });
@@ -218,6 +229,154 @@ describe("RevenuePayoutsScreen (live): the payouts", () => {
   });
 });
 
+describe("RevenuePayoutsScreen: change the payout interval", () => {
+  const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderScreen();
+    await user.click(
+      await screen.findByRole("button", { name: "Change interval" }),
+    );
+    return within(await screen.findByRole("dialog"));
+  };
+  /** The tile's own figure, read by its label: the dialog sits inside the tile in the page. */
+  const intervalFigure = () =>
+    screen.getByText("Payout interval", { selector: "p" }).nextElementSibling;
+
+  it("offers the change under the Payout interval tile to an admin who may manage it", async () => {
+    renderScreen();
+
+    const button = await screen.findByRole("button", {
+      name: "Change interval",
+    });
+
+    expect(within(tile("Payout interval")).getByRole("button")).toBe(button);
+  });
+
+  it.each([
+    [
+      "an admin without the permission",
+      () => hasPermission.mockReturnValue(false),
+      // The balance still loads, so the tile shows the interval, just without a button.
+      "Weekly on Fridays",
+    ],
+    [
+      "Stripe not answering",
+      () =>
+        api.getBalance.mockResolvedValue(
+          balance({
+            stripe: "unavailable",
+            balances: null,
+            scheduleLabel: null,
+            schedule: null,
+          }),
+        ),
+      "Stripe is not answering",
+    ],
+  ])("has no button for %s", async (_name, arrange, settled) => {
+    arrange();
+    renderScreen();
+    await waitFor(() => expect(bodyRows()).toHaveLength(1));
+    // Wait until the balance read has settled, so "no button" is not just "not loaded yet".
+    await within(tile("Payout interval")).findByText(settled);
+
+    expect(
+      screen.queryByRole("button", { name: "Change interval" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks for the permission the server checks, so the button and the API agree", async () => {
+    renderScreen();
+    await screen.findByRole("button", { name: "Change interval" });
+
+    expect(hasPermission).toHaveBeenCalledWith(
+      "PLATFORM_PAYOUT_SCHEDULE_MANAGE",
+    );
+  });
+
+  it("starts from the platform's schedule, says whose money it is, and cannot save until something changes", async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+
+    expect(dialog.getByText("Now:")).toHaveTextContent(
+      "Now: Weekly on Fridays",
+    );
+    expect(dialog.getByLabelText("How often")).toHaveValue("weekly");
+    expect(dialog.getByLabelText("Day of the week")).toHaveValue("friday");
+    expect(dialog.getByText(/platform fees/)).toBeInTheDocument();
+    expect(
+      dialog.getByRole("button", { name: "No change to save" }),
+    ).toBeDisabled();
+  });
+
+  it("sends only the interval and its day, shows Stripe's answer on the tile and closes", async () => {
+    const user = userEvent.setup();
+    api.updatePayoutSchedule.mockResolvedValue({
+      schedule: { interval: "daily", weeklyDay: null, monthlyDay: null },
+      scheduleLabel: "Daily",
+    });
+    const dialog = await openDialog(user);
+
+    await user.selectOptions(dialog.getByLabelText("How often"), "daily");
+    await user.click(dialog.getByRole("button", { name: "Save interval" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(api.updatePayoutSchedule).toHaveBeenCalledTimes(1);
+    // No day, and no account: the platform's own account is the only one there is.
+    expect(api.updatePayoutSchedule.mock.calls[0]?.[0]).toEqual({
+      interval: "daily",
+    });
+    expect(intervalFigure()).toHaveTextContent("Daily");
+    // Stripe's answer is written into the page: no second read of the balance.
+    expect(api.getBalance).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the dialog open and says nothing changed when Stripe does not answer", async () => {
+    const user = userEvent.setup();
+    api.updatePayoutSchedule.mockRejectedValue(
+      new ApiError(
+        503,
+        "STRIPE_UNAVAILABLE",
+        "Stripe is not answering. Nothing was changed. Try again in a moment.",
+      ),
+    );
+    const dialog = await openDialog(user);
+    await user.selectOptions(dialog.getByLabelText("How often"), "daily");
+
+    await user.click(dialog.getByRole("button", { name: "Save interval" }));
+
+    expect(
+      await dialog.findByText(/Nothing was changed\. Try again in a moment/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(intervalFigure()).toHaveTextContent("Weekly on Fridays");
+  });
+
+  it("forgets an old error when the dialog is opened again", async () => {
+    const user = userEvent.setup();
+    api.updatePayoutSchedule.mockRejectedValue(
+      new ApiError(
+        409,
+        "PAYOUT_SCHEDULE_REJECTED",
+        "Stripe did not accept this.",
+      ),
+    );
+    const dialog = await openDialog(user);
+    await user.selectOptions(dialog.getByLabelText("How often"), "daily");
+    await user.click(dialog.getByRole("button", { name: "Save interval" }));
+    await dialog.findByText("Stripe did not accept this.");
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    await user.click(screen.getByRole("button", { name: "Change interval" }));
+
+    expect(
+      within(await screen.findByRole("dialog")).queryByText(
+        "Stripe did not accept this.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("RevenuePayoutsScreen (live): the balances", () => {
   it("shows Stripe's three balances, marked Live, including a pending amount below zero", async () => {
     renderScreen();
@@ -231,6 +390,29 @@ describe("RevenuePayoutsScreen (live): the balances", () => {
     expect(within(tile("Available now")).getByText("Live")).toBeInTheDocument();
     // No sample balance is left.
     expect(screen.queryByText("$1,053.52")).not.toBeInTheDocument();
+  });
+
+  it("shows the payout interval Stripe reports for the platform, marked Live", async () => {
+    renderScreen();
+    await waitFor(() => expect(bodyRows()).toHaveLength(1));
+
+    const interval = tile("Payout interval");
+    expect(
+      await within(interval).findByText("Weekly on Fridays"),
+    ).toBeInTheDocument();
+    expect(within(interval).getByText("Live")).toBeInTheDocument();
+  });
+
+  it("shows a dash for the interval, and says so, when Stripe did not give a schedule", async () => {
+    api.getBalance.mockResolvedValue(balance({ scheduleLabel: null }));
+    renderScreen();
+    await waitFor(() => expect(bodyRows()).toHaveLength(1));
+
+    const interval = tile("Payout interval");
+    expect(await within(interval).findByText("—")).toBeInTheDocument();
+    expect(
+      within(interval).getByText("Stripe did not say"),
+    ).toBeInTheDocument();
   });
 
   it("says when money is on its way and when it arrives", async () => {

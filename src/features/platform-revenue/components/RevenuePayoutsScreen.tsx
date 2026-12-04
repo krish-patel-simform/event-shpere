@@ -12,6 +12,7 @@ import {
   presetRange,
   type PayoutFilters,
 } from "../utils/revenue-view";
+import { ChangeRevenuePayoutScheduleButton } from "./ChangeRevenuePayoutScheduleButton";
 import { RevenuePayoutsView } from "./RevenuePayoutsView";
 
 /**
@@ -86,6 +87,10 @@ export function RevenuePayoutsScreen() {
           : "Stripe is not answering"
       }
       balancesSource="live"
+      scheduleLabel={liveBalance.data?.scheduleLabel ?? null}
+      scheduleAction={
+        <ChangeRevenuePayoutScheduleButton balance={liveBalance.data} />
+      }
       source="live"
       filters={filters}
       pageSize={paging.pageSize}

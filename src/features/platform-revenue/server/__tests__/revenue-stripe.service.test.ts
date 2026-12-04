@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import {
+  ConflictError,
   ServiceUnavailableError,
   ValidationError,
 } from "../../../../core/http/errors";
@@ -67,6 +68,8 @@ function setup(gatewayOver: Partial<RevenueStripeServiceDeps["gateway"]> = {}) {
     retrieveBalance: jest
       .fn()
       .mockResolvedValue({ availableCents: 0, pendingCents: 0 }),
+    retrievePayoutSchedule: jest.fn().mockResolvedValue(null),
+    updatePayoutSchedule: jest.fn().mockResolvedValue(null),
     listPayouts: jest.fn().mockResolvedValue({ payouts: [], truncated: false }),
     listPayoutsPage: jest
       .fn()
@@ -115,6 +118,79 @@ describe("toPlatformPayoutRow", () => {
   });
 });
 
+describe("revenueStripeService.updatePayoutSchedule", () => {
+  it("changes the PLATFORM's schedule (no account) and returns what Stripe says", async () => {
+    const { service, gateway } = setup({
+      updatePayoutSchedule: jest.fn().mockResolvedValue({
+        interval: "monthly",
+        weeklyDays: [],
+        monthlyDays: [15],
+      }),
+    });
+
+    const result = await service.updatePayoutSchedule({
+      interval: "monthly",
+      monthlyDay: 15,
+    });
+
+    // The only argument is the request: nothing takes an account from the browser.
+    expect(gateway.updatePayoutSchedule).toHaveBeenCalledWith({
+      interval: "monthly",
+      monthlyDay: 15,
+    });
+    expect(result).toEqual({
+      schedule: { interval: "monthly", weeklyDay: null, monthlyDay: 15 },
+      scheduleLabel: "Monthly on the 15th",
+    });
+  });
+
+  it("answers with Stripe's word, not the request, when they differ", async () => {
+    const { service } = setup({
+      updatePayoutSchedule: jest.fn().mockResolvedValue({
+        interval: "daily",
+        weeklyDays: [],
+        monthlyDays: [],
+      }),
+    });
+
+    const result = await service.updatePayoutSchedule({
+      interval: "weekly",
+      weeklyDay: "monday",
+    });
+
+    expect(result.scheduleLabel).toBe("Daily");
+  });
+
+  it("answers 409, saying nothing changed and with none of Stripe's words, when Stripe refuses", async () => {
+    const { service } = setup({
+      updatePayoutSchedule: jest.fn().mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          message: "Some raw Stripe message",
+        }),
+      ),
+    });
+
+    const error = await service
+      .updatePayoutSchedule({ interval: "daily" })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect((error as ConflictError).code).toBe("PAYOUT_SCHEDULE_REJECTED");
+    expect((error as ConflictError).message).not.toContain("raw Stripe");
+  });
+
+  it("answers 503 when Stripe does not answer", async () => {
+    const { service } = setup({
+      updatePayoutSchedule: jest.fn().mockRejectedValue(new Error("timeout")),
+    });
+
+    await expect(
+      service.updatePayoutSchedule({ interval: "daily" }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+  });
+});
+
 describe("revenueStripeService.getBalance", () => {
   it("asks Stripe for the PLATFORM's own balance and payouts, with no account", async () => {
     const { service, gateway } = setup();
@@ -144,8 +220,48 @@ describe("revenueStripeService.getBalance", () => {
         inTransitArrivesAt: null,
       },
       failedPayout: null,
+      scheduleLabel: null,
+      schedule: null,
       asOf: NOW.toISOString(),
     });
+  });
+
+  it("asks Stripe for the platform's own payout schedule (no account) and puts it in words", async () => {
+    const { service, gateway } = setup({
+      retrievePayoutSchedule: jest.fn().mockResolvedValue({
+        interval: "weekly",
+        weeklyDays: ["friday"],
+        monthlyDays: [],
+      }),
+    });
+
+    const result = await service.getBalance();
+
+    expect(gateway.retrievePayoutSchedule).toHaveBeenCalledWith();
+    expect(result.scheduleLabel).toBe("Weekly on Fridays");
+    // The form starts from the same schedule as data: one weekday, no day of the month.
+    expect(result.schedule).toEqual({
+      interval: "weekly",
+      weeklyDay: "friday",
+      monthlyDay: null,
+    });
+  });
+
+  it("still shows the balance, with no interval, when only the payout schedule fails", async () => {
+    const { service } = setup({
+      retrieveBalance: jest
+        .fn()
+        .mockResolvedValue({ availableCents: 321, pendingCents: 0 }),
+      retrievePayoutSchedule: jest
+        .fn()
+        .mockRejectedValue(new Error("settings down")),
+    });
+
+    const result = await service.getBalance();
+
+    expect(result.stripe).toBe("ok");
+    expect(result.balances?.availableCents).toBe(321);
+    expect(result.scheduleLabel).toBeNull();
   });
 
   it("adds up the payouts still on their way and gives the soonest arrival", async () => {
@@ -213,6 +329,8 @@ describe("revenueStripeService.getBalance", () => {
       stripe: "unavailable",
       balances: null,
       failedPayout: null,
+      scheduleLabel: null,
+      schedule: null,
       asOf: NOW.toISOString(),
     });
   });

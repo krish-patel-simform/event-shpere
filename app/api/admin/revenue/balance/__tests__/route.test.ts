@@ -26,6 +26,8 @@ const balance: RevenueBalanceDto = {
     inTransitArrivesAt: null,
   },
   failedPayout: null,
+  scheduleLabel: "Daily",
+  schedule: { interval: "daily", weeklyDay: null, monthlyDay: null },
   asOf: "2026-12-02T09:56:05.878Z",
 };
 

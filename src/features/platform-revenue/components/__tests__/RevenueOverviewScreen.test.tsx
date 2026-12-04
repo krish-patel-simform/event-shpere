@@ -79,6 +79,8 @@ function balanceDto(over: Partial<RevenueBalanceDto> = {}): RevenueBalanceDto {
       inTransitArrivesAt: null,
     },
     failedPayout: null,
+    scheduleLabel: "Daily",
+    schedule: { interval: "daily", weeklyDay: null, monthlyDay: null },
     asOf: new Date().toISOString(),
     ...over,
   };
@@ -433,6 +435,20 @@ describe("RevenueOverviewScreen: no cross-check of our records against Stripe's"
     await screen.findByText("Fees collected");
 
     expect(screen.queryByLabelText("Preview state")).not.toBeInTheDocument();
+  });
+});
+
+describe("RevenueOverviewScreen: no payout interval here", () => {
+  it("leaves the payout interval, and the button to change it, to the Payouts tab", async () => {
+    renderScreen();
+    await waitFor(() =>
+      expect(screen.getByText("Platform balance")).toBeInTheDocument(),
+    );
+
+    expect(screen.queryByText("Payout interval")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Change interval" }),
+    ).not.toBeInTheDocument();
   });
 });
 
