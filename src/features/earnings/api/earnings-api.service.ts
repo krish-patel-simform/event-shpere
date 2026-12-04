@@ -6,6 +6,11 @@ import {
   apiRequestPage,
 } from "../../../core/api-client/base-api.service";
 import {
+  updatePayoutScheduleResponseSchema,
+  type UpdatePayoutScheduleBody,
+  type UpdatePayoutScheduleResponse,
+} from "../../../core/stripe/payout-schedule.schemas";
+import {
   earningsBalanceResponseSchema,
   type EarningsBalanceDto,
 } from "../schemas/earnings-balance.schemas";
@@ -36,6 +41,7 @@ import {
 
 const OVERVIEW_URL = "/organizer/earnings/overview";
 const BALANCE_URL = "/organizer/earnings/balance";
+const PAYOUT_SCHEDULE_URL = "/organizer/earnings/payout-schedule";
 const PAYOUTS_URL = "/organizer/earnings/payouts";
 const TRANSACTIONS_URL = "/organizer/earnings/transactions";
 
@@ -53,6 +59,21 @@ export const earningsApiService = {
     return apiRequest(
       { method: "GET", url: BALANCE_URL },
       earningsBalanceResponseSchema,
+    );
+  },
+
+  /**
+   * Changes how often Stripe pays the organizer's money to their bank. The account is the
+   * organizer's own, found by the server from the login. The answer is what Stripe says after the
+   * change. 409 (no active payout account, or Stripe refused) and 503 (Stripe not answering) both
+   * mean nothing changed.
+   */
+  updatePayoutSchedule(
+    body: UpdatePayoutScheduleBody,
+  ): Promise<UpdatePayoutScheduleResponse> {
+    return apiRequest(
+      { method: "PUT", url: PAYOUT_SCHEDULE_URL, data: body },
+      updatePayoutScheduleResponseSchema,
     );
   },
 

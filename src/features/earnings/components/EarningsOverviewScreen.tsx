@@ -6,6 +6,7 @@ import { useRefresh } from "@/src/core/hooks/use-refresh";
 import { useGetEarningsBalance } from "../hooks/useGetEarningsBalance";
 import { useGetEarningsOverview } from "../hooks/useGetEarningsOverview";
 import { useGetEarningsPayoutsSummary } from "../hooks/useGetEarningsPayoutsSummary";
+import { ChangePayoutScheduleButton } from "./ChangePayoutScheduleButton";
 import {
   isOverviewPeriod,
   type OverviewPeriod,
@@ -146,6 +147,7 @@ export function EarningsOverviewScreen() {
       balanceState={balanceState}
       balanceSource="live"
       onRetryBalance={() => void liveBalance.refetch()}
+      scheduleAction={<ChangePayoutScheduleButton balance={liveBalance.data} />}
       payoutsState={
         livePayouts.isPending
           ? "loading"

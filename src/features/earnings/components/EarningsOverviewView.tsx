@@ -1,6 +1,7 @@
 "use client";
 
 import { Receipt } from "lucide-react";
+import type { ReactNode } from "react";
 import { DailyBarChartCard } from "@/src/core/charts/DailyBarChartCard";
 import {
   Button,
@@ -49,6 +50,8 @@ type Props = {
   balanceState?: BalanceState;
   balanceSource?: DataSource;
   onRetryBalance?: () => void;
+  /** The "Change interval" button under the Payout interval tile; the container decides if it shows. */
+  scheduleAction?: ReactNode;
   /**
    * The payouts (recent payouts, "Paid to your bank", the failed-payout notice) are read on their
    * own too. Default `ready` with `static` data (the sample).
@@ -102,6 +105,7 @@ export function EarningsOverviewView({
   balanceState = "ready",
   balanceSource = "static",
   onRetryBalance = onRetry,
+  scheduleAction,
   payoutsState = "ready",
   payoutsSource = "static",
   onRetryPayouts = onRetry,
@@ -164,7 +168,11 @@ export function EarningsOverviewView({
                 now={now}
                 onRefresh={onRefresh}
               />
-              <BalanceSection overview={overview} source={balanceSource} />
+              <BalanceSection
+                overview={overview}
+                source={balanceSource}
+                scheduleAction={scheduleAction}
+              />
             </>
           )}
           {balanceState === "loading" && <BalanceLoading />}

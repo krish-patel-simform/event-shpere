@@ -1,6 +1,8 @@
 import "server-only";
 
 import type Stripe from "stripe";
+import type { PayoutScheduleView } from "./payout-schedule-label";
+import type { UpdatePayoutScheduleBody } from "./payout-schedule.schemas";
 
 /**
  * The small pieces every Stripe READ gateway needs: amounts, times, bank labels, ledger lines and
@@ -99,6 +101,60 @@ export function toLedgerLineView(
     availableOn: fromUnix(line.available_on),
     createdAt: fromUnix(line.created),
   };
+}
+
+/**
+ * The payout schedule out of a Balance Settings object (`GET /v1/balance_settings`): the interval
+ * (`manual`, `daily`, `weekly`, `monthly`) and the days it names. Null when Stripe sent no schedule.
+ * Shared by the organizer's gateway (called AS a connected account) and the platform's (called as
+ * EventSphere itself): the object has the same shape for both.
+ */
+export function toPayoutScheduleView(
+  settings: Stripe.BalanceSettings,
+): PayoutScheduleView | null {
+  const schedule = settings.payments?.payouts?.schedule;
+  if (!schedule) return null;
+  return {
+    interval: schedule.interval,
+    weeklyDays: schedule.weekly_payout_days ?? [],
+    monthlyDays: schedule.monthly_payout_days ?? [],
+  };
+}
+
+/**
+ * The body of `POST /v1/balance_settings` for "pay out daily / weekly on X / monthly on the Nth".
+ * Only the schedule is sent: nothing else of the settings (hold days, minimum balance) is touched.
+ * Each interval sends only its own day, so switching from weekly to daily leaves no stale day.
+ */
+export function toScheduleUpdateParams(
+  input: UpdatePayoutScheduleBody,
+): Stripe.BalanceSettingsUpdateParams {
+  switch (input.interval) {
+    case "daily":
+      return { payments: { payouts: { schedule: { interval: "daily" } } } };
+    case "weekly":
+      return {
+        payments: {
+          payouts: {
+            schedule: {
+              interval: "weekly",
+              weekly_payout_days: [input.weeklyDay],
+            },
+          },
+        },
+      };
+    case "monthly":
+      return {
+        payments: {
+          payouts: {
+            schedule: {
+              interval: "monthly",
+              monthly_payout_days: [input.monthlyDay],
+            },
+          },
+        },
+      };
+  }
 }
 
 /**

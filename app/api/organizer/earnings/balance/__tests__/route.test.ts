@@ -22,6 +22,7 @@ const balance: EarningsBalanceDto = {
     state: "active",
     disconnectedOn: null,
     scheduleLabel: "Daily",
+    schedule: { interval: "daily", weeklyDay: null, monthlyDay: null },
     bankLabel: "STRIPE TEST BANK ••0009",
   },
   stripe: "ok",

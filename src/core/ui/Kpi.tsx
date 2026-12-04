@@ -13,12 +13,15 @@ export function Kpi({
   value,
   note,
   badge,
+  action,
   warn = false,
 }: {
   label: string;
   value: number | string | undefined;
   note: ReactNode;
   badge?: ReactNode;
+  /** A button under the note (e.g. "Change interval"); left out when there is nothing to do. */
+  action?: ReactNode;
   warn?: boolean;
 }) {
   const shown =
@@ -37,6 +40,7 @@ export function Kpi({
         {shown}
       </p>
       <p className="text-sm text-muted">{note}</p>
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }

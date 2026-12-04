@@ -11,7 +11,7 @@ export type PayoutScheduleView = {
   monthlyDays: readonly number[];
 };
 
-const WEEKDAYS = [
+export const WEEKDAYS = [
   "monday",
   "tuesday",
   "wednesday",

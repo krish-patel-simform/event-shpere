@@ -1,4 +1,9 @@
-import { ForbiddenError } from "../../../../core/http/errors";
+import Stripe from "stripe";
+import {
+  ConflictError,
+  ForbiddenError,
+  ServiceUnavailableError,
+} from "../../../../core/http/errors";
 import type { PayoutAccountRow, RefundRow } from "../earnings.repository";
 import {
   createEarningsService,
@@ -32,6 +37,7 @@ function setup(
       .fn()
       .mockResolvedValue({ inTransitCents: 0, bankLabel: null }),
     retrievePayoutSchedule: jest.fn().mockResolvedValue(null),
+    updatePayoutSchedule: jest.fn().mockResolvedValue(null),
     ...gatewayOver,
   };
   return {
@@ -301,6 +307,7 @@ describe("earningsService.getBalance", () => {
         state: "active",
         disconnectedOn: null,
         scheduleLabel: "Weekly on Fridays",
+        schedule: { interval: "weekly", weeklyDay: "friday", monthlyDay: null },
         bankLabel: "STRIPE TEST BANK ••0009",
       },
       stripe: "ok",
@@ -472,5 +479,141 @@ describe("earningsService.getBalance", () => {
     expect(result.account.disconnectedOn).toBe(pausedAt.toISOString());
     expect(gateway.retrieveBalance).toHaveBeenCalled();
     expect(result.balance?.availableCents).toBe(900);
+  });
+});
+
+describe("earningsService.updatePayoutSchedule", () => {
+  const WEEKLY_FRIDAY = { interval: "weekly", weeklyDay: "friday" } as const;
+  const STRIPE_SAYS_FRIDAY = {
+    interval: "weekly",
+    weeklyDays: ["friday"],
+    monthlyDays: [],
+  };
+
+  beforeEach(() => jest.spyOn(console, "error").mockImplementation(() => {}));
+  afterEach(() => jest.restoreAllMocks());
+
+  it("changes the schedule of the organizer's OPEN account and returns what Stripe says", async () => {
+    const { service, repository, gateway } = setup(
+      { listPayoutAccounts: jest.fn().mockResolvedValue([account()]) },
+      {
+        updatePayoutSchedule: jest.fn().mockResolvedValue(STRIPE_SAYS_FRIDAY),
+      },
+    );
+
+    const result = await service.updatePayoutSchedule(USER, WEEKLY_FRIDAY);
+
+    expect(repository.findOrganizerId).toHaveBeenCalledWith(USER.id);
+    expect(gateway.updatePayoutSchedule).toHaveBeenCalledWith(
+      ACCT_OPEN,
+      WEEKLY_FRIDAY,
+    );
+    expect(result).toEqual({
+      schedule: { interval: "weekly", weeklyDay: "friday", monthlyDay: null },
+      scheduleLabel: "Weekly on Fridays",
+    });
+  });
+
+  it("changes a closed account's schedule never: only the open one is touched", async () => {
+    const { service, gateway } = setup(
+      {
+        listPayoutAccounts: jest
+          .fn()
+          .mockResolvedValue([
+            account({ stripeAccountId: "acct_old", closedAt: new Date() }),
+            account(),
+          ]),
+      },
+      {
+        updatePayoutSchedule: jest.fn().mockResolvedValue(STRIPE_SAYS_FRIDAY),
+      },
+    );
+
+    await service.updatePayoutSchedule(USER, WEEKLY_FRIDAY);
+
+    expect(gateway.updatePayoutSchedule).toHaveBeenCalledTimes(1);
+    expect(gateway.updatePayoutSchedule).toHaveBeenCalledWith(
+      ACCT_OPEN,
+      WEEKLY_FRIDAY,
+    );
+  });
+
+  it("answers 403 for a user with no organizer profile and asks Stripe nothing", async () => {
+    const { service, gateway } = setup({
+      findOrganizerId: jest.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.updatePayoutSchedule(USER, WEEKLY_FRIDAY),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(gateway.updatePayoutSchedule).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["has no payout account", []],
+    ["only has a closed account", [account({ closedAt: new Date() })]],
+    [
+      "has paused the account",
+      [account({ disconnectedAt: new Date("2026-11-20T08:00:00.000Z") })],
+    ],
+    ["has an account Stripe holds back", [account({ payoutsEnabled: false })]],
+    [
+      "has not finished onboarding",
+      [account({ detailsSubmitted: false, payoutsEnabled: false })],
+    ],
+  ])(
+    "answers 409 and sends nothing to Stripe when the organizer %s",
+    async (_name, rows) => {
+      const { service, gateway } = setup({
+        listPayoutAccounts: jest.fn().mockResolvedValue(rows),
+      });
+
+      const error = await service
+        .updatePayoutSchedule(USER, WEEKLY_FRIDAY)
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as ConflictError).code).toBe("PAYOUT_ACCOUNT_NOT_ACTIVE");
+      expect(gateway.updatePayoutSchedule).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 409, and says nothing changed, when Stripe refuses the change", async () => {
+    const { service } = setup(
+      { listPayoutAccounts: jest.fn().mockResolvedValue([account()]) },
+      {
+        updatePayoutSchedule: jest.fn().mockRejectedValue(
+          new Stripe.errors.StripeInvalidRequestError({
+            type: "invalid_request_error",
+            message: "Cannot set the schedule of acct_open",
+          }),
+        ),
+      },
+    );
+
+    const error = await service
+      .updatePayoutSchedule(USER, WEEKLY_FRIDAY)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect((error as ConflictError).code).toBe("PAYOUT_SCHEDULE_REJECTED");
+    // Stripe's own words (they name an account) never reach the browser.
+    expect((error as ConflictError).message).not.toContain("acct_open");
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it("answers 503 when Stripe does not answer", async () => {
+    const { service } = setup(
+      { listPayoutAccounts: jest.fn().mockResolvedValue([account()]) },
+      {
+        updatePayoutSchedule: jest
+          .fn()
+          .mockRejectedValue(new Error("connection reset")),
+      },
+    );
+
+    await expect(
+      service.updatePayoutSchedule(USER, WEEKLY_FRIDAY),
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 });

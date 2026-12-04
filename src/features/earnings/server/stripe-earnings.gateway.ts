@@ -7,16 +7,19 @@ import {
   cursorParams,
   destinationLabel,
   toLedgerLineView,
+  toPayoutScheduleView,
   toPayoutViewBase,
+  toScheduleUpdateParams,
   toUnix,
   usdAmount,
   type LedgerLineView,
 } from "../../../core/stripe/stripe-views";
+import type { PayoutScheduleView } from "../../../core/stripe/payout-schedule-label";
+import type { UpdatePayoutScheduleBody } from "../../../core/stripe/payout-schedule.schemas";
 import {
   PAYOUT_STATUSES,
   type PayoutStatusValue,
 } from "../schemas/earnings-payouts.schemas";
-import type { PayoutScheduleView } from "../utils/payout-schedule-label";
 
 /**
  * The ONLY file of earnings that calls Stripe. Three read-only calls, all made AS the organizer's
@@ -321,11 +324,27 @@ export async function retrievePayoutSchedule(
     {},
     { stripeAccount: accountId },
   );
-  const schedule = settings.payments?.payouts?.schedule;
-  if (!schedule) return null;
-  return {
-    interval: schedule.interval,
-    weeklyDays: schedule.weekly_payout_days ?? [],
-    monthlyDays: schedule.monthly_payout_days ?? [],
-  };
+  return toPayoutScheduleView(settings);
+}
+
+/**
+ * Balance Settings API, WRITE: `POST /v1/balance_settings` (SDK `stripe.balanceSettings.update`),
+ * made AS the organizer's connected account (`stripeAccount`). Changes only
+ * `payments.payouts.schedule` (`interval` and its one day), nothing else of the settings.
+ * https://docs.stripe.com/connect/manage-payout-schedule
+ *
+ * Returns what Stripe now says (the update answers with the whole settings object), so the screen
+ * shows Stripe's word, not ours. The account id comes from the service (our own row), never from
+ * the request. Stripe may refuse (an account whose payouts the platform does not control): it
+ * throws, and the service explains it.
+ */
+export async function updatePayoutSchedule(
+  accountId: string,
+  input: UpdatePayoutScheduleBody,
+): Promise<PayoutScheduleView | null> {
+  const settings = await stripe.balanceSettings.update(
+    toScheduleUpdateParams(input),
+    { stripeAccount: accountId },
+  );
+  return toPayoutScheduleView(settings);
 }
