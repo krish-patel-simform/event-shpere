@@ -156,6 +156,8 @@ function setup(eventRow: typeof event = event) {
       .mockImplementation(
         async (input: NewSession): Promise<SessionWithSpeakers> => ({
           ...input,
+          // The real repository always stores true; it is not part of the input.
+          requiresRegistration: true,
           hallName: input.hallId ? "Main Hall" : null,
           cancelledAt: null,
           createdAt: new Date("2026-11-03T10:00:00.000Z"),
@@ -240,10 +242,13 @@ describe("sessionService.createSession", () => {
         cmsSessionId: "doc-new",
         status: "scheduled",
         onlineUrl: null,
-        requiresRegistration: false,
         price: 0,
         speakers: [{ speakerId, role: "speaker" }],
       }),
+    );
+    // The flag is not an input of the repository: it always stores true itself.
+    expect(repo.createSession.mock.calls[0][0]).not.toHaveProperty(
+      "requiresRegistration",
     );
     expect(dto.id).toBe(sessionId);
     expect(dto.speakers).toEqual([
@@ -1493,25 +1498,14 @@ describe("sessionService.updateSession", () => {
   describe("bookings", () => {
     const booked = { ...sessionRow, requiresRegistration: true };
 
-    it("refuses to stop requiring registration once seats are booked (409)", async () => {
-      const { service, repo } = editSetup();
-      repo.findSessionInEvent.mockResolvedValue(booked);
-      repo.countActiveBookings.mockResolvedValue(3);
-
-      await expect(
-        run(service, { requiresRegistration: false }),
-      ).rejects.toMatchObject({ code: "SESSION_HAS_BOOKINGS" });
-      expect(repo.updateSession).not.toHaveBeenCalled();
-    });
-
-    it("lets it stop requiring registration while nobody has booked", async () => {
+    it("never writes requiresRegistration on an edit, even if a client sends it", async () => {
       const { service, repo } = editSetup();
       repo.findSessionInEvent.mockResolvedValue(booked);
 
-      await run(service, { requiresRegistration: false });
+      await run(service, { title: "Renamed session" });
 
       expect(repo.updateSession).toHaveBeenCalledWith(sessionId, {
-        requiresRegistration: false,
+        title: "Renamed session",
       });
     });
 

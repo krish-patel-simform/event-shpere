@@ -201,7 +201,7 @@ describe("toCreateSessionRequest", () => {
       hallId,
       startAt: "2026-12-12T10:00:00+05:30",
       endAt: "2026-12-12T11:00:00+05:30",
-      requiresRegistration: false,
+      // No requiresRegistration: every session needs a booked seat, and the API sets it itself.
       price: 49950,
       speakers: [{ speakerId, role: "speaker" }],
     });
@@ -246,7 +246,6 @@ describe("toUpdateSessionRequest", () => {
       onlineUrl: null,
       startAt: "2026-12-12T10:00:00+05:30",
       endAt: "2026-12-12T11:00:00+05:30",
-      requiresRegistration: false,
       price: 0,
     });
   });
@@ -273,7 +272,6 @@ describe("sessionToFormValues", () => {
     onlineUrl: "https://meet.example.com/abc",
     startAt: "2026-12-12T04:30:00.000Z",
     endAt: "2026-12-12T05:30:00.000Z",
-    requiresRegistration: true,
     price: 49950,
   };
 
@@ -292,7 +290,6 @@ describe("sessionToFormValues", () => {
       mode: "hybrid",
       hallId,
       onlineUrl: "https://meet.example.com/abc",
-      requiresRegistration: true,
       price: "499.5",
     });
   });

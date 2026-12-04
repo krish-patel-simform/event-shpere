@@ -34,12 +34,20 @@ describe("createSessionBodySchema", () => {
     expect(body.endAt).toEqual(new Date("2026-12-12T05:30:00.000Z"));
   });
 
-  it("applies the defaults: no seat booking, included in the ticket, role speaker", () => {
+  it("applies the defaults: included in the ticket, role speaker", () => {
     const body = createSessionBodySchema.parse(valid);
 
-    expect(body.requiresRegistration).toBe(false);
     expect(body.price).toBe(0);
     expect(body.speakers).toEqual([{ speakerId, role: "speaker" }]);
+  });
+
+  it("ignores requiresRegistration if a client still sends it: the repository always stores true", () => {
+    const body = createSessionBodySchema.parse({
+      ...valid,
+      requiresRegistration: false,
+    });
+
+    expect(body).not.toHaveProperty("requiresRegistration");
   });
 
   it("drops fields the client must not set (status, eventId, cmsSessionId)", () => {

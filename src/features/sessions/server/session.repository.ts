@@ -38,7 +38,6 @@ export type SessionPatch = Partial<{
   onlineUrl: string | null;
   startAt: Date;
   endAt: Date;
-  requiresRegistration: boolean;
   price: number;
 }>;
 
@@ -56,7 +55,6 @@ export type NewSession = {
   onlineUrl: string | null;
   startAt: Date;
   endAt: Date;
-  requiresRegistration: boolean;
   price: number;
   /** speaker_profiles ids, in display order. */
   speakers: { speakerId: string; role: SpeakerRole }[];
@@ -527,7 +525,8 @@ export const sessionRepository = {
     const saved = await db.transaction(async (tx) => {
       const [session] = await tx
         .insert(sessionsTable)
-        .values(columns)
+        // Every session needs a booking, so this is never taken from the request.
+        .values({ ...columns, requiresRegistration: true })
         .returning();
       if (!session) throw new Error("sessions insert returned no row");
 
