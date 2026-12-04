@@ -29,6 +29,8 @@ type Props = {
   onRangeApply: (range: DateRange) => void;
   now: Date;
   onRefresh: () => void;
+  /** True while a Refresh is running: the Refresh button shows its spinner. */
+  refreshing?: boolean;
   onRetry: () => void;
   /** Where the fees, volume, chart and organizers come from: `live` (our records) or `static` (sample). */
   source?: DataSource;
@@ -55,6 +57,7 @@ export function RevenueOverviewView({
   onRangeApply,
   now,
   onRefresh,
+  refreshing = false,
   onRetry,
   source = "static",
   stripeSource = "static",
@@ -69,6 +72,8 @@ export function RevenueOverviewView({
       range={range}
       now={now}
       onRangeApply={onRangeApply}
+      onRefresh={onRefresh}
+      refreshing={refreshing}
     >
       {state === "loading" && (
         <div role="status" aria-label="Loading revenue" className="space-y-4">

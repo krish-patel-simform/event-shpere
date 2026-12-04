@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useNow } from "@/src/core/hooks/use-now";
 import { usePageByCursor } from "@/src/core/hooks/use-page-by-cursor";
+import { useRefresh } from "@/src/core/hooks/use-refresh";
 import { useGetRevenueBalance } from "../hooks/useGetRevenueBalance";
 import { useGetRevenuePayouts } from "../hooks/useGetRevenuePayouts";
 import type { PlatformBalances } from "../types/revenue";
@@ -44,8 +45,15 @@ export function RevenuePayoutsScreen() {
   });
   const liveBalance = useGetRevenueBalance();
   const meta = live.data?.meta;
+  // The Refresh button reads both again; while it runs the old balances are not shown.
+  const { refreshing, refresh } = useRefresh([
+    () => live.refetch(),
+    () => liveBalance.refetch(),
+  ]);
 
-  const stripeBalances = liveBalance.data?.balances ?? null;
+  const stripeBalances = refreshing
+    ? null
+    : (liveBalance.data?.balances ?? null);
   const balances: PlatformBalances | null = stripeBalances
     ? {
         availableCents: stripeBalances.availableCents,
@@ -59,13 +67,23 @@ export function RevenuePayoutsScreen() {
 
   return (
     <RevenuePayoutsView
-      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      state={
+        live.isPending || refreshing
+          ? "loading"
+          : live.isError
+            ? "error"
+            : "ready"
+      }
+      onRefresh={refresh}
+      refreshing={refreshing}
       rows={live.data?.items ?? []}
       hasNext={meta?.hasNext ?? false}
       hasPrevious={meta?.hasPrevious ?? false}
       balances={balances}
       balancesNote={
-        liveBalance.isPending ? "Waiting for Stripe" : "Stripe is not answering"
+        liveBalance.isPending || refreshing
+          ? "Waiting for Stripe"
+          : "Stripe is not answering"
       }
       balancesSource="live"
       source="live"

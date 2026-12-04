@@ -109,6 +109,39 @@ beforeEach(() => {
   api.getStripeSummary.mockResolvedValue(summaryDto());
 });
 
+describe("RevenueOverviewScreen: Refresh", () => {
+  it("reads all three sources again and shows the skeleton until each has answered", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("status", { name: "Loading revenue" }),
+      ).toBeNull(),
+    );
+    const firstAnswer = api.getOverview.mock.results[0].value;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    api.getOverview.mockImplementationOnce(() => gate.then(() => firstAnswer));
+
+    await user.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
+
+    expect(
+      screen.getByRole("status", { name: "Loading revenue" }),
+    ).toBeInTheDocument();
+    expect(api.getOverview).toHaveBeenCalledTimes(2);
+    expect(api.getBalance).toHaveBeenCalledTimes(2);
+    expect(api.getStripeSummary).toHaveBeenCalledTimes(2);
+
+    answer();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("status", { name: "Loading revenue" }),
+      ).toBeNull(),
+    );
+    expect(screen.getAllByRole("button", { name: "Refresh" })[0]).toBeEnabled();
+  });
+});
+
 describe("RevenueOverviewScreen: our records", () => {
   it("shows a skeleton, then the volume and the payments from the API", async () => {
     renderScreen();

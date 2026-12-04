@@ -62,6 +62,29 @@ beforeEach(() => {
   api.getBalance.mockResolvedValue(balance());
 });
 
+describe("RevenuePayoutsScreen: Refresh", () => {
+  it("reads the payouts and the balances again, with a skeleton until both answered", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByRole("table");
+    const firstAnswer = api.listPayouts.mock.results[0].value;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    api.listPayouts.mockImplementationOnce(() => gate.then(() => firstAnswer));
+
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(
+      screen.getByRole("status", { name: "Loading payouts" }),
+    ).toBeInTheDocument();
+    expect(api.getBalance).toHaveBeenCalledTimes(2);
+
+    answer();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+});
+
 describe("RevenuePayoutsScreen (live): the payouts", () => {
   it("shows a skeleton, then the payouts Stripe lists, marked Live", async () => {
     renderScreen();

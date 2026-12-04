@@ -117,6 +117,33 @@ beforeEach(() => {
   api.getPayoutsSummary.mockResolvedValue(summaryDto());
 });
 
+describe("EarningsOverviewScreen: Refresh", () => {
+  it("reads all three sources again and shows the skeleton until each has answered", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByText("Live Event From The API");
+    const firstAnswer = api.getOverview.mock.results[0].value;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    api.getOverview.mockImplementationOnce(() => gate.then(() => firstAnswer));
+
+    await user.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
+
+    expect(
+      screen.getByRole("status", { name: "Loading earnings" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Live Event From The API")).toBeNull();
+    expect(api.getOverview).toHaveBeenCalledTimes(2);
+    expect(api.getBalance).toHaveBeenCalledTimes(2);
+    expect(api.getPayoutsSummary).toHaveBeenCalledTimes(2);
+
+    answer();
+    expect(
+      await screen.findByText("Live Event From The API"),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("EarningsOverviewScreen: sales (our database)", () => {
   it("shows the skeleton first, then the organizer's own figures from the API", async () => {
     renderScreen();
@@ -314,9 +341,12 @@ describe("EarningsOverviewScreen: balance (Stripe)", () => {
       }),
     );
     renderScreen();
-    await screen.findByText(/Showing numbers from/);
+    const notice = (
+      await screen.findByText(/Showing numbers from/)
+    ).closest<HTMLElement>("[role=status]");
 
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    // The page header has a Refresh button too: this one is the notice's.
+    await user.click(within(notice!).getByRole("button", { name: "Refresh" }));
 
     await waitFor(() => expect(api.getBalance).toHaveBeenCalledTimes(2));
     expect(api.getOverview).toHaveBeenCalledTimes(2);

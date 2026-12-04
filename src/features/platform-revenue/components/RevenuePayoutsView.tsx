@@ -51,6 +51,10 @@ type Props = {
   onPrevious: () => void;
   onPageSizeChange: (pageSize: number) => void;
   onRetry: () => void;
+  /** Reads the page again: the Refresh button appears when this is given. */
+  onRefresh?: () => void;
+  /** True while a Refresh is running: the page is replaced by its skeleton. */
+  refreshing?: boolean;
 };
 
 const STATUSES: PayoutStatus[] = [
@@ -162,6 +166,8 @@ export function RevenuePayoutsView({
   onPrevious,
   onPageSizeChange,
   onRetry,
+  onRefresh,
+  refreshing = false,
 }: Props) {
   const active = filters.status !== DEFAULT_PAYOUT_FILTERS.status;
 
@@ -171,6 +177,8 @@ export function RevenuePayoutsView({
       range={filters.range}
       now={now}
       onRangeApply={(range) => onFiltersChange({ range })}
+      onRefresh={onRefresh}
+      refreshing={refreshing}
     >
       <div className="grid gap-4 sm:grid-cols-3">
         <Kpi

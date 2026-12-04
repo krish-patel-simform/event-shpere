@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useNow } from "@/src/core/hooks/use-now";
+import { useRefresh } from "@/src/core/hooks/use-refresh";
 import { useGetEarningsBalance } from "../hooks/useGetEarningsBalance";
 import { useGetEarningsOverview } from "../hooks/useGetEarningsOverview";
 import { useGetEarningsPayoutsSummary } from "../hooks/useGetEarningsPayoutsSummary";
@@ -68,6 +69,12 @@ export function EarningsOverviewScreen() {
   const liveBalance = useGetEarningsBalance();
   const livePayouts = useGetEarningsPayoutsSummary({ period });
   const now = useNow(60_000);
+  // The Refresh button reads all three again and shows the skeleton until they have answered.
+  const { refreshing, refresh } = useRefresh([
+    () => live.refetch(),
+    () => liveBalance.refetch(),
+    () => livePayouts.refetch(),
+  ]);
 
   const sales = live.data;
   const money = liveBalance.data?.balance ?? null;
@@ -120,18 +127,21 @@ export function EarningsOverviewScreen() {
 
   return (
     <EarningsOverviewView
-      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      state={
+        live.isPending || refreshing
+          ? "loading"
+          : live.isError
+            ? "error"
+            : "ready"
+      }
       overview={overview}
       period={period}
       onPeriodChange={(next) => {
         if (isOverviewPeriod(next)) setPeriod(next);
       }}
       now={now}
-      onRefresh={() => {
-        void live.refetch();
-        void liveBalance.refetch();
-        void livePayouts.refetch();
-      }}
+      onRefresh={refresh}
+      refreshing={refreshing}
       onRetry={() => void live.refetch()}
       balanceState={balanceState}
       balanceSource="live"

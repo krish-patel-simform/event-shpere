@@ -39,6 +39,8 @@ type Props = {
   /** The moment "numbers may be a few minutes old" is measured against; tests pass a fixed one. */
   now: Date;
   onRefresh: () => void;
+  /** True while a Refresh is running: the Refresh button shows its spinner. */
+  refreshing?: boolean;
   onRetry: () => void;
   /**
    * The balance area is read on its own, so it can be loading or unavailable while the sales are
@@ -95,6 +97,7 @@ export function EarningsOverviewView({
   onPeriodChange,
   now,
   onRefresh,
+  refreshing = false,
   onRetry,
   balanceState = "ready",
   balanceSource = "static",
@@ -113,7 +116,11 @@ export function EarningsOverviewView({
       : PERIOD_LABEL[period];
 
   return (
-    <EarningsShell current="overview">
+    <EarningsShell
+      current="overview"
+      onRefresh={onRefresh}
+      refreshing={refreshing}
+    >
       <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-muted">
         Period
         <select
