@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { ForbiddenError } from "@/src/core/http";
+import { reportFailure } from "@/src/core/http/report-failure";
 import { pollService } from "@/src/features/polls/server";
 import {
   call,
@@ -13,6 +14,10 @@ jest.mock("@/src/features/polls/server", () => ({
   pollService: { listPolls: jest.fn() },
 }));
 const service = jest.mocked(pollService);
+
+jest.mock("@/src/core/http/report-failure", () => ({
+  reportFailure: jest.fn(),
+}));
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 const PATH = `/api/sessions/${SESSION_ID}/polls/stream`;
@@ -48,6 +53,7 @@ const poll = {
 beforeEach(() => {
   jest.useFakeTimers();
   resetRouteMocks();
+  jest.mocked(reportFailure).mockClear();
   signInAs(users.user);
   service.listPolls.mockResolvedValue([poll]);
 });
@@ -126,6 +132,71 @@ describe("GET /api/sessions/[sessionId]/polls/stream", () => {
     const res = await call(GET, "GET", PATH, { params });
     expect(res.status).toBe(403);
     expect(res.headers.get("content-type")).not.toContain("text/event-stream");
+  });
+
+  /** Reads the stream until the server ends it; fails the test if it never does. */
+  async function readUntilEnd(res: Response) {
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const { value, done } = await reader.read();
+      if (done) return { chunks, ended: true };
+      chunks.push(decoder.decode(value));
+      await jest.advanceTimersByTimeAsync(3000);
+    }
+    await reader.cancel();
+    return { chunks, ended: false };
+  }
+
+  it("reports an unexpected failure mid-stream and ends the stream cleanly", async () => {
+    service.listPolls
+      .mockResolvedValueOnce([poll]) // the access check before the stream
+      .mockResolvedValueOnce([poll]) // first message
+      .mockRejectedValue(new Error("db down")); // next check
+    const res = await GET(new NextRequest(`http://localhost${PATH}`), {
+      params: Promise.resolve(params),
+    });
+
+    const { chunks, ended } = await readUntilEnd(res);
+    expect(ended).toBe(true);
+    expect(chunks[1]).toBe(`event: polls\ndata: ${JSON.stringify([poll])}\n\n`);
+    expect(reportFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends quietly, without a report, when access is taken away mid-stream", async () => {
+    service.listPolls
+      .mockResolvedValueOnce([poll]) // the access check before the stream
+      .mockRejectedValue(
+        new ForbiddenError("Register", "REGISTRATION_REQUIRED"),
+      ); // the seat was cancelled
+    const res = await GET(new NextRequest(`http://localhost${PATH}`), {
+      params: Promise.resolve(params),
+    });
+
+    const { ended } = await readUntilEnd(res);
+    expect(ended).toBe(true);
+    expect(reportFailure).not.toHaveBeenCalled();
+  });
+
+  it("stops reading the polls as soon as the browser disconnects", async () => {
+    const abort = new AbortController();
+    const res = await GET(
+      new NextRequest(`http://localhost${PATH}`, { signal: abort.signal }),
+      { params: Promise.resolve(params) },
+    );
+    const reader = res.body!.getReader();
+    await reader.read(); // retry line
+    await reader.read(); // first polls message
+    const callsBefore = service.listPolls.mock.calls.length;
+
+    abort.abort(); // the wait ends now, not after 3 seconds
+    await jest.advanceTimersByTimeAsync(0);
+    expect(jest.getTimerCount()).toBe(0); // the 3 s wait was cut short, not left running
+    await jest.advanceTimersByTimeAsync(10_000);
+
+    expect(service.listPolls.mock.calls.length).toBe(callsBefore);
+    await reader.cancel();
   });
 
   it("rejects a malformed session id (400)", async () => {
