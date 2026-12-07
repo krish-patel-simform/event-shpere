@@ -519,8 +519,8 @@ describe("EventRegistrationCard: the ticket and cancelling (route 3)", () => {
       screen.queryByRole("button", { name: "Cancel registration" }),
     ).toBeNull();
     expect(
-      screen.getByRole("link", { name: "View my schedule" }),
-    ).toBeInTheDocument();
+      screen.getByRole("link", { name: "View my agenda" }),
+    ).toHaveAttribute("href", "/my-agenda");
   });
 
   it("locks the ticket when the server says CANCELLATION_CLOSED (its clock wins)", async () => {

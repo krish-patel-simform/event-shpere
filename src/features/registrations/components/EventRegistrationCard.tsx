@@ -12,7 +12,7 @@ import {
   formatMoney,
   SEAT_HOLD_MINUTES,
 } from "@/src/features/payments";
-import { SCHEDULE_ROUTES } from "@/src/features/schedule";
+import { AGENDA_ROUTES } from "@/src/features/agenda";
 import { useCancelRegistration } from "../hooks/useCancelRegistration";
 import { useGetMyRegistration } from "../hooks/useGetMyRegistration";
 import { useRegisterForEvent } from "../hooks/useRegisterForEvent";
@@ -258,13 +258,13 @@ export function EventRegistrationCard({
             </Status>
             <TicketCode code={current.registration.ticketCode} />
             <Link
-              href={SCHEDULE_ROUTES.mine}
+              href={AGENDA_ROUTES.mine}
               className={buttonStyles({
                 variant: "secondary",
                 fullWidth: true,
               })}
             >
-              View my schedule
+              View my agenda
             </Link>
           </>
         );

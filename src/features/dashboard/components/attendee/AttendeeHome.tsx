@@ -43,7 +43,7 @@ function AttendeeHero({ data, now }: { data: AttendeeHomeData; now: string }) {
           href: `/events/${nextEvent.slug}`,
           style: "solid",
         },
-        { label: "My schedule", href: "/my-schedule", style: "outline" },
+        { label: "My schedule", href: "/my-agenda", style: "outline" },
         { label: "Browse more events", href: "/events", style: "outline" },
       ]}
       countdown={{

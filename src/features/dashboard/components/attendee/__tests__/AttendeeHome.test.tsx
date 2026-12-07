@@ -98,12 +98,12 @@ describe("AttendeeHome with the sample data", () => {
     expect(href("Manage Design Systems Engineering Day")).toBe(
       "/events/design-systems-engineering-day",
     );
-    expect(href("Full schedule")).toBe("/my-schedule");
-    expect(href("My schedule")).toBe("/my-schedule");
+    expect(href("Full schedule")).toBe("/my-agenda");
+    expect(href("My schedule")).toBe("/my-agenda");
     expect(href("Ananya Rao")).toBe("/speakers/ananya-rao");
     expect(href("See all")).toBe("/notifications");
     expect(href("Become an organizer")).toBe("/signup/organizer");
-    expect(href("Give feedback")).toBe("/my-schedule");
+    expect(href("Give feedback")).toBe("/my-agenda");
   });
 
   it("has one h1 and the sections under it in order", () => {
