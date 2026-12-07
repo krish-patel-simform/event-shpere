@@ -361,7 +361,10 @@ export function createPollService(deps: PollServiceDeps) {
       return toPollDetailDto(dto, details);
     },
 
-    /** Draft: any field. Open: only `showResults`. Closed: nothing. */
+    /**
+     * Draft: any field. Open: only `showResults`. Closed: nothing. Nothing at all in a cancelled
+     * session or event.
+     */
     async updatePoll(
       pollId: string,
       body: UpdatePollBody,
@@ -369,6 +372,7 @@ export function createPollService(deps: PollServiceDeps) {
     ): Promise<PollDto> {
       const { poll, ctx } = await getPollOrThrow(pollId);
       await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      assertSessionActive(ctx);
 
       if (poll.status === "closed") throw pollNotDraftError();
       if (poll.status === "open") {
@@ -443,10 +447,14 @@ export function createPollService(deps: PollServiceDeps) {
       );
     },
 
-    /** Only a draft is deleted: an open or closed poll keeps its votes. */
+    /**
+     * Only a draft is deleted: an open or closed poll keeps its votes. Not in a cancelled session
+     * or event, like every other change to its polls except closing.
+     */
     async deletePoll(pollId: string, actor: PollActor): Promise<void> {
       const { poll, ctx } = await getPollOrThrow(pollId);
       await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      assertSessionActive(ctx);
       if (poll.status !== "draft" || !(await repository.deleteDraft(pollId))) {
         throw new ConflictError(
           "POLL_NOT_DRAFT",

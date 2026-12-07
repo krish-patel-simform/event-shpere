@@ -652,6 +652,47 @@ describe("openPoll / closePoll / deletePoll", () => {
     ).rejects.toMatchObject({ code: "SESSION_CANCELLED" });
   });
 
+  it("refuses to edit or delete a poll of a cancelled session or event (SESSION_CANCELLED)", async () => {
+    for (const cancelled of [
+      { sessionStatus: "cancelled" as const },
+      { eventStatus: "cancelled" as const },
+    ]) {
+      const { service, repository } = setup(draft());
+      repository.findSessionContext.mockResolvedValue({ ...ctx, ...cancelled });
+
+      await expect(
+        service.updatePoll(POLL_ID, { question: "New?" }, speaker),
+      ).rejects.toMatchObject({ code: "SESSION_CANCELLED" });
+      await expect(service.deletePoll(POLL_ID, speaker)).rejects.toMatchObject({
+        code: "SESSION_CANCELLED",
+      });
+      expect(repository.updateDraft).not.toHaveBeenCalled();
+      expect(repository.deleteDraft).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still lets a manager close an open poll of a cancelled session", async () => {
+    const { service, repository } = setup();
+    repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      sessionStatus: "cancelled",
+    });
+    await service.closePoll(POLL_ID, speaker);
+    expect(repository.close).toHaveBeenCalled();
+  });
+
+  it("does not reveal a cancelled session to someone who does not manage it (404 first)", async () => {
+    const { service, repository } = setup(draft());
+    repository.findSessionContext.mockResolvedValue({
+      ...ctx,
+      sessionStatus: "cancelled",
+    });
+    repository.isSpeakerOfSession.mockResolvedValue(false);
+    await expect(service.deletePoll(POLL_ID, speaker)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
   it("still lets a draft poll be created and edited before the event is published", async () => {
     const { service, repository } = setup(draft());
     repository.findSessionContext.mockResolvedValue({
