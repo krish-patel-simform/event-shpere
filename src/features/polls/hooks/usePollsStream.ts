@@ -2,8 +2,20 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { pollListResponseSchema } from "../schemas/poll.schemas";
+import { pollListResponseSchema, type PollDto } from "../schemas/poll.schemas";
 import { layPollOnDetail, pollQueryKeys } from "./poll-cache";
+
+/** The polls in one stream message, or null when the text is not JSON or not a list of polls. */
+function parsePollsMessage(text: string): PollDto[] | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null; // not JSON at all: ignore it instead of throwing inside the listener
+  }
+  const parsed = pollListResponseSchema.safeParse(json);
+  return parsed.success ? parsed.data : null;
+}
 
 /**
  * Keeps the polls of one session live. Opens ONE EventSource for the page (the browser sends the
@@ -20,15 +32,13 @@ export function usePollsStream(sessionId: string, enabled = true) {
     const source = new EventSource(`/api/sessions/${sessionId}/polls/stream`);
 
     source.addEventListener("polls", (event) => {
-      // Zod on every message, like every API answer. A message that does not fit is ignored.
-      const parsed = pollListResponseSchema.safeParse(
-        JSON.parse((event as MessageEvent<string>).data),
-      );
-      if (parsed.success) {
-        queryClient.setQueryData(pollQueryKeys.list(sessionId), parsed.data);
-        // A poll's own page (with its event and session) is kept live by the same message.
-        for (const poll of parsed.data) layPollOnDetail(queryClient, poll);
-      }
+      // Zod on every message, like every API answer. A message that is not JSON or does not fit
+      // is ignored: the list in the cache stays as it was and the next message fixes it.
+      const polls = parsePollsMessage((event as MessageEvent<string>).data);
+      if (!polls) return;
+      queryClient.setQueryData(pollQueryKeys.list(sessionId), polls);
+      // A poll's own page (with its event and session) is kept live by the same message.
+      for (const poll of polls) layPollOnDetail(queryClient, poll);
     });
 
     return () => source.close(); // when the page closes or the session changes

@@ -129,6 +129,21 @@ describe("usePollsStream", () => {
     ).toBeUndefined();
   });
 
+  it("ignores a message that is not JSON, without throwing, and keeps the list it had", () => {
+    const { queryClient } = setup();
+    act(() =>
+      FakeEventSource.instances[0].emit("polls", JSON.stringify([poll])),
+    );
+
+    expect(() =>
+      act(() => FakeEventSource.instances[0].emit("polls", "{not json")),
+    ).not.toThrow();
+
+    expect(queryClient.getQueryData(pollQueryKeys.list(SESSION_ID))).toEqual([
+      poll,
+    ]);
+  });
+
   it("closes the stream when the page goes away", () => {
     const { unmount } = setup();
     unmount();
