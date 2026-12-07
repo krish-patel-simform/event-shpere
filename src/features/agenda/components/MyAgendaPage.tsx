@@ -3,147 +3,105 @@
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  Button,
-  buttonStyles,
-  cn,
-  StaticPreviewPicker,
-  Tabs,
-  tabId,
-} from "@/src/core/ui";
+import { Alert, Button, buttonStyles } from "@/src/core/ui";
+import { useAddSessionToAgenda } from "../hooks/useAddSessionToAgenda";
+import { useGetMyAgenda } from "../hooks/useGetMyAgenda";
+import { useIsOnline } from "../hooks/useIsOnline";
+import { useRemoveSessionFromAgenda } from "../hooks/useRemoveSessionFromAgenda";
+import { useReorderAgenda } from "../hooks/useReorderAgenda";
 import { AGENDA_ROUTES } from "../routes";
-import type {
-  AgendaEvent,
-  AgendaLinks,
-  AgendaSession,
-} from "../types/agenda.types";
+import type { AgendaLinks, AgendaSession } from "../types/agenda.types";
 import { buildIcs, downloadIcs } from "../utils/agenda-ics";
+import { toAgendaSession } from "../utils/agenda-mapping";
 import {
-  addToOrder,
   bookedSeatBlocking,
   buildDayBlocks,
   clashGroups,
   exportableSessions,
-  insertIntoOrder,
   overlapsInAgenda,
   planStats,
-  removeFromOrder,
-  reorderGroup,
   sessionsOnDay,
 } from "../utils/agenda-plan";
+import { PLANNING_MONTHS } from "../utils/agenda-search";
 import {
-  AGENDA_PREVIEW_LABELS,
-  applyPreview,
-  type AgendaPreview,
-} from "../utils/agenda.preview";
-import {
-  AGENDA_SAMPLE_EVENTS,
-  AGENDA_SAMPLE_NOW,
-  AGENDA_SAMPLE_ORDER,
-  AGENDA_SAMPLE_SESSIONS,
-} from "../utils/agenda.sample";
-import {
+  addMonths,
   dayKey,
   dayStart,
-  daysBetween,
   formatClock,
+  formatDayLong,
   formatDayShort,
   formatRange,
-  formatSpan,
 } from "../utils/agenda-time";
+import type { CardActions } from "./AgendaCard";
 import { AgendaSidebar } from "./AgendaSidebar";
 import {
   AgendaEmpty,
   AgendaEmptyDay,
   AgendaError,
-  AgendaGuest,
-  AgendaNoEvents,
   AgendaSkeleton,
   EndedBanner,
-  NotRegisteredBanner,
+  NoSeatBanner,
   OfflineBanner,
+  SavingNotice,
 } from "./AgendaStates";
 import { AgendaStatsBar } from "./AgendaStatsBar";
 import { AgendaTimeline, clashElementId } from "./AgendaTimeline";
-import type { CardActions } from "./AgendaCard";
+import { DateBar } from "./DateBar";
 
-const PANEL_ID = "agenda-day-panel";
 /** How long "Removed" offers Undo. */
 const UNDO_MS = 8_000;
 
-type MyAgendaPageProps = {
-  links: AgendaLinks;
-  events?: AgendaEvent[];
-  sessions?: AgendaSession[];
-  /** The agenda: session ids in the person's order. */
-  initialOrder?: string[];
-  /** The current time (ISO). A fixed default keeps the page and its tests deterministic. */
-  now?: string;
-  /** Which state the Static preview picker starts on. */
-  initialPreview?: AgendaPreview;
-  /** Called with the .ics text when the person exports. Default: the browser downloads the file. */
-  onExport?: (ics: string) => void;
-};
-
 /**
- * "My agenda": the sessions the person plans to attend, one event at a time, by day. Overlapping
- * sessions are grouped as a clash and the person picks the first choice. UI only: sample data,
- * and every change stays in local state (nothing is sent). The Static "Preview" picker shows each
- * state of the page.
+ * "My agenda" (route GET /me/agenda): reads the whole agenda once and hands it to the view, which
+ * works out the days, the totals, the clashes and the export from it. Add, remove and reorder go to
+ * the API; the lists are read again after each.
  */
 export function MyAgendaPage({
   links,
-  events = AGENDA_SAMPLE_EVENTS,
-  sessions = AGENDA_SAMPLE_SESSIONS,
-  initialOrder = AGENDA_SAMPLE_ORDER,
-  now = AGENDA_SAMPLE_NOW,
-  initialPreview = "agenda",
   onExport = downloadIcs,
-}: MyAgendaPageProps) {
-  const [preview, setPreview] = useState<AgendaPreview>(initialPreview);
-  const data = applyPreview(preview, {
-    events,
-    sessions,
-    order: initialOrder,
-    now,
-  });
+}: {
+  links: AgendaLinks;
+  /** Called with the .ics text when the person exports. Default: the browser downloads the file. */
+  onExport?: (ics: string) => void;
+}) {
+  const agenda = useGetMyAgenda();
+  const remove = useRemoveSessionFromAgenda();
+  const add = useAddSessionToAgenda();
+  const reorder = useReorderAgenda();
+  const online = useIsOnline();
+  // Fixed for the visit: the default day and the calendar's range do not move under the person.
+  const [now] = useState(() => new Date().toISOString());
+
+  // Covers the request and the read of the lists after it, so the screen is not left half done.
+  const isSaving = remove.isPending || add.isPending || reorder.isPending;
+  const actionError =
+    remove.error?.message ?? add.error?.message ?? reorder.error?.message;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">My agenda</h1>
-          <p className="text-muted">
-            The sessions you plan to attend, by day. Times are in UTC. Only you
-            can see it.
-          </p>
-        </div>
-        <StaticPreviewPicker
-          value={preview}
-          options={AGENDA_PREVIEW_LABELS}
-          onChange={setPreview}
-        />
+      <div>
+        <h1 className="text-2xl font-semibold">My agenda</h1>
+        <p className="text-muted">
+          The sessions you plan to attend, one date at a time, from all your
+          events. Times are in IST. Only you can see it.
+        </p>
       </div>
 
-      {preview === "loading" ? (
+      {agenda.isPending ? (
         <AgendaSkeleton />
-      ) : preview === "error" ? (
-        <AgendaError onRetry={() => setPreview("agenda")} />
-      ) : preview === "guest" ? (
-        <AgendaGuest signInHref={links.signIn} signUpHref={links.signUp} />
-      ) : data.events.length === 0 ? (
-        <AgendaNoEvents browseHref={links.browseEvents} />
+      ) : agenda.isError ? (
+        <AgendaError onRetry={() => void agenda.refetch()} />
       ) : (
-        // A new preview starts from its own data: the key resets what the person changed.
-        <AgendaWorkspace
-          key={preview}
+        <MyAgendaView
           links={links}
-          events={data.events}
-          initialSessions={data.sessions}
-          initialOrder={data.order}
-          now={data.now}
-          offline={preview === "offline"}
+          sessions={agenda.data.map(toAgendaSession)}
+          now={now}
+          offline={!online}
+          isSaving={isSaving}
+          actionError={actionError}
+          onRemove={(id) => remove.mutate(id)}
+          onRestore={(id) => add.mutate(id)}
+          onReorder={(ids) => reorder.mutate(ids)}
           onExport={onExport}
         />
       )}
@@ -151,60 +109,82 @@ export function MyAgendaPage({
   );
 }
 
-type Removed = { session: AgendaSession; index: number };
+type Removed = { session: AgendaSession };
 
-function AgendaWorkspace({
+/** The date to open: today if something is planned, else the next planned day, else the last. */
+function defaultDate(plannedDays: readonly string[], today: string): string {
+  if (plannedDays.includes(today)) return today;
+  return plannedDays.find((key) => key > today) ?? plannedDays.at(-1) ?? today;
+}
+
+/**
+ * The agenda as a page: one date at a time across all events, with the numbers, the clash banner
+ * and the export of the whole agenda. It only shows what it is given and asks its parent to change
+ * it, so it is tested without the network.
+ */
+export function MyAgendaView({
   links,
-  events,
-  initialSessions,
-  initialOrder,
+  sessions: agenda,
   now,
-  offline,
+  offline = false,
+  isSaving = false,
+  actionError,
+  onRemove,
+  onRestore,
+  onReorder,
   onExport,
 }: {
   links: AgendaLinks;
-  events: AgendaEvent[];
-  initialSessions: AgendaSession[];
-  initialOrder: string[];
+  /** The whole agenda, in agenda order (a clash's first choice first). */
+  sessions: AgendaSession[];
+  /** The current time (ISO). */
   now: string;
-  offline: boolean;
+  offline?: boolean;
+  /** A change is on its way to the server: a notice shows and every change is paused. */
+  isSaving?: boolean;
+  /** Why the last change failed; shown above the agenda. */
+  actionError?: string;
+  onRemove: (sessionId: string) => void;
+  /** Undo of a removal: puts the session back. */
+  onRestore: (sessionId: string) => void;
+  /** The ids of one clash group in their new order. */
+  onReorder: (sessionIds: string[]) => void;
   onExport: (ics: string) => void;
 }) {
-  const [sessions, setSessions] = useState(initialSessions);
-  const [order, setOrder] = useState(initialOrder);
-  const [eventId, setEventId] = useState(events[0].id);
-  const [selectedDay, setSelectedDay] = useState<string>();
+  const [selectedDate, setSelectedDate] = useState<string>();
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [exported, setExported] = useState<number | null>(null);
 
-  const event = events.find((e) => e.id === eventId) ?? events[0];
-  const ended = new Date(now).getTime() > new Date(event.endsAt).getTime();
-  const readOnly = ended || offline;
-
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  const eventSessions = sessions.filter((s) => s.eventId === event.id);
-  const agenda = order
-    .map((id) => byId.get(id))
-    .filter(
-      (s): s is AgendaSession => s !== undefined && s.eventId === event.id,
-    );
   const agendaIds = agenda.map((s) => s.id);
-
-  const days = daysBetween(event.startsAt, event.endsAt);
   const today = dayKey(now);
-  const activeDay =
-    days.find((key) => key === selectedDay) ??
-    days.find((key) => key >= today && sessionsOnDay(agenda, key).length > 0) ??
-    days.find((key) => sessionsOnDay(agenda, key).length > 0) ??
-    days[0];
+  const plannedDays = [
+    ...new Set(agenda.map((s) => dayKey(s.startsAt))),
+  ].sort();
+  const date = selectedDate ?? defaultDate(plannedDays, today);
+  // Any day from today (or the first planned day, if earlier) to a month ahead (or the last
+  // planned day, if later) can be looked at.
+  const range = {
+    min: [today, ...plannedDays].sort()[0],
+    max: [addMonths(today, PLANNING_MONTHS), ...plannedDays].sort().at(-1)!,
+  };
 
+  const dayAgenda = sessionsOnDay(agenda, date);
+  const dayBlocks = buildDayBlocks(dayAgenda, agendaIds);
   const stats = planStats(agenda, agendaIds);
   const exportable = exportableSessions(agenda, agendaIds);
   const clashes = clashGroups(agenda, agendaIds).filter((g) => g.length > 1);
-  const dayBlocks = buildDayBlocks(sessionsOnDay(agenda, activeDay), agendaIds);
-  const availableToday = eventSessions.filter(
-    (s) => !s.cancelled && dayKey(s.startsAt) === activeDay,
-  ).length;
+
+  // A session can be changed only with a seat in it (the server checks the same), and not while
+  // another change is on its way.
+  const isReadOnly = (session: AgendaSession) =>
+    offline || isSaving || session.eventEnded || session.seat !== "booked";
+  const endedTitles = [
+    ...new Set(dayAgenda.filter((s) => s.eventEnded).map((s) => s.eventTitle)),
+  ];
+  const noSeatTitles = agenda
+    .filter((s) => s.seat !== "booked" && !s.eventEnded && !s.cancelled)
+    .map((s) => s.title);
 
   // Undo is offered for a few seconds, then the removal is final.
   useEffect(() => {
@@ -214,33 +194,23 @@ function AgendaWorkspace({
   }, [removed]);
 
   function remove(id: string) {
-    const session = byId.get(id);
+    const session = agenda.find((s) => s.id === id);
     if (!session) return;
-    setRemoved({ session, index: order.indexOf(id) });
-    setOrder((current) => removeFromOrder(current, id));
+    setRemoved({ session });
+    onRemove(id);
   }
 
   function undo() {
     if (!removed) return;
-    setOrder((current) =>
-      insertIntoOrder(current, removed.session.id, removed.index),
-    );
+    onRestore(removed.session.id);
     setRemoved(null);
-  }
-
-  function bookSeat(id: string) {
-    setSessions((current) =>
-      current.map((s) => (s.id === id ? { ...s, seat: "booked" } : s)),
-    );
-    // Booking also puts the session in the agenda.
-    setOrder((current) => addToOrder(current, id));
   }
 
   function goToClash() {
     const first = clashes[0];
     if (!first) return;
-    setSelectedDay(dayKey(first[0].startsAt));
-    // The group is only on the page once its day tab is open.
+    setSelectedDate(dayKey(first[0].startsAt));
+    // The group is only on the page once its date is open.
     setTimeout(() => {
       const element = document.getElementById(clashElementId(first));
       element?.scrollIntoView?.({ block: "center" });
@@ -254,59 +224,39 @@ function AgendaWorkspace({
   }
 
   const actions: CardActions = {
-    registered: event.registered,
-    readOnly,
+    registered: (session) => session.eventRegistered,
+    readOnly: isReadOnly,
+    bookSeatPaused: (session) => offline || isSaving || session.eventEnded,
+    eventTitle: (session) => session.eventTitle,
     onRemove: remove,
-    onBookSeat: bookSeat,
     seatBlockedReason: (session) => {
-      const blocker = bookedSeatBlocking(session, sessions);
+      const blocker = bookedSeatBlocking(session, agenda);
       return blocker
-        ? `You cannot book a seat: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}). You can still keep it in your agenda.`
+        ? `You cannot book a seat: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}).`
         : undefined;
     },
     overlapsWith: (session) => overlapsInAgenda(session, agenda)[0]?.title,
   };
 
   const clashDay = clashes[0] ? formatDayShort(clashes[0][0].startsAt) : "";
+  const dayLabel = formatDayShort(dayStart(date));
+  const canChange = dayBlocks.some((b) => b.kind === "clash") && !offline;
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <p className="text-muted">
-            Your plan for{" "}
-            <strong className="text-foreground">{event.title}</strong> ·{" "}
-            {formatSpan(event.startsAt, event.endsAt)} · {event.venue}
-          </p>
-          {events.length > 1 && (
-            <div
-              role="group"
-              aria-label="Event"
-              className="flex flex-wrap gap-2"
-            >
-              {events.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={option.id === event.id}
-                  onClick={() => {
-                    setEventId(option.id);
-                    setSelectedDay(undefined);
-                  }}
-                  className={cn(
-                    "rounded-full border px-3.5 py-1.5 text-sm font-medium",
-                    option.id === event.id
-                      ? "border-brand bg-brand-soft font-semibold text-brand-soft-foreground"
-                      : "border-field bg-surface hover:bg-surface-subtle",
-                  )}
-                >
-                  {option.title}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        {readOnly ? (
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <DateBar
+          value={date}
+          min={range.min}
+          max={range.max}
+          today={today}
+          markedDays={plannedDays}
+          markedLabel="Has sessions in your agenda"
+          open={calendarOpen}
+          onOpenChange={setCalendarOpen}
+          onChange={setSelectedDate}
+        />
+        {offline ? (
           <Button disabled>Add sessions</Button>
         ) : (
           <Link href={AGENDA_ROUTES.build} className={buttonStyles()}>
@@ -315,19 +265,23 @@ function AgendaWorkspace({
         )}
       </div>
 
-      {offline && <OfflineBanner savedAt={formatClock(now)} />}
-      {ended && <EndedBanner />}
-      {!event.registered && !ended && (
-        <NotRegisteredBanner registerHref={links.browseEvents} />
+      {actionError && (
+        <Alert tone="error" title="We could not save that change">
+          {actionError}
+        </Alert>
       )}
+      {offline && <OfflineBanner savedAt={formatClock(now)} />}
+      {endedTitles.length > 0 && <EndedBanner eventTitles={endedTitles} />}
+      {noSeatTitles.length > 0 && <NoSeatBanner sessionTitles={noSeatTitles} />}
+      {isSaving && <SavingNotice />}
 
-      {stats.planned === 0 && !ended ? (
+      {stats.planned === 0 ? (
         <AgendaEmpty buildHref={AGENDA_ROUTES.build} />
       ) : (
         <>
           <AgendaStatsBar stats={stats} />
 
-          {clashes.length > 0 && !ended && (
+          {clashes.length > 0 && (
             <Alert
               tone="warning"
               title={
@@ -355,59 +309,46 @@ function AgendaWorkspace({
           )}
 
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-            <div className="min-w-0 space-y-4">
-              <Tabs
-                label="Event day"
-                tabs={days.map((key) => ({
-                  key,
-                  label: formatDayShort(dayStart(key)),
-                }))}
-                counts={Object.fromEntries(
-                  days.map((key) => [key, sessionsOnDay(agenda, key).length]),
-                )}
-                value={activeDay}
-                onChange={setSelectedDay}
-                panelId={PANEL_ID}
-              />
-              <div
-                id={PANEL_ID}
-                role="tabpanel"
-                aria-labelledby={tabId(PANEL_ID, activeDay)}
-                className="space-y-3"
-              >
-                {dayBlocks.length === 0 ? (
-                  <AgendaEmptyDay
-                    dayLabel={formatDayShort(dayStart(activeDay))}
-                    available={availableToday}
-                    buildHref={AGENDA_ROUTES.build}
-                  />
-                ) : (
-                  <AgendaTimeline
-                    blocks={dayBlocks}
-                    actions={actions}
-                    onReorderClash={(nextIds) =>
-                      setOrder((current) => reorderGroup(current, nextIds))
-                    }
-                  />
-                )}
-                {dayBlocks.some((b) => b.kind === "clash") && !readOnly && (
-                  <p className="text-sm text-muted">
-                    Keyboard: focus a handle, press{" "}
-                    <kbd className="rounded border border-field px-1.5">
-                      Space
-                    </kbd>{" "}
-                    to pick up,{" "}
-                    <kbd className="rounded border border-field px-1.5">↑</kbd>{" "}
-                    <kbd className="rounded border border-field px-1.5">↓</kbd>{" "}
-                    to move,{" "}
-                    <kbd className="rounded border border-field px-1.5">
-                      Space
-                    </kbd>{" "}
-                    to drop.
-                  </p>
-                )}
-              </div>
-            </div>
+            <section
+              aria-label={`Agenda for ${formatDayLong(dayStart(date))}`}
+              className="min-w-0 space-y-3"
+            >
+              <h2 className="text-lg font-semibold">
+                {formatDayLong(dayStart(date))}
+                <span className="ml-2 text-sm font-normal text-muted">
+                  {dayAgenda.length}{" "}
+                  {dayAgenda.length === 1 ? "session" : "sessions"} planned
+                </span>
+              </h2>
+              {dayBlocks.length === 0 ? (
+                <AgendaEmptyDay
+                  dayLabel={dayLabel}
+                  buildHref={AGENDA_ROUTES.build}
+                />
+              ) : (
+                <AgendaTimeline
+                  blocks={dayBlocks}
+                  actions={actions}
+                  onReorderClash={onReorder}
+                />
+              )}
+              {canChange && (
+                <p className="text-sm text-muted">
+                  Keyboard: focus a handle, press{" "}
+                  <kbd className="rounded border border-field px-1.5">
+                    Space
+                  </kbd>{" "}
+                  to pick up,{" "}
+                  <kbd className="rounded border border-field px-1.5">↑</kbd>{" "}
+                  <kbd className="rounded border border-field px-1.5">↓</kbd> to
+                  move,{" "}
+                  <kbd className="rounded border border-field px-1.5">
+                    Space
+                  </kbd>{" "}
+                  to drop.
+                </p>
+              )}
+            </section>
 
             <AgendaSidebar
               stats={stats}

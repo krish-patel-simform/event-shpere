@@ -16,94 +16,67 @@ import { CalendarSearch, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import {
+  Alert,
   Button,
   buttonStyles,
   SearchBox,
   StateMessage,
-  StaticPreviewPicker,
 } from "@/src/core/ui";
+import { useAddSessionToAgenda } from "../hooks/useAddSessionToAgenda";
+import { useGetMyAgenda } from "../hooks/useGetMyAgenda";
+import { useGetPlannableSessions } from "../hooks/useGetPlannableSessions";
+import { useRemoveSessionFromAgenda } from "../hooks/useRemoveSessionFromAgenda";
 import { AGENDA_ROUTES } from "../routes";
-import type {
-  AgendaEvent,
-  AgendaLinks,
-  AgendaSession,
-} from "../types/agenda.types";
+import type { AgendaLinks, AgendaSession } from "../types/agenda.types";
+import { toAgendaSession } from "../utils/agenda-mapping";
 import {
-  addToOrder,
   bookedSeatBlocking,
   buildDayBlocks,
   clashGroups,
   overlapsInAgenda,
-  removeFromOrder,
   sessionsOnDay,
+  sortByTime,
 } from "../utils/agenda-plan";
 import {
   daysWithSessions,
-  eventsBeyondWindow,
   planningWindow,
-  plannableSessions,
   searchSessions,
 } from "../utils/agenda-search";
 import {
-  AGENDA_SAMPLE_EVENTS,
-  AGENDA_SAMPLE_NOW,
-  AGENDA_SAMPLE_ORDER,
-  AGENDA_SAMPLE_SESSIONS,
-} from "../utils/agenda.sample";
-import {
+  dayKey,
   dayStart,
   formatClock,
-  formatDate,
   formatDayLong,
   formatDayShort,
   formatRange,
 } from "../utils/agenda-time";
 import {
   AgendaError,
-  AgendaGuest,
   AgendaNoEvents,
   AgendaSkeleton,
+  SavingNotice,
 } from "./AgendaStates";
 import { DateBar } from "./DateBar";
 import { OverlapDialog } from "./OverlapDialog";
 import { ProgrammeRow } from "./ProgrammeRow";
 import { AGENDA_DROP_ID, YourAgendaPanel } from "./YourAgendaPanel";
 
-// Static only: what the Preview picker offers on this page.
-const PREVIEW_LABELS = {
-  agenda: "Build (sample)",
-  loading: "Loading",
-  error: "Could not load",
-  guest: "Signed out",
-  noEvents: "Registered for no event",
-} as const;
-type Preview = keyof typeof PREVIEW_LABELS;
-
-type BuildAgendaPageProps = {
-  links: AgendaLinks;
-  events?: AgendaEvent[];
-  sessions?: AgendaSession[];
-  initialOrder?: string[];
-  /** The current time (ISO). A fixed default keeps the page and its tests deterministic. */
-  now?: string;
-  initialPreview?: Preview;
-};
-
 /**
- * "Build your agenda": the programme of the events the person is registered for on the left, the
- * agenda for the chosen day on the right. A session is added with its button or dragged across.
- * Search ignores the date. UI only: sample data, and every change stays in local state.
+ * "Build your agenda": reads the sessions the person can plan (route GET /me/sessions: events
+ * they are registered for, from today to a month ahead) and their agenda, and hands both to the
+ * view. Add and remove go to the API; both lists are read again after each.
  */
-export function BuildAgendaPage({
-  links,
-  events = AGENDA_SAMPLE_EVENTS,
-  sessions = AGENDA_SAMPLE_SESSIONS,
-  initialOrder = AGENDA_SAMPLE_ORDER,
-  now = AGENDA_SAMPLE_NOW,
-  initialPreview = "agenda",
-}: BuildAgendaPageProps) {
-  const [preview, setPreview] = useState<Preview>(initialPreview);
-  const registered = events.filter((event) => event.registered);
+export function BuildAgendaPage({ links }: { links: AgendaLinks }) {
+  const plannable = useGetPlannableSessions();
+  const agenda = useGetMyAgenda();
+  const add = useAddSessionToAgenda();
+  const remove = useRemoveSessionFromAgenda();
+  // Fixed for the visit: the calendar's range does not move under the person.
+  const [now] = useState(() => new Date().toISOString());
+
+  // Covers the request and the read of the lists after it, so the screen is not left half done.
+  const isSaving = add.isPending || remove.isPending;
+  const actionError = add.error?.message ?? remove.error?.message;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -111,39 +84,39 @@ export function BuildAgendaPage({
         <div>
           <h1 className="text-2xl font-semibold">Build your agenda</h1>
           <p className="text-muted">
-            Sessions from the events you are registered for. Add with a button
-            or drag into your agenda.
+            Sessions from the events you are registered for. Book a seat in a
+            session first, then add it with a button or drag it into your
+            agenda.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <StaticPreviewPicker
-            value={preview}
-            options={PREVIEW_LABELS}
-            onChange={setPreview}
-          />
-          <Link
-            href={AGENDA_ROUTES.mine}
-            className={buttonStyles({ variant: "secondary" })}
-          >
-            Done, view my agenda
-          </Link>
-        </div>
+        <Link
+          href={AGENDA_ROUTES.mine}
+          className={buttonStyles({ variant: "secondary" })}
+        >
+          Done, view my agenda
+        </Link>
       </div>
 
-      {preview === "loading" ? (
+      {plannable.isPending || agenda.isPending ? (
         <AgendaSkeleton />
-      ) : preview === "error" ? (
-        <AgendaError onRetry={() => setPreview("agenda")} />
-      ) : preview === "guest" ? (
-        <AgendaGuest signInHref={links.signIn} signUpHref={links.signUp} />
-      ) : preview === "noEvents" || registered.length === 0 ? (
+      ) : plannable.isError || agenda.isError ? (
+        <AgendaError
+          onRetry={() => {
+            void plannable.refetch();
+            void agenda.refetch();
+          }}
+        />
+      ) : plannable.data.length === 0 ? (
         <AgendaNoEvents browseHref={links.browseEvents} />
       ) : (
-        <BuildWorkspace
-          events={events}
-          initialSessions={sessions}
-          initialOrder={initialOrder}
+        <BuildAgendaView
+          plannable={plannable.data.map(toAgendaSession)}
+          agenda={agenda.data.map(toAgendaSession)}
           now={now}
+          isSaving={isSaving}
+          actionError={actionError}
+          onAdd={(id) => add.mutate(id)}
+          onRemove={(id) => remove.mutate(id)}
         />
       )}
     </div>
@@ -164,23 +137,60 @@ function overlapNote(
   return `Overlaps ${other.title} (${when})`;
 }
 
-function BuildWorkspace({
-  events,
-  initialSessions,
-  initialOrder,
+function seatBlockedReason(
+  session: AgendaSession,
+  all: readonly AgendaSession[],
+): string | undefined {
+  const blocker = bookedSeatBlocking(session, all);
+  return blocker
+    ? `You cannot book a seat: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}).`
+    : undefined;
+}
+
+/** What the drop target tells the person about the session being dragged. */
+function dropNote(
+  session: AgendaSession,
+  agenda: readonly AgendaSession[],
+  all: readonly AgendaSession[],
+): string | undefined {
+  const other = overlapsInAgenda(session, agenda)[0];
+  if (session.seat === "open" && bookedSeatBlocking(session, all) && other) {
+    return `A seat cannot be booked: it overlaps ${other.title}.`;
+  }
+  return other ? `It overlaps ${other.title}.` : undefined;
+}
+
+/**
+ * The programme of the events the person is registered for on the left, the agenda for the chosen
+ * day on the right. A session is added with its button or dragged across. Search ignores the
+ * date. It only shows what it is given and asks its parent to change the agenda.
+ */
+export function BuildAgendaView({
+  plannable,
+  agenda,
   now,
+  isSaving = false,
+  actionError,
+  onAdd,
+  onRemove,
 }: {
-  events: AgendaEvent[];
-  initialSessions: AgendaSession[];
-  initialOrder: string[];
+  /** A change is on its way to the server: a notice shows and every change is paused. */
+  isSaving?: boolean;
+  /** The sessions that can still be planned, in time order. */
+  plannable: AgendaSession[];
+  /** The whole agenda, in agenda order. */
+  agenda: AgendaSession[];
+  /** The current time (ISO). */
   now: string;
+  /** Why the last change failed; shown above the programme. */
+  actionError?: string;
+  onAdd: (sessionId: string) => void;
+  onRemove: (sessionId: string) => void;
 }) {
   const dndId = useId();
   const range = planningWindow(now);
-  const [sessions, setSessions] = useState(initialSessions);
-  const [order, setOrder] = useState(initialOrder);
-  const plannable = plannableSessions(sessions, events, range);
-  const marked = daysWithSessions(plannable);
+  const sorted = sortByTime(plannable);
+  const marked = daysWithSessions(sorted);
 
   const [date, setDate] = useState(marked[0] ?? range.from);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -190,11 +200,13 @@ function BuildWorkspace({
   const [announcement, setAnnouncement] = useState("");
 
   const searching = query.trim() !== "";
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  const agenda = order
-    .map((id) => byId.get(id))
-    .filter((s): s is AgendaSession => s !== undefined);
   const agendaIds = agenda.map((s) => s.id);
+  const inAgenda = new Set(agendaIds);
+  // Every session either list knows, so a seat that overlaps one the person holds is found.
+  const known = [
+    ...new Map([...sorted, ...agenda].map((s) => [s.id, s])).values(),
+  ];
+  const byId = new Map(known.map((s) => [s.id, s]));
   const backups = new Set(
     clashGroups(agenda, agendaIds).flatMap((group) =>
       group.slice(1).map((s) => s.id),
@@ -202,21 +214,21 @@ function BuildWorkspace({
   );
 
   const shown = searching
-    ? searchSessions(query, plannable)
-    : plannable.filter((s) => s.startsAt.slice(0, 10) === date);
+    ? searchSessions(query, sorted)
+    : sorted.filter((s) => dayKey(s.startsAt) === date);
   const eventOrder = [...new Set(shown.map((s) => s.eventId))];
 
   const dayAgenda = sessionsOnDay(agenda, date);
   const dayBlocks = buildDayBlocks(dayAgenda, agendaIds);
 
   function addNow(session: AgendaSession) {
-    setOrder((current) => addToOrder(current, session.id));
+    onAdd(session.id);
     setAnnouncement(`Added ${session.title} to your agenda.`);
   }
 
   function remove(id: string) {
     const session = byId.get(id);
-    setOrder((current) => removeFromOrder(current, id));
+    onRemove(id);
     if (session) setAnnouncement(`Removed ${session.title} from your agenda.`);
   }
 
@@ -224,15 +236,6 @@ function BuildWorkspace({
   function add(session: AgendaSession) {
     if (overlapsInAgenda(session, agenda).length > 0) setPending(session);
     else addNow(session);
-  }
-
-  function bookSeat(id: string) {
-    setSessions((current) =>
-      current.map((s) => (s.id === id ? { ...s, seat: "booked" } : s)),
-    );
-    setOrder((current) => addToOrder(current, id));
-    const session = byId.get(id);
-    if (session) setAnnouncement(`Seat booked and ${session.title} added.`);
   }
 
   const sensors = useSensors(
@@ -262,16 +265,15 @@ function BuildWorkspace({
   function onDragEnd({ active, over }: DragEndEvent) {
     setActiveId(null);
     const session = byId.get(String(active.id));
-    if (session && over?.id === AGENDA_DROP_ID && !order.includes(session.id)) {
+    if (session && over?.id === AGENDA_DROP_ID && !inAgenda.has(session.id)) {
       // Dropping is a clear choice, so no question: the panel already warned about the overlap.
       addNow(session);
       // A search result from another day than the panel's would land out of sight: follow it.
-      if (searching) setDate(session.startsAt.slice(0, 10));
+      if (searching) setDate(dayKey(session.startsAt));
     }
   }
 
   const dragging = activeId ? byId.get(activeId) : undefined;
-  const beyond = eventsBeyondWindow(events, range);
   const dayLabel = formatDayShort(dayStart(date));
 
   return (
@@ -297,6 +299,13 @@ function BuildWorkspace({
           onChange={setQuery}
         />
       </div>
+
+      {actionError && (
+        <Alert tone="error" title="We could not save that change">
+          {actionError}
+        </Alert>
+      )}
+      {isSaving && <SavingNotice />}
 
       <p role="status" className="sr-only">
         {announcement}
@@ -326,8 +335,8 @@ function BuildWorkspace({
               </p>
             ) : (
               <p className="text-sm text-muted">
-                Seat required sessions can be booked here and are added for you
-                · Times in UTC
+                Seat required sessions are booked on their own page and then
+                show here · Times in IST
               </p>
             )}
 
@@ -367,16 +376,16 @@ function BuildWorkspace({
               )
             ) : (
               eventOrder.map((eventId) => {
-                const event = events.find((e) => e.id === eventId);
                 const rows = shown.filter((s) => s.eventId === eventId);
+                const eventTitle = rows[0].eventTitle;
                 return (
                   <section
                     key={eventId}
-                    aria-label={event?.title}
+                    aria-label={eventTitle}
                     className="overflow-hidden rounded-lg border border-line bg-surface"
                   >
                     <h2 className="border-b border-line px-4 py-3 font-semibold">
-                      {event?.title} ·{" "}
+                      {eventTitle} ·{" "}
                       {searching
                         ? `${rows.length} ${rows.length === 1 ? "result" : "results"}`
                         : `${rows.length} ${rows.length === 1 ? "session" : "sessions"} on ${dayLabel}`}
@@ -386,17 +395,14 @@ function BuildWorkspace({
                         <ProgrammeRow
                           key={session.id}
                           session={session}
-                          inAgenda={order.includes(session.id)}
+                          inAgenda={inAgenda.has(session.id)}
                           backup={backups.has(session.id)}
                           overlapNote={overlapNote(session, agenda)}
-                          seatBlockedReason={seatBlockedReason(
-                            session,
-                            sessions,
-                          )}
+                          seatBlockedReason={seatBlockedReason(session, known)}
                           showDate={searching}
+                          disabled={isSaving}
                           onAdd={add}
                           onRemove={remove}
-                          onBookSeat={bookSeat}
                         />
                       ))}
                     </ul>
@@ -404,28 +410,16 @@ function BuildWorkspace({
                 );
               })
             )}
-
-            {searching && beyond.length > 0 && (
-              <p className="text-sm text-muted">
-                Only sessions from {formatDate(dayStart(range.from))} to{" "}
-                {formatDate(dayStart(range.to))} are searched.{" "}
-                {beyond
-                  .map(
-                    ({ event, appearsFrom }) =>
-                      `${event.title} starts on ${formatDate(event.startsAt)}, so its sessions appear from ${formatDate(dayStart(appearsFrom))}.`,
-                  )
-                  .join(" ")}
-              </p>
-            )}
           </div>
 
           <YourAgendaPanel
             dayLabel={dayLabel}
             blocks={dayBlocks}
+            disabled={isSaving}
             planned={dayAgenda.length}
             dragging={dragging}
             draggingNote={
-              dragging ? dropNote(dragging, agenda, sessions) : undefined
+              dragging ? dropNote(dragging, agenda, known) : undefined
             }
             onRemove={remove}
           />
@@ -455,27 +449,4 @@ function BuildWorkspace({
       />
     </>
   );
-}
-
-function seatBlockedReason(
-  session: AgendaSession,
-  all: readonly AgendaSession[],
-): string | undefined {
-  const blocker = bookedSeatBlocking(session, all);
-  return blocker
-    ? `You cannot book a seat: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}). You can still add it to your agenda.`
-    : undefined;
-}
-
-/** What the drop target tells the person about the session being dragged. */
-function dropNote(
-  session: AgendaSession,
-  agenda: readonly AgendaSession[],
-  all: readonly AgendaSession[],
-): string | undefined {
-  const other = overlapsInAgenda(session, agenda)[0];
-  if (session.seat === "open" && bookedSeatBlocking(session, all) && other) {
-    return `A seat cannot be booked: it overlaps ${other.title}.`;
-  }
-  return other ? `It overlaps ${other.title}.` : undefined;
 }

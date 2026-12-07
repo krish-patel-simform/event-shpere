@@ -2,7 +2,8 @@
 
 import { useDraggable } from "@dnd-kit/core";
 import { Check, GripVertical, MapPin, TriangleAlert, User } from "lucide-react";
-import { Badge, Button, cn } from "@/src/core/ui";
+import Link from "next/link";
+import { Badge, Button, buttonStyles, cn } from "@/src/core/ui";
 import type { AgendaSession } from "../types/agenda.types";
 import { formatClock, formatDayLong } from "../utils/agenda-time";
 
@@ -18,9 +19,10 @@ type ProgrammeRowProps = {
   seatBlockedReason?: string;
   /** Search results are not tied to a day, so each one says its own date. */
   showDate?: boolean;
+  /** A change is on its way: nothing can be added, removed or dragged meanwhile. */
+  disabled?: boolean;
   onAdd: (session: AgendaSession) => void;
   onRemove: (id: string) => void;
-  onBookSeat: (id: string) => void;
 };
 
 function SeatBadge({ session }: { session: AgendaSession }) {
@@ -49,11 +51,14 @@ export function ProgrammeRow({
   overlapNote,
   seatBlockedReason,
   showDate = false,
+  disabled = false,
   onAdd,
   onRemove,
-  onBookSeat,
 }: ProgrammeRowProps) {
-  const canDrag = !inAgenda && !session.cancelled;
+  // Only a session the person holds a seat in can go to the agenda; the server checks it too.
+  const canAdd = session.seat === "booked";
+  const needSeatId = `${session.id}-need-seat`;
+  const canDrag = !inAgenda && !session.cancelled && !disabled && canAdd;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } =
     useDraggable({ id: session.id, disabled: !canDrag });
   const needsSeat = session.seat === "open" && !session.cancelled;
@@ -140,9 +145,11 @@ export function ProgrammeRow({
             {seatBlockedReason}
           </p>
         )}
-        {session.seat === "full" && !session.cancelled && (
-          <p className="text-sm text-muted">
-            All {session.capacity ?? ""} seats are taken. You can still plan it.
+        {!canAdd && !inAgenda && !session.cancelled && (
+          <p id={needSeatId} className="text-sm text-muted">
+            {session.seat === "full"
+              ? "All seats are taken, so it cannot be added."
+              : "Book a seat first, then add it to your agenda."}
           </p>
         )}
       </div>
@@ -154,32 +161,48 @@ export function ProgrammeRow({
           <button
             type="button"
             aria-label={`Added: ${session.title}. Remove from my agenda`}
+            disabled={disabled}
             onClick={() => onRemove(session.id)}
-            className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold text-success hover:bg-success-soft"
+            className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold text-success hover:bg-success-soft disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Check aria-hidden="true" className="size-4" />
             Added
           </button>
         ) : (
           <>
-            {needsSeat && (
-              <Button
-                variant="secondary"
-                className="px-3 py-1.5"
-                disabled={Boolean(seatBlockedReason)}
-                aria-describedby={seatBlockedReason ? blockedId : undefined}
-                onClick={() => onBookSeat(session.id)}
-              >
-                Book seat
-              </Button>
-            )}
+            {needsSeat &&
+              session.href &&
+              (seatBlockedReason ? (
+                <Button
+                  variant="secondary"
+                  className="px-3 py-1.5"
+                  disabled
+                  aria-describedby={blockedId}
+                >
+                  Book seat
+                </Button>
+              ) : (
+                // Booking lives on the session's page (the registrations feature).
+                <Link
+                  href={session.href}
+                  className={cn(
+                    buttonStyles({ variant: "secondary" }),
+                    "px-3 py-1.5",
+                  )}
+                >
+                  Book seat
+                </Link>
+              ))}
+            {/* A seat comes first: the agenda only takes sessions the person holds a seat in. */}
             <Button
               variant={needsSeat ? "secondary" : "primary"}
               className="px-3 py-1.5"
-              aria-label={`${needsSeat ? "Add to agenda" : "Add"}: ${session.title}`}
+              aria-label={`Add: ${session.title}`}
+              disabled={disabled || !canAdd}
+              aria-describedby={canAdd ? undefined : needSeatId}
               onClick={() => onAdd(session)}
             >
-              {needsSeat ? "Add to agenda" : "Add"}
+              Add
             </Button>
           </>
         )}

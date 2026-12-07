@@ -1,6 +1,7 @@
-import { MapPin, TriangleAlert, User, X } from "lucide-react";
+import { CalendarDays, MapPin, TriangleAlert, User, X } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { Badge, Button, cn } from "@/src/core/ui";
+import { Badge, Button, buttonStyles, cn } from "@/src/core/ui";
 import type { AgendaSession } from "../types/agenda.types";
 import {
   durationMinutes,
@@ -11,16 +12,25 @@ import {
 
 /** What the agenda lets the person do with a card, and why something is not allowed. */
 export type CardActions = {
-  /** The person is registered for the event: only then can a seat be booked. */
-  registered: boolean;
-  /** Nothing can change (the event is over, or the device is offline). */
-  readOnly?: boolean;
+  /**
+   * The person is registered for the session's event: only then can a seat be booked. A day of
+   * the agenda can hold sessions of several events, so this is asked per session.
+   */
+  registered: (session: AgendaSession) => boolean;
+  /**
+   * Nothing can change for this session: its event is over, the device is offline, a change is
+   * on its way, or the person holds no seat in it (only a session with a seat can be changed).
+   */
+  readOnly?: (session: AgendaSession) => boolean;
+  /** Booking a seat is paused (offline, event over, a change on its way). */
+  bookSeatPaused?: (session: AgendaSession) => boolean;
+  /** The title of the session's event, shown on the card. */
+  eventTitle?: (session: AgendaSession) => string | undefined;
   /** Why the seat cannot be booked (an overlap with a booked seat); disables the button. */
   seatBlockedReason?: (session: AgendaSession) => string | undefined;
   /** The title of the session this one now overlaps (shown with a time change). */
   overlapsWith?: (session: AgendaSession) => string | undefined;
   onRemove?: (id: string) => void;
-  onBookSeat?: (id: string) => void;
 };
 
 type AgendaCardProps = {
@@ -68,7 +78,10 @@ export function AgendaCard({
   grip,
   onMakeFirstChoice,
 }: AgendaCardProps) {
-  const { registered, readOnly = false, onRemove, onBookSeat } = actions;
+  const { onRemove } = actions;
+  const registered = actions.registered(session);
+  const readOnly = actions.readOnly?.(session) ?? false;
+  const eventTitle = actions.eventTitle?.(session);
   const seatBlockedReason = actions.seatBlockedReason?.(session);
   const overlapsWith = actions.overlapsWith?.(session);
   const needsSeat = session.seat === "open" && !session.cancelled;
@@ -110,6 +123,13 @@ export function AgendaCard({
             session.title
           )}
         </p>
+
+        {eventTitle && (
+          <p className="flex items-center gap-1.5 text-sm font-medium text-muted">
+            <CalendarDays aria-hidden="true" className="size-4" />
+            {eventTitle}
+          </p>
+        )}
 
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
           {session.speakers.length > 0 && (
@@ -163,17 +183,30 @@ export function AgendaCard({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {needsSeat && registered && onBookSeat && (
-          <Button
-            variant="secondary"
-            className="px-3 py-1.5"
-            disabled={readOnly || Boolean(seatBlockedReason)}
-            aria-describedby={seatBlockedReason ? blockedId : undefined}
-            onClick={() => onBookSeat(session.id)}
-          >
-            Book seat
-          </Button>
-        )}
+        {needsSeat &&
+          registered &&
+          session.href &&
+          (actions.bookSeatPaused?.(session) || seatBlockedReason ? (
+            <Button
+              variant="secondary"
+              className="px-3 py-1.5"
+              disabled
+              aria-describedby={seatBlockedReason ? blockedId : undefined}
+            >
+              Book seat
+            </Button>
+          ) : (
+            // Booking lives on the session's page (the registrations feature).
+            <Link
+              href={session.href}
+              className={cn(
+                buttonStyles({ variant: "secondary" }),
+                "px-3 py-1.5",
+              )}
+            >
+              Book seat
+            </Link>
+          ))}
         {rank !== undefined && rank > 1 && onMakeFirstChoice && (
           <Button
             variant="secondary"

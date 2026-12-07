@@ -47,7 +47,7 @@ function SortableRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: session.id, disabled: actions.readOnly });
+  } = useSortable({ id: session.id, disabled: actions.readOnly?.(session) });
 
   return (
     <li
@@ -64,7 +64,7 @@ function SortableRow({
             <button
               ref={setActivatorNodeRef}
               type="button"
-              disabled={actions.readOnly}
+              disabled={actions.readOnly?.(session)}
               aria-label={`Reorder ${session.title}`}
               {...attributes}
               {...listeners}

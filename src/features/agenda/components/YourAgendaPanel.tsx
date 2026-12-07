@@ -18,10 +18,12 @@ function seatText(session: AgendaSession): string | null {
 function PanelItem({
   session,
   rank,
+  disabled,
   onRemove,
 }: {
   session: AgendaSession;
   rank?: number;
+  disabled: boolean;
   onRemove: (id: string) => void;
 }) {
   const meta = [session.hall, seatText(session)].filter(Boolean).join(" · ");
@@ -54,8 +56,9 @@ function PanelItem({
       <button
         type="button"
         aria-label={`Remove ${session.title} from my agenda`}
+        disabled={disabled}
         onClick={() => onRemove(session.id)}
-        className="flex size-7 items-center justify-center rounded text-muted hover:bg-danger-soft hover:text-danger"
+        className="flex size-7 items-center justify-center rounded text-muted hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
       >
         <X aria-hidden="true" className="size-4" />
       </button>
@@ -74,8 +77,11 @@ export function YourAgendaPanel({
   planned,
   dragging,
   draggingNote,
+  disabled = false,
   onRemove,
 }: {
+  /** A change is on its way: nothing can be removed meanwhile. */
+  disabled?: boolean;
   dayLabel: string;
   blocks: readonly AgendaBlock[];
   /** How many sessions the day holds (backups included). */
@@ -126,6 +132,7 @@ export function YourAgendaPanel({
                       session={session}
                       rank={index + 1}
                       onRemove={onRemove}
+                      disabled={disabled}
                     />
                   ))}
                 </ul>
@@ -135,6 +142,7 @@ export function YourAgendaPanel({
                 key={block.session.id}
                 session={block.session}
                 onRemove={onRemove}
+                disabled={disabled}
               />
             ) : null,
           )}

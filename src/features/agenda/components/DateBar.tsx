@@ -19,11 +19,17 @@ export function DateBar({
   value,
   min,
   max,
+  today = min,
   markedDays,
+  markedLabel = "Has sessions in your events",
   open,
   onOpenChange,
   onChange,
 }: {
+  /** Today, for the "Today" button. It is the first day that can be chosen unless said otherwise. */
+  today?: string;
+  /** What the dot under a day means, in the calendar's legend. */
+  markedLabel?: string;
   /** The calendar is open. The page holds it, so "Open calendar" in an empty state can open it. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -138,7 +144,7 @@ export function DateBar({
                   aria-hidden="true"
                   className="size-1.5 rounded-full bg-brand"
                 />
-                Has sessions in your events
+                {markedLabel}
               </p>
               <p>
                 You can pick days from {formatDayLong(dayStart(min))} to{" "}
@@ -160,8 +166,8 @@ export function DateBar({
       </button>
       <button
         type="button"
-        disabled={value === min}
-        onClick={() => onChange(min)}
+        disabled={value === today}
+        onClick={() => onChange(today)}
         className="h-10 rounded-md px-3 text-sm font-semibold text-link hover:bg-surface-subtle disabled:text-muted disabled:hover:bg-transparent"
       >
         Today
