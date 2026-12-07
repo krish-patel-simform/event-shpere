@@ -85,11 +85,11 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 | ID    | Requirement                                                                          | Week | Status      |
 | ----- | ------------------------------------------------------------------------------------ | ---- | ----------- |
-| AGD-1 | Add sessions to personal agenda                                                      | 4    | Todo        |
-| AGD-2 | Remove sessions                                                                      | 4    | Todo        |
-| AGD-3 | Rearrange sessions (positions persisted atomically)                                  | 4    | Todo        |
+| AGD-1 | Add sessions to personal agenda (UI built on sample data 2026-12-07; API Todo)       | 4    | In progress |
+| AGD-2 | Remove sessions (UI with Undo built on sample data; API Todo)                        | 4    | In progress |
+| AGD-3 | Rearrange sessions (positions persisted atomically): UI built, API Todo              | 4    | In progress |
 | AGD-4 | Drag-and-drop for session management and schedule organization (keyboard accessible) | 4    | In progress |
-| AGD-5 | Bookmark sessions                                                                    | 4    | Todo        |
+| AGD-5 | Bookmark sessions (dropped 2026-12-07: the agenda is the bookmark)                   | 4    | Dropped     |
 
 ---
 
