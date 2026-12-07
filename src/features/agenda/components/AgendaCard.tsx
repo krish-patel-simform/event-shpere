@@ -186,13 +186,8 @@ export function AgendaCard({
         {needsSeat &&
           registered &&
           session.href &&
-          (actions.bookSeatPaused?.(session) || seatBlockedReason ? (
-            <Button
-              variant="secondary"
-              className="px-3 py-1.5"
-              disabled
-              aria-describedby={seatBlockedReason ? blockedId : undefined}
-            >
+          (actions.bookSeatPaused?.(session) ? (
+            <Button variant="secondary" className="px-3 py-1.5" disabled>
               Book seat
             </Button>
           ) : (

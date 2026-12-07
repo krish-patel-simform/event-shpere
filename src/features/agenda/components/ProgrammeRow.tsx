@@ -170,29 +170,18 @@ export function ProgrammeRow({
           </button>
         ) : (
           <>
-            {needsSeat &&
-              session.href &&
-              (seatBlockedReason ? (
-                <Button
-                  variant="secondary"
-                  className="px-3 py-1.5"
-                  disabled
-                  aria-describedby={blockedId}
-                >
-                  Book seat
-                </Button>
-              ) : (
-                // Booking lives on the session's page (the registrations feature).
-                <Link
-                  href={session.href}
-                  className={cn(
-                    buttonStyles({ variant: "secondary" }),
-                    "px-3 py-1.5",
-                  )}
-                >
-                  Book seat
-                </Link>
-              ))}
+            {needsSeat && session.href && (
+              // Booking lives on the session's page (the registrations feature).
+              <Link
+                href={session.href}
+                className={cn(
+                  buttonStyles({ variant: "secondary" }),
+                  "px-3 py-1.5",
+                )}
+              >
+                Book seat
+              </Link>
+            )}
             {/* A seat comes first: the agenda only takes sessions the person holds a seat in. */}
             <Button
               variant={needsSeat ? "secondary" : "primary"}

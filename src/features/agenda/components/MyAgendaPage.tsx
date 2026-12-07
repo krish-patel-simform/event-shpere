@@ -16,10 +16,12 @@ import { toAgendaSession } from "../utils/agenda-mapping";
 import {
   bookedSeatBlocking,
   buildDayBlocks,
+  changedClashGroups,
   clashGroups,
   exportableSessions,
   overlapsInAgenda,
   planStats,
+  reorderGroup,
   sessionsOnDay,
 } from "../utils/agenda-plan";
 import { PLANNING_MONTHS } from "../utils/agenda-search";
@@ -101,7 +103,10 @@ export function MyAgendaPage({
           actionError={actionError}
           onRemove={(id) => remove.mutate(id)}
           onRestore={(id) => add.mutate(id)}
-          onReorder={(ids) => reorder.mutate(ids)}
+          onSaveOrder={async (groups) => {
+            // One request per clash that changed, one after the other.
+            for (const ids of groups) await reorder.mutateAsync(ids);
+          }}
           onExport={onExport}
         />
       )}
@@ -131,7 +136,7 @@ export function MyAgendaView({
   actionError,
   onRemove,
   onRestore,
-  onReorder,
+  onSaveOrder,
   onExport,
 }: {
   links: AgendaLinks;
@@ -148,7 +153,8 @@ export function MyAgendaView({
   /** Undo of a removal: puts the session back. */
   onRestore: (sessionId: string) => void;
   /** The ids of one clash group in their new order. */
-  onReorder: (sessionIds: string[]) => void;
+  /** Saves the re-ranked clash groups (each: the ids of a whole group, first choice first). */
+  onSaveOrder: (groups: string[][]) => Promise<void>;
   onExport: (ics: string) => void;
 }) {
   const [selectedDate, setSelectedDate] = useState<string>();
@@ -156,7 +162,45 @@ export function MyAgendaView({
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [exported, setExported] = useState<number | null>(null);
 
-  const agendaIds = agenda.map((s) => s.id);
+  // Re-ranking is a draft: drags and "Make first choice" only change what is shown, and nothing is
+  // sent until the person presses Save order (so many changes cost one go, and can be discarded).
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const savedIds = agenda.map((s) => s.id);
+  // The draft follows the agenda when sessions are added or removed meanwhile.
+  const agendaIds = draft
+    ? [
+        ...draft.filter((id) => savedIds.includes(id)),
+        ...savedIds.filter((id) => !draft.includes(id)),
+      ]
+    : savedIds;
+  const pendingGroups = draft
+    ? changedClashGroups(agenda, savedIds, agendaIds)
+    : [];
+  const hasDraft = pendingGroups.length > 0;
+
+  useEffect(() => {
+    if (!hasDraft) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasDraft]);
+
+  function rankGroup(nextIds: string[]) {
+    setDraft(reorderGroup(agendaIds, nextIds));
+  }
+
+  async function saveOrder() {
+    setSavingOrder(true);
+    try {
+      await onSaveOrder(pendingGroups);
+      setDraft(null);
+    } catch {
+      // The page shows the error; the draft stays so the person can try again.
+    } finally {
+      setSavingOrder(false);
+    }
+  }
   const today = dayKey(now);
   const plannedDays = [
     ...new Set(agenda.map((s) => dayKey(s.startsAt))),
@@ -178,7 +222,11 @@ export function MyAgendaView({
   // A session can be changed only with a seat in it (the server checks the same), and not while
   // another change is on its way.
   const isReadOnly = (session: AgendaSession) =>
-    offline || isSaving || session.eventEnded || session.seat !== "booked";
+    offline ||
+    isSaving ||
+    savingOrder ||
+    session.eventEnded ||
+    session.seat !== "booked";
   const endedTitles = [
     ...new Set(dayAgenda.filter((s) => s.eventEnded).map((s) => s.eventTitle)),
   ];
@@ -232,7 +280,7 @@ export function MyAgendaView({
     seatBlockedReason: (session) => {
       const blocker = bookedSeatBlocking(session, agenda);
       return blocker
-        ? `You cannot book a seat: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}).`
+        ? `Heads up: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}).`
         : undefined;
     },
     overlapsWith: (session) => overlapsInAgenda(session, agenda)[0]?.title,
@@ -273,7 +321,35 @@ export function MyAgendaView({
       {offline && <OfflineBanner savedAt={formatClock(now)} />}
       {endedTitles.length > 0 && <EndedBanner eventTitles={endedTitles} />}
       {noSeatTitles.length > 0 && <NoSeatBanner sessionTitles={noSeatTitles} />}
-      {isSaving && <SavingNotice />}
+      {(isSaving || savingOrder) && <SavingNotice />}
+      {hasDraft && !savingOrder && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning bg-warning-soft px-3 py-2 text-sm"
+        >
+          <span className="font-medium">
+            Unsaved order: {pendingGroups.length}{" "}
+            {pendingGroups.length === 1 ? "clash" : "clashes"} re-ranked. Keep
+            changing, then save once.
+          </span>
+          <span className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="px-3 py-1.5"
+              onClick={() => setDraft(null)}
+            >
+              Discard
+            </Button>
+            <Button
+              className="px-3 py-1.5"
+              disabled={offline || isSaving}
+              onClick={() => void saveOrder()}
+            >
+              Save order
+            </Button>
+          </span>
+        </div>
+      )}
 
       {stats.planned === 0 ? (
         <AgendaEmpty buildHref={AGENDA_ROUTES.build} />
@@ -329,7 +405,7 @@ export function MyAgendaView({
                 <AgendaTimeline
                   blocks={dayBlocks}
                   actions={actions}
-                  onReorderClash={onReorder}
+                  onReorderClash={rankGroup}
                 />
               )}
               {canChange && (

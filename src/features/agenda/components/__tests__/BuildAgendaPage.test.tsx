@@ -320,17 +320,18 @@ describe("BuildAgendaView: saving", () => {
 });
 
 describe("BuildAgendaView: seats", () => {
-  it("blocks Book seat when it overlaps a seat already held, and says why", () => {
+  it("warns about an overlap with a held seat but still lets the person book", () => {
     render(<Harness />);
     const row = within(programme())
       .getAllByRole("listitem")
       .find((item) => item.textContent?.includes("Design Systems at Scale"))!;
 
+    // The warning does not stop anyone: the seat can still be booked.
     expect(
-      within(row).getByRole("button", { name: "Book seat" }),
-    ).toBeDisabled();
+      within(row).getByRole("link", { name: "Book seat" }),
+    ).toHaveAttribute("href", "/events/summit/sessions/dsscale");
     expect(row).toHaveTextContent(
-      /You cannot book a seat: it overlaps your seat in Hands-on/,
+      /Heads up: it overlaps your seat in Hands-on/,
     );
     // No seat, so it cannot be added either.
     expect(

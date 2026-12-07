@@ -41,14 +41,16 @@ function Harness({
         const back = initial.find((x) => x.id === id);
         if (back) setSessions((s) => [...s, back]);
       }}
-      onReorder={(ids) =>
-        setSessions((s) =>
-          reorderGroup(
-            s.map((x) => x.id),
-            ids,
-          ).flatMap((id) => s.filter((x) => x.id === id)),
-        )
-      }
+      onSaveOrder={async (groups) => {
+        for (const ids of groups) {
+          setSessions((s) =>
+            reorderGroup(
+              s.map((x) => x.id),
+              ids,
+            ).flatMap((id) => s.filter((x) => x.id === id)),
+          );
+        }
+      }}
       onExport={jest.fn()}
       {...props}
     />
@@ -158,15 +160,57 @@ describe("MyAgendaView: a clash", () => {
     ).toBeInTheDocument();
   });
 
-  it("asks to rank the whole group when Make first choice is pressed", async () => {
-    const onReorder = jest.fn();
-    render(<Harness onReorder={onReorder} />);
+  it("only drafts a re-ranking, and sends the whole group once Save order is pressed", async () => {
+    const onSaveOrder = jest.fn().mockResolvedValue(undefined);
+    render(<Harness onSaveOrder={onSaveOrder} />);
 
     await userEvent.click(
       screen.getByRole("button", { name: "Make first choice" }),
     );
+    expect(onSaveOrder).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/Unsaved order: 1 clash re-ranked/),
+    ).toBeInTheDocument();
 
-    expect(onReorder).toHaveBeenCalledWith(["edge", "a11y"]);
+    await userEvent.click(screen.getByRole("button", { name: "Save order" }));
+
+    expect(onSaveOrder).toHaveBeenCalledTimes(1);
+    expect(onSaveOrder).toHaveBeenCalledWith([["edge", "a11y"]]);
+    await waitFor(() =>
+      expect(screen.queryByText(/Unsaved order/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("sends nothing when the order is put back, and Discard throws the draft away", async () => {
+    const onSaveOrder = jest.fn().mockResolvedValue(undefined);
+    render(<Harness onSaveOrder={onSaveOrder} />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Make first choice" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    expect(screen.queryByText(/Unsaved order/)).not.toBeInTheDocument();
+    const clash = screen.getByRole("region", { name: /Clash 11:30–12:30/ });
+    expect(within(clash).getAllByRole("listitem")[0]).toHaveTextContent(
+      "Designing Accessible Data Tables",
+    );
+    expect(onSaveOrder).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft when saving fails, so the person can try again", async () => {
+    const onSaveOrder = jest.fn().mockRejectedValue(new Error("down"));
+    render(<Harness onSaveOrder={onSaveOrder} />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Make first choice" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save order" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Save order" }),
+    ).toBeEnabled();
+    expect(screen.getByText(/Unsaved order/)).toBeInTheDocument();
   });
 
   it("swaps the first choice, and the numbers follow", async () => {
@@ -248,11 +292,12 @@ describe("MyAgendaView: seats", () => {
     });
     render(<Harness initial={[...agendaSessions, overlapping]} />);
 
-    expect(screen.getByRole("button", { name: "Book seat" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Book seat" })).toHaveAttribute(
+      "href",
+      "/events/summit/sessions/panel",
+    );
     expect(
-      screen.getByText(
-        /You cannot book a seat: it overlaps your seat in Hands-on/,
-      ),
+      screen.getByText(/Heads up: it overlaps your seat in Hands-on/),
     ).toBeInTheDocument();
   });
 

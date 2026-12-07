@@ -247,3 +247,26 @@ export function reorderGroup(
   });
   return next;
 }
+
+/**
+ * The clash groups whose ranking differs between the saved order and a draft order, each as the
+ * ids of the whole group in the draft's order. Only these need to be sent when the person saves.
+ */
+export function changedClashGroups<T extends Timed & { id: string }>(
+  sessions: readonly T[],
+  savedOrder: readonly string[],
+  draftOrder: readonly string[],
+): string[][] {
+  const saved = clashGroups(sessions, savedOrder).filter((g) => g.length > 1);
+  const draft = clashGroups(sessions, draftOrder).filter((g) => g.length > 1);
+  const members = (group: readonly T[]) =>
+    group
+      .map((s) => s.id)
+      .sort()
+      .join("|");
+  return draft.flatMap((group) => {
+    const before = saved.find((g) => members(g) === members(group));
+    const ids = group.map((s) => s.id);
+    return before && before.some((s, i) => s.id !== ids[i]) ? [ids] : [];
+  });
+}

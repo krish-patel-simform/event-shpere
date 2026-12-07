@@ -143,7 +143,7 @@ function seatBlockedReason(
 ): string | undefined {
   const blocker = bookedSeatBlocking(session, all);
   return blocker
-    ? `You cannot book a seat: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}).`
+    ? `Heads up: it overlaps your seat in ${blocker.title} (${formatRange(blocker.startsAt, blocker.endsAt)}).`
     : undefined;
 }
 
