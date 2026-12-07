@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { ForbiddenError } from "@/src/core/http";
 import { reportFailure } from "@/src/core/http/report-failure";
-import { pollService } from "@/src/features/polls/server";
+import { pollChangeSignal, pollService } from "@/src/features/polls/server";
 import {
   call,
   resetRouteMocks,
@@ -12,8 +12,10 @@ import { GET } from "../route";
 
 jest.mock("@/src/features/polls/server", () => ({
   pollService: { listPolls: jest.fn() },
+  pollChangeSignal: { read: jest.fn() },
 }));
 const service = jest.mocked(pollService);
+const signal = jest.mocked(pollChangeSignal);
 
 jest.mock("@/src/core/http/report-failure", () => ({
   reportFailure: jest.fn(),
@@ -56,8 +58,41 @@ beforeEach(() => {
   jest.mocked(reportFailure).mockClear();
   signInAs(users.user);
   service.listPolls.mockResolvedValue([poll]);
+  signal.read.mockReset();
+  signal.read.mockResolvedValue("1"); // the counters never move unless a test moves them
 });
 afterEach(() => jest.useRealTimers());
+
+/** Opens the stream and collects every chunk it sends; `stop` ends the connection like a closing tab. */
+async function openStream() {
+  const abort = new AbortController();
+  const res = await GET(
+    new NextRequest(`http://localhost${PATH}`, { signal: abort.signal }),
+    { params: Promise.resolve(params) },
+  );
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  const chunks: string[] = [];
+  const pump = (async () => {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      chunks.push(decoder.decode(value));
+    }
+  })();
+  return {
+    chunks,
+    stop: async () => {
+      abort.abort();
+      await jest.advanceTimersByTimeAsync(1000);
+      await reader.cancel();
+      await pump;
+    },
+  };
+}
+
+const POLLS_MESSAGE = (polls: unknown[]) =>
+  `event: polls\ndata: ${JSON.stringify(polls)}\n\n`;
 
 /** Reads chunks until `count` have arrived, then ends the connection like a closing tab. */
 async function readChunks(
@@ -99,25 +134,73 @@ describe("GET /api/sessions/[sessionId]/polls/stream", () => {
     expect(chunks[2]).toBe(": ping\n\n");
   });
 
-  it("sends the polls again when something changed (a new vote)", async () => {
-    const changed = {
-      ...poll,
-      results: { ...poll.results, voters: 2 },
-    };
-    service.listPolls
-      .mockResolvedValueOnce([poll]) // the access check before the stream
-      .mockResolvedValueOnce([poll]) // first message
-      .mockResolvedValue([changed]); // next check
-    const abort = new AbortController();
-    const res = await GET(
-      new NextRequest(`http://localhost${PATH}`, { signal: abort.signal }),
-      { params: Promise.resolve(params) },
-    );
+  it("does not read the polls from the database again while no counter moves", async () => {
+    const stream = await openStream();
+    await jest.advanceTimersByTimeAsync(10_000);
+    await stream.stop();
 
-    const chunks = await readChunks(res, abort, 3);
-    expect(chunks[2]).toBe(
-      `event: polls\ndata: ${JSON.stringify([changed])}\n\n`,
-    );
+    // The access check, plus ONE read on the first tick (the counters were never read before).
+    expect(service.listPolls).toHaveBeenCalledTimes(2);
+    expect(signal.read.mock.calls.length).toBeGreaterThanOrEqual(8);
+    expect(signal.read).toHaveBeenCalledWith(SESSION_ID, [poll.id]);
+    expect(stream.chunks.filter((c) => c.startsWith("event: polls"))).toEqual([
+      POLLS_MESSAGE([poll]),
+    ]);
+    expect(
+      stream.chunks.filter((c) => c === ": ping\n\n").length,
+    ).toBeGreaterThan(5);
+  });
+
+  it("reads and sends the polls again when a counter moves (a new vote)", async () => {
+    const changed = { ...poll, results: { ...poll.results, voters: 2 } };
+    const stream = await openStream();
+    await jest.advanceTimersByTimeAsync(3000); // quiet: counters stay "1"
+    expect(service.listPolls).toHaveBeenCalledTimes(2);
+
+    signal.read.mockResolvedValue("2"); // somebody voted
+    service.listPolls.mockResolvedValue([changed]);
+    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(3000); // and stays "2": no more reads
+    await stream.stop();
+
+    expect(service.listPolls).toHaveBeenCalledTimes(3);
+    expect(stream.chunks).toContain(POLLS_MESSAGE([changed]));
+  });
+
+  it("reads the polls again every 20 seconds even when no counter moved", async () => {
+    const stream = await openStream();
+    await jest.advanceTimersByTimeAsync(25_000);
+    await stream.stop();
+    // access check + first tick + one safety read
+    expect(service.listPolls).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls back to reading the polls every 3 seconds while Redis cannot answer", async () => {
+    signal.read.mockResolvedValue(null);
+    const stream = await openStream();
+    await jest.advanceTimersByTimeAsync(10_000);
+    await stream.stop();
+    // access check + reads at about 3 s, 6 s and 9 s
+    expect(service.listPolls.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(service.listPolls.mock.calls.length).toBeLessThanOrEqual(5);
+  });
+
+  it("reads again on the next tick when the set of polls changed (a new poll appeared)", async () => {
+    const second = { ...poll, id: "55555555-5555-4555-8555-555555555555" };
+    const stream = await openStream();
+    await jest.advanceTimersByTimeAsync(2000); // settled on [poll], counters "1"
+    const before = service.listPolls.mock.calls.length;
+
+    signal.read.mockResolvedValue("2"); // the session counter moved: a poll was opened
+    service.listPolls.mockResolvedValue([poll, second]);
+    await jest.advanceTimersByTimeAsync(1000); // reads the new list
+    await jest.advanceTimersByTimeAsync(1000); // counters of the NEW set are read again
+    await jest.advanceTimersByTimeAsync(3000); // then it is quiet
+    await stream.stop();
+
+    expect(service.listPolls.mock.calls.length).toBe(before + 2);
+    expect(signal.read).toHaveBeenCalledWith(SESSION_ID, [poll.id, second.id]);
+    expect(stream.chunks).toContain(POLLS_MESSAGE([poll, second]));
   });
 
   it("refuses a guest (401) and a person who is not registered (403, not a stream)", async () => {
@@ -151,9 +234,8 @@ describe("GET /api/sessions/[sessionId]/polls/stream", () => {
 
   it("reports an unexpected failure mid-stream and ends the stream cleanly", async () => {
     service.listPolls
-      .mockResolvedValueOnce([poll]) // the access check before the stream
-      .mockResolvedValueOnce([poll]) // first message
-      .mockRejectedValue(new Error("db down")); // next check
+      .mockResolvedValueOnce([poll]) // the access check before the stream (sent first)
+      .mockRejectedValue(new Error("db down")); // the first read on the next tick
     const res = await GET(new NextRequest(`http://localhost${PATH}`), {
       params: Promise.resolve(params),
     });

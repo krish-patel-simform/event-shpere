@@ -30,6 +30,7 @@ import {
   toPollDto,
   toPollResultsDto,
 } from "./poll.dto";
+import { pollChangeSignal, type PollChangeSignal } from "./poll-change-signal";
 import {
   POLL_ONE_OPEN_CONSTRAINT,
   isDuplicateVote,
@@ -48,6 +49,8 @@ export type PollServiceDeps = {
   repository: PollRepository;
   /** An organizer may manage polls only while an admin's approval stands. */
   organizerVerification: Pick<OrganizerService, "assertVerifiedOrganizer">;
+  /** Tells the live stream something changed; its calls never throw. */
+  changeSignal: Pick<PollChangeSignal, "bumpPoll" | "bumpSession">;
   now?: () => Date;
 };
 
@@ -79,7 +82,7 @@ const POLL_NOT_FOUND = "Poll not found";
  *   cancelled, or whose payment is pending, has none). Managers can always view.
  */
 export function createPollService(deps: PollServiceDeps) {
-  const { repository } = deps;
+  const { repository, changeSignal } = deps;
   const now = deps.now ?? (() => new Date());
 
   const hasPermission = (actor: PollActor, code: string) =>
@@ -221,21 +224,26 @@ export function createPollService(deps: PollServiceDeps) {
     actor: PollActor,
     role: PollAudienceRole,
   ): Promise<PollDto[]> {
-    const myVotes = await repository.findVotesOfUser(
-      polls.map((poll) => poll.id),
-      actor.id,
-    );
-    return Promise.all(
-      polls.map(async (poll) => {
-        const results = canSeePollResults(poll, role)
-          ? toPollResultsDto(poll, await repository.tally(poll.id))
-          : null;
-        return toPollDto(poll, {
-          myVote: myVotes.get(poll.id) ?? [],
-          results,
-        });
-      }),
-    );
+    // Two reads for the whole list, not two per poll: my votes, and the tallies of the polls
+    // whose results this person may see (a hidden result is never even counted).
+    const [myVotes, tallies] = await Promise.all([
+      repository.findVotesOfUser(
+        polls.map((poll) => poll.id),
+        actor.id,
+      ),
+      repository.tallyMany(
+        polls
+          .filter((poll) => canSeePollResults(poll, role))
+          .map((poll) => poll.id),
+      ),
+    ]);
+    return polls.map((poll) => {
+      const tally = tallies.get(poll.id);
+      return toPollDto(poll, {
+        myVote: myVotes.get(poll.id) ?? [],
+        results: tally ? toPollResultsDto(poll, tally) : null,
+      });
+    });
   }
 
   async function toPollDtoOrThrow(
@@ -282,6 +290,7 @@ export function createPollService(deps: PollServiceDeps) {
         showResults: body.showResults,
         options: body.options.map((label) => ({ label })),
       });
+      await changeSignal.bumpSession(sessionId);
       return toPollDtoOrThrow(poll, actor, "manager");
     },
 
@@ -380,6 +389,7 @@ export function createPollService(deps: PollServiceDeps) {
         });
         if (!saved) throw pollNotDraftError();
       }
+      await changeSignal.bumpPoll(pollId);
       return toPollDtoOrThrow(
         await reloadPollOrThrow(pollId),
         actor,
@@ -405,6 +415,12 @@ export function createPollService(deps: PollServiceDeps) {
         }
         throw error;
       }
+      // Attendees did not see the draft: for them the poll appears now (session counter) and
+      // its own state changed (poll counter).
+      await Promise.all([
+        changeSignal.bumpSession(ctx.sessionId),
+        changeSignal.bumpPoll(pollId),
+      ]);
       return toPollDtoOrThrow(
         await reloadPollOrThrow(pollId),
         actor,
@@ -419,6 +435,7 @@ export function createPollService(deps: PollServiceDeps) {
       if (poll.status !== "open" || !(await repository.close(pollId, now()))) {
         throw pollNotOpenError();
       }
+      await changeSignal.bumpPoll(pollId);
       return toPollDtoOrThrow(
         await reloadPollOrThrow(pollId),
         actor,
@@ -436,6 +453,7 @@ export function createPollService(deps: PollServiceDeps) {
           "Only a draft poll can be deleted. Close this poll instead",
         );
       }
+      await changeSignal.bumpSession(ctx.sessionId);
     },
 
     /**
@@ -479,6 +497,7 @@ export function createPollService(deps: PollServiceDeps) {
           "You already voted. Remove your vote first to change it",
         );
       }
+      await changeSignal.bumpPoll(pollId);
       return toPollDtoOrThrow(
         await reloadPollOrThrow(pollId),
         actor,
@@ -504,6 +523,7 @@ export function createPollService(deps: PollServiceDeps) {
       if (outcome === "no_vote") {
         throw new ConflictError("NO_VOTE", "You have not voted in this poll");
       }
+      await changeSignal.bumpPoll(pollId);
       return toPollDtoOrThrow(
         await reloadPollOrThrow(pollId),
         actor,
@@ -518,4 +538,5 @@ export type PollService = ReturnType<typeof createPollService>;
 export const pollService = createPollService({
   repository: pollRepository,
   organizerVerification: organizerService,
+  changeSignal: pollChangeSignal,
 });

@@ -10,6 +10,7 @@ import type { PollWithOptions } from "../poll.repository";
 // Empty factories: the DB client and env are never loaded.
 jest.mock("../poll.repository", () => ({ pollRepository: {} }));
 jest.mock("../../../organizer/server", () => ({ organizerService: {} }));
+jest.mock("../poll-change-signal", () => ({ pollChangeSignal: {} }));
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
@@ -114,19 +115,32 @@ function setup(current: PollWithOptions | null = poll()) {
     castVotes: jest.fn().mockResolvedValue("voted"),
     removeVotes: jest.fn().mockResolvedValue("removed"),
     findVotesOfUser: jest.fn().mockResolvedValue(new Map()),
-    tally: jest
-      .fn()
-      .mockResolvedValue({ perOption: new Map([[OPT_A, 1]]), voters: 1 }),
+    // Every asked poll comes back with one vote for option A, like the real method.
+    tallyMany: jest.fn(async (pollIds: string[]) =>
+      pollIds.length === 0
+        ? new Map()
+        : new Map(
+            pollIds.map((id) => [
+              id,
+              { perOption: new Map([[OPT_A, 1]]), voters: 1 },
+            ]),
+          ),
+    ),
   };
   const organizerVerification = {
     assertVerifiedOrganizer: jest.fn().mockResolvedValue(ORGANIZER_PROFILE),
   };
+  const changeSignal = {
+    bumpPoll: jest.fn().mockResolvedValue(undefined),
+    bumpSession: jest.fn().mockResolvedValue(undefined),
+  };
   const service = createPollService({
     repository: repository as never,
     organizerVerification,
+    changeSignal,
     now: () => new Date("2026-12-03T12:00:00Z"),
   });
-  return { service, repository, organizerVerification };
+  return { service, repository, organizerVerification, changeSignal };
 }
 
 const createBody = {
@@ -343,6 +357,30 @@ describe("listPolls / getPoll", () => {
     await expect(service.getPoll(POLL_ID, speaker)).resolves.toBeDefined();
   });
 
+  it("counts the votes of all visible polls in ONE call, and skips polls whose results are hidden", async () => {
+    const OTHER_ID = "77777777-7777-4777-8777-777777777777";
+    const HIDDEN_ID = "88888888-8888-4888-8888-888888888888";
+    const closed = poll({
+      id: OTHER_ID,
+      status: "closed",
+      closedAt: new Date(),
+    });
+    const shown = poll({ showResults: true });
+    const hidden = poll({ id: HIDDEN_ID, showResults: false }); // open, results hidden
+    const { service, repository } = setup();
+    repository.listBySession.mockResolvedValue([shown, closed, hidden]);
+
+    const dtos = await service.listPolls(SESSION_ID, attendee);
+
+    expect(repository.tallyMany).toHaveBeenCalledTimes(1);
+    expect(repository.tallyMany).toHaveBeenCalledWith([POLL_ID, OTHER_ID]);
+    expect(dtos.map((dto) => dto.results !== null)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
   it("asks the repository for drafts only when the caller manages the session", async () => {
     const { service, repository } = setup();
     await service.listPolls(SESSION_ID, attendee);
@@ -516,7 +554,8 @@ describe("listMyPolls", () => {
 
     expect(items).toEqual([]);
     expect(meta.total).toBe(0);
-    expect(repository.tally).not.toHaveBeenCalled();
+    // Nothing to show means nothing to count.
+    expect(repository.tallyMany).toHaveBeenCalledWith([]);
   });
 
   it("refuses a caller without POLL_VIEW (403) before touching the database", async () => {
@@ -788,5 +827,69 @@ describe("removeVote", () => {
       code: "REGISTRATION_REQUIRED",
     });
     expect(repository.removeVotes).not.toHaveBeenCalled();
+  });
+});
+
+describe("change signal for the live stream", () => {
+  const draft = () => poll({ status: "draft", openedAt: null });
+
+  it("bumps the session counter when a poll is created", async () => {
+    const { service, changeSignal } = setup();
+    await service.createPoll(SESSION_ID, createBody, speaker);
+    expect(changeSignal.bumpSession).toHaveBeenCalledWith(SESSION_ID);
+  });
+
+  it("bumps the poll counter when a draft is edited", async () => {
+    const { service, changeSignal } = setup(draft());
+    await service.updatePoll(POLL_ID, { question: "New?" }, speaker);
+    expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+  });
+
+  it("bumps both counters when a poll opens: it appears for attendees and its state changes", async () => {
+    const { service, changeSignal } = setup(draft());
+    await service.openPoll(POLL_ID, speaker);
+    expect(changeSignal.bumpSession).toHaveBeenCalledWith(SESSION_ID);
+    expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+  });
+
+  it("bumps the poll counter when a poll closes", async () => {
+    const { service, changeSignal } = setup();
+    await service.closePoll(POLL_ID, speaker);
+    expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+  });
+
+  it("bumps the session counter when a draft is deleted", async () => {
+    const { service, changeSignal } = setup(draft());
+    await service.deletePoll(POLL_ID, speaker);
+    expect(changeSignal.bumpSession).toHaveBeenCalledWith(SESSION_ID);
+  });
+
+  it("bumps the poll counter when a vote is cast or taken back", async () => {
+    const cast = setup();
+    await cast.service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee);
+    expect(cast.changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+
+    const removed = setup();
+    await removed.service.removeVote(POLL_ID, attendee);
+    expect(removed.changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+  });
+
+  it("bumps nothing when the write did not happen", async () => {
+    const already = setup();
+    already.repository.castVotes.mockResolvedValue("already_voted");
+    await expect(
+      already.service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toMatchObject({ code: "ALREADY_VOTED" });
+
+    const notOpen = setup(draft());
+    notOpen.repository.open.mockResolvedValue(false);
+    await expect(
+      notOpen.service.openPoll(POLL_ID, speaker),
+    ).rejects.toMatchObject({ code: "POLL_NOT_DRAFT" });
+
+    for (const { changeSignal } of [already, notOpen]) {
+      expect(changeSignal.bumpPoll).not.toHaveBeenCalled();
+      expect(changeSignal.bumpSession).not.toHaveBeenCalled();
+    }
   });
 });

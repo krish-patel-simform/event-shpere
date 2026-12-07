@@ -636,28 +636,45 @@ export const pollRepository = {
     return byPoll;
   },
 
-  /** Counts for the results: one row per option that has votes, plus the number of voters. */
-  async tally(pollId: string): Promise<VoteTally> {
-    const [perOptionRows, [voterRow]] = await Promise.all([
+  /**
+   * Counts for the results of MANY polls in two queries, however many polls there are: the votes
+   * per option and the number of different voters, each grouped by poll. Every asked poll is in
+   * the answer; one without votes gets an empty tally (no options, zero voters).
+   */
+  async tallyMany(pollIds: string[]): Promise<Map<string, VoteTally>> {
+    const tallies = new Map<string, VoteTally>(
+      pollIds.map((pollId) => [pollId, { perOption: new Map(), voters: 0 }]),
+    );
+    if (pollIds.length === 0) return tallies;
+
+    const [perOptionRows, voterRows] = await Promise.all([
       db
         .select({
+          pollId: pollVotesTable.pollId,
           optionId: pollVotesTable.optionId,
           votes: sql<number>`count(*)::int`,
         })
         .from(pollVotesTable)
-        .where(eq(pollVotesTable.pollId, pollId))
-        .groupBy(pollVotesTable.optionId),
+        .where(inArray(pollVotesTable.pollId, pollIds))
+        .groupBy(pollVotesTable.pollId, pollVotesTable.optionId),
       db
         .select({
+          pollId: pollVotesTable.pollId,
           voters: sql<number>`count(distinct ${pollVotesTable.userId})::int`,
         })
         .from(pollVotesTable)
-        .where(eq(pollVotesTable.pollId, pollId)),
+        .where(inArray(pollVotesTable.pollId, pollIds))
+        .groupBy(pollVotesTable.pollId),
     ]);
-    return {
-      perOption: new Map(perOptionRows.map((r) => [r.optionId, r.votes])),
-      voters: voterRow?.voters ?? 0,
-    };
+
+    for (const row of perOptionRows) {
+      tallies.get(row.pollId)?.perOption.set(row.optionId, row.votes);
+    }
+    for (const row of voterRows) {
+      const tally = tallies.get(row.pollId);
+      if (tally) tally.voters = row.voters;
+    }
+    return tallies;
   },
 };
 
