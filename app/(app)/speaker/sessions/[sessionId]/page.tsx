@@ -5,7 +5,8 @@ import { SessionDetail, SessionDetailSkeleton } from "@/src/features/sessions";
 
 export const metadata: Metadata = { title: "Session" };
 
-// Speakers only: SPEAKER_MANAGE_OWN. The API will also check that the session is the speaker's own.
+// Speakers only: SPEAKER_MANAGE_OWN. The API checks it again and that the session is the speaker's
+// own (someone else's session is a 404).
 export default function SessionPage(
   props: PageProps<"/speaker/sessions/[sessionId]">,
 ) {
@@ -23,7 +24,6 @@ async function SessionSection({
   params,
 }: Pick<PageProps<"/speaker/sessions/[sessionId]">, "params">) {
   const { sessionId } = await params;
-  // Whether this id is one of the speaker's sessions is decided by the (future) API; with sample
-  // data an unknown id shows "Session not found".
+  // Whether this id is one of the speaker's sessions is decided by the API ("Session not found").
   return <SessionDetail sessionId={sessionId} />;
 }

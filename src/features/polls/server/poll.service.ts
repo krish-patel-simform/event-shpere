@@ -1,0 +1,550 @@
+import "server-only";
+import { PERMISSION } from "../../../core/auth/permission-catalog";
+import type { CurrentUser } from "../../../core/auth/server/auth-session";
+// Direct file import: the core/http barrel also pulls in the route wrapper and cookies.
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../../../core/http/errors";
+import {
+  organizerService,
+  type OrganizerService,
+} from "../../organizer/server";
+import type {
+  ListMyPollsQuery,
+  MyPollEventGroupDto,
+  MyPollsMeta,
+  PollDetailDto,
+} from "../schemas/my-polls.schemas";
+import type {
+  CastVoteBody,
+  CreatePollBody,
+  PollDto,
+  UpdatePollBody,
+} from "../schemas/poll.schemas";
+import {
+  toMyPollEventGroupDto,
+  toPollDetailDto,
+  toPollDto,
+  toPollResultsDto,
+} from "./poll.dto";
+import { pollChangeSignal, type PollChangeSignal } from "./poll-change-signal";
+import {
+  POLL_ONE_OPEN_CONSTRAINT,
+  isDuplicateVote,
+  isUniqueViolation,
+} from "./poll-db-errors";
+import {
+  pollRepository,
+  type PollRepository,
+  type PollSessionContext,
+  type PollWithOptions,
+} from "./poll.repository";
+
+export type PollActor = Pick<CurrentUser, "id" | "role" | "permissions">;
+
+export type PollServiceDeps = {
+  repository: PollRepository;
+  /** An organizer may manage polls only while an admin's approval stands. */
+  organizerVerification: Pick<OrganizerService, "assertVerifiedOrganizer">;
+  /** Tells the live stream something changed; its calls never throw. */
+  changeSignal: Pick<PollChangeSignal, "bumpPoll" | "bumpSession">;
+  now?: () => Date;
+};
+
+/** The three permissions that grant one kind of action, by how far they reach. */
+type PollPermissionScope = { all: string; event: string; assigned: string };
+
+const CREATE_SCOPE: PollPermissionScope = {
+  all: PERMISSION.POLL_CREATE_ALL,
+  event: PERMISSION.POLL_CREATE_EVENT,
+  assigned: PERMISSION.POLL_CREATE_ASSIGNED,
+};
+const MANAGE_SCOPE: PollPermissionScope = {
+  all: PERMISSION.POLL_MANAGE_ALL,
+  event: PERMISSION.POLL_MANAGE_EVENT,
+  assigned: PERMISSION.POLL_MANAGE_ASSIGNED,
+};
+
+type PollAudienceRole = "manager" | "attendee";
+
+const SESSION_NOT_FOUND = "Session not found";
+const POLL_NOT_FOUND = "Poll not found";
+
+/**
+ * Polls of a session (POLL-1..4, ORG-4). Who may do what:
+ * - manage (create, edit, open, close, delete): an admin on any session; an organizer on the
+ *   sessions of events they organize; a speaker on the sessions they present. A session of
+ *   somebody else is a 404, never a 403, so its existence is not revealed.
+ * - view and vote: a person with an active registration for the session's event (an attendee who
+ *   cancelled, or whose payment is pending, has none). Managers can always view.
+ */
+export function createPollService(deps: PollServiceDeps) {
+  const { repository, changeSignal } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  const hasPermission = (actor: PollActor, code: string) =>
+    actor.permissions.has(code);
+
+  /** Permission AND reach: admin any session, organizer their event's, speaker their own. */
+  async function canManagePollsInSession(
+    actor: PollActor,
+    ctx: PollSessionContext,
+    scope: PollPermissionScope,
+  ): Promise<boolean> {
+    if (hasPermission(actor, scope.all)) return true;
+    if (hasPermission(actor, scope.event)) {
+      const organizerId =
+        await deps.organizerVerification.assertVerifiedOrganizer(actor);
+      return organizerId !== null && organizerId === ctx.organizerId;
+    }
+    if (hasPermission(actor, scope.assigned)) {
+      return repository.isSpeakerOfSession(ctx.sessionId, actor.id);
+    }
+    return false;
+  }
+
+  /** Throws 403 without any of the permissions, 404 when the session is not the caller's. */
+  async function assertCanManagePollsInSession(
+    actor: PollActor,
+    ctx: PollSessionContext,
+    scope: PollPermissionScope,
+  ): Promise<void> {
+    if (
+      !hasPermission(actor, scope.all) &&
+      !hasPermission(actor, scope.event) &&
+      !hasPermission(actor, scope.assigned)
+    ) {
+      throw new ForbiddenError();
+    }
+    if (!(await canManagePollsInSession(actor, ctx, scope))) {
+      throw new NotFoundError(SESSION_NOT_FOUND);
+    }
+  }
+
+  /** "manager" sees everything; "attendee" has a seat in the session. Anyone else is refused. */
+  async function resolvePollAudienceRole(
+    actor: PollActor,
+    ctx: PollSessionContext,
+  ): Promise<PollAudienceRole> {
+    if (!hasPermission(actor, PERMISSION.POLL_VIEW)) throw new ForbiddenError();
+    const isManager = await canManagePollsInSession(
+      actor,
+      ctx,
+      MANAGE_SCOPE,
+    ).catch((error: unknown) => {
+      // An organizer who is not approved cannot manage, but may still attend like anyone else.
+      if (error instanceof ForbiddenError) return false;
+      throw error;
+    });
+    if (isManager) return "manager";
+    if (
+      await repository.hasActiveSessionRegistration(ctx.sessionId, actor.id)
+    ) {
+      return "attendee";
+    }
+    throw new ForbiddenError(
+      "Book a seat in this session to see its polls",
+      "REGISTRATION_REQUIRED",
+    );
+  }
+
+  /** Voting needs POLL_VOTE and a booked seat in the session; being a manager is not enough. */
+  async function assertCanVote(
+    actor: PollActor,
+    ctx: PollSessionContext,
+  ): Promise<void> {
+    if (!hasPermission(actor, PERMISSION.POLL_VOTE)) throw new ForbiddenError();
+    if (
+      !(await repository.hasActiveSessionRegistration(ctx.sessionId, actor.id))
+    ) {
+      throw new ForbiddenError(
+        "Book a seat in this session to vote",
+        "REGISTRATION_REQUIRED",
+      );
+    }
+  }
+
+  async function getSessionOrThrow(
+    sessionId: string,
+  ): Promise<PollSessionContext> {
+    const ctx = await repository.findSessionContext(sessionId);
+    if (!ctx) throw new NotFoundError(SESSION_NOT_FOUND);
+    return ctx;
+  }
+
+  async function getPollOrThrow(pollId: string) {
+    const poll = await repository.findPollById(pollId);
+    if (!poll) throw new NotFoundError(POLL_NOT_FOUND);
+    return { poll, ctx: await getSessionOrThrow(poll.sessionId) };
+  }
+
+  function assertSessionActive(ctx: PollSessionContext) {
+    if (ctx.sessionStatus === "cancelled" || ctx.eventStatus === "cancelled") {
+      throw new ConflictError(
+        "SESSION_CANCELLED",
+        "This session is cancelled, so it cannot have an open poll",
+      );
+    }
+  }
+
+  /**
+   * A poll opens only in a session people can actually be in: its event is published and the
+   * session is scheduled. (Drafting a poll earlier is fine; only opening is gated.) A cancelled
+   * session or event keeps its own answer, SESSION_CANCELLED.
+   */
+  function assertSessionCanOpenPoll(ctx: PollSessionContext) {
+    assertSessionActive(ctx);
+    if (ctx.eventStatus !== "published") {
+      throw new ConflictError(
+        "EVENT_NOT_PUBLISHED",
+        "Publish the event before opening a poll",
+      );
+    }
+    if (ctx.sessionStatus !== "scheduled") {
+      throw new ConflictError(
+        "SESSION_NOT_SCHEDULED",
+        "Schedule the session before opening a poll",
+      );
+    }
+  }
+
+  /** Managers always (not drafts); attendees while open only when the poll shows them, and once closed. */
+  function canSeePollResults(poll: PollWithOptions, role: PollAudienceRole) {
+    if (role === "manager") return poll.status !== "draft";
+    return (
+      poll.status === "closed" || (poll.status === "open" && poll.showResults)
+    );
+  }
+
+  async function toPollDtos(
+    polls: PollWithOptions[],
+    actor: PollActor,
+    role: PollAudienceRole,
+  ): Promise<PollDto[]> {
+    // Two reads for the whole list, not two per poll: my votes, and the tallies of the polls
+    // whose results this person may see (a hidden result is never even counted).
+    const [myVotes, tallies] = await Promise.all([
+      repository.findVotesOfUser(
+        polls.map((poll) => poll.id),
+        actor.id,
+      ),
+      repository.tallyMany(
+        polls
+          .filter((poll) => canSeePollResults(poll, role))
+          .map((poll) => poll.id),
+      ),
+    ]);
+    return polls.map((poll) => {
+      const tally = tallies.get(poll.id);
+      return toPollDto(poll, {
+        myVote: myVotes.get(poll.id) ?? [],
+        results: tally ? toPollResultsDto(poll, tally) : null,
+      });
+    });
+  }
+
+  async function toPollDtoOrThrow(
+    poll: PollWithOptions,
+    actor: PollActor,
+    role: PollAudienceRole,
+  ): Promise<PollDto> {
+    const [dto] = await toPollDtos([poll], actor, role);
+    if (!dto) throw new NotFoundError(POLL_NOT_FOUND);
+    return dto;
+  }
+
+  async function reloadPollOrThrow(pollId: string): Promise<PollWithOptions> {
+    const poll = await repository.findPollById(pollId);
+    if (!poll) throw new NotFoundError(POLL_NOT_FOUND);
+    return poll;
+  }
+
+  const pollNotDraftError = () =>
+    new ConflictError(
+      "POLL_NOT_DRAFT",
+      "Only a draft poll can be changed. Once it is open, only its results setting can change",
+    );
+
+  const pollNotOpenError = (message = "This poll is not open") =>
+    new ConflictError("POLL_NOT_OPEN", message);
+
+  return {
+    /** Creates a draft with its options. */
+    async createPoll(
+      sessionId: string,
+      body: CreatePollBody,
+      actor: PollActor,
+    ): Promise<PollDto> {
+      const ctx = await getSessionOrThrow(sessionId);
+      await assertCanManagePollsInSession(actor, ctx, CREATE_SCOPE);
+      assertSessionActive(ctx);
+
+      const poll = await repository.createDraft({
+        sessionId,
+        createdBy: actor.id,
+        question: body.question,
+        type: body.type,
+        showResults: body.showResults,
+        options: body.options.map((label) => ({ label })),
+      });
+      await changeSignal.bumpSession(sessionId);
+      return toPollDtoOrThrow(poll, actor, "manager");
+    },
+
+    /** The polls of a session. An attendee never sees a draft. */
+    async listPolls(sessionId: string, actor: PollActor): Promise<PollDto[]> {
+      const ctx = await getSessionOrThrow(sessionId);
+      const role = await resolvePollAudienceRole(actor, ctx);
+      const polls = await repository.listBySession(
+        sessionId,
+        role === "manager",
+      );
+      return toPollDtos(polls, actor, role);
+    },
+
+    /**
+     * The attendee's own list: the polls (open by default, or closed) of the sessions they hold a
+     * seat in, grouped event → sessions → polls and paged by event. Reach is the booking itself,
+     * so there is nothing to look up first and no 403/404 per session: a person with no seat
+     * simply gets an empty page. Always shaped as an attendee (results only when the poll shows
+     * them or is closed), even for a manager: this is the list of what they can vote in.
+     */
+    async listMyPolls(
+      { status, order, page, pageSize }: ListMyPollsQuery,
+      actor: PollActor,
+    ): Promise<{ items: MyPollEventGroupDto[]; meta: MyPollsMeta }> {
+      if (!hasPermission(actor, PERMISSION.POLL_VIEW)) {
+        throw new ForbiddenError();
+      }
+      const { groups, totalEvents, totalSessions, totalPolls } =
+        await repository.listMyPollEvents({
+          userId: actor.id,
+          status,
+          order,
+          // page/pageSize (what the caller asks) → limit/offset (what SQL needs).
+          limit: pageSize,
+          offset: (page - 1) * pageSize,
+        });
+
+      const polls = groups.flatMap((group) =>
+        group.sessions.flatMap((session) => session.polls),
+      );
+      const dtos = await toPollDtos(polls, actor, "attendee");
+      const byId = new Map(dtos.map((dto) => [dto.id, dto]));
+
+      return {
+        items: groups.map((group) => toMyPollEventGroupDto(group, byId)),
+        meta: { page, pageSize, total: totalEvents, totalSessions, totalPolls },
+      };
+    },
+
+    /**
+     * One poll for its own page: the poll for this caller (their vote, the results they may see)
+     * with the event and the session around it. Same access as the list: a booked seat in the
+     * session, or a manager of it; a draft does not exist for an attendee.
+     */
+    async getPoll(pollId: string, actor: PollActor): Promise<PollDetailDto> {
+      const { poll, ctx } = await getPollOrThrow(pollId);
+      const role = await resolvePollAudienceRole(actor, ctx);
+      if (role === "attendee" && poll.status === "draft") {
+        throw new NotFoundError(POLL_NOT_FOUND);
+      }
+      const [dto, details] = await Promise.all([
+        toPollDtoOrThrow(poll, actor, role),
+        repository.findSessionDetails(poll.sessionId),
+      ]);
+      // The session was read a moment ago: it vanishing now is the same as the poll vanishing.
+      if (!details) throw new NotFoundError(POLL_NOT_FOUND);
+      return toPollDetailDto(dto, details);
+    },
+
+    /**
+     * Draft: any field. Open: only `showResults`. Closed: nothing. Nothing at all in a cancelled
+     * session or event.
+     */
+    async updatePoll(
+      pollId: string,
+      body: UpdatePollBody,
+      actor: PollActor,
+    ): Promise<PollDto> {
+      const { poll, ctx } = await getPollOrThrow(pollId);
+      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      assertSessionActive(ctx);
+
+      if (poll.status === "closed") throw pollNotDraftError();
+      if (poll.status === "open") {
+        const onlyShowResults =
+          body.showResults !== undefined &&
+          body.question === undefined &&
+          body.type === undefined &&
+          body.options === undefined;
+        if (!onlyShowResults) throw pollNotDraftError();
+        if (!(await repository.updateShowResults(pollId, body.showResults!))) {
+          throw pollNotDraftError();
+        }
+      } else {
+        const { options, ...fields } = body;
+        const saved = await repository.updateDraft(pollId, {
+          ...fields,
+          options: options?.map((label) => ({ label })),
+        });
+        if (!saved) throw pollNotDraftError();
+      }
+      await changeSignal.bumpPoll(pollId);
+      return toPollDtoOrThrow(
+        await reloadPollOrThrow(pollId),
+        actor,
+        "manager",
+      );
+    },
+
+    /** draft → open. One open poll per session: a second one is a 409. */
+    async openPoll(pollId: string, actor: PollActor): Promise<PollDto> {
+      const { poll, ctx } = await getPollOrThrow(pollId);
+      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      assertSessionCanOpenPoll(ctx);
+      if (poll.status !== "draft") throw pollNotDraftError();
+
+      try {
+        if (!(await repository.open(pollId, now()))) throw pollNotDraftError();
+      } catch (error) {
+        if (isUniqueViolation(error, POLL_ONE_OPEN_CONSTRAINT)) {
+          throw new ConflictError(
+            "POLL_ALREADY_OPEN",
+            "Another poll of this session is open. Close it before opening this one",
+          );
+        }
+        throw error;
+      }
+      // Attendees did not see the draft: for them the poll appears now (session counter) and
+      // its own state changed (poll counter).
+      await Promise.all([
+        changeSignal.bumpSession(ctx.sessionId),
+        changeSignal.bumpPoll(pollId),
+      ]);
+      return toPollDtoOrThrow(
+        await reloadPollOrThrow(pollId),
+        actor,
+        "manager",
+      );
+    },
+
+    /** open → closed. Closing twice is a 409; nobody can vote or take a vote back after it. */
+    async closePoll(pollId: string, actor: PollActor): Promise<PollDto> {
+      const { poll, ctx } = await getPollOrThrow(pollId);
+      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      if (poll.status !== "open" || !(await repository.close(pollId, now()))) {
+        throw pollNotOpenError();
+      }
+      await changeSignal.bumpPoll(pollId);
+      return toPollDtoOrThrow(
+        await reloadPollOrThrow(pollId),
+        actor,
+        "manager",
+      );
+    },
+
+    /**
+     * Only a draft is deleted: an open or closed poll keeps its votes. Not in a cancelled session
+     * or event, like every other change to its polls except closing.
+     */
+    async deletePoll(pollId: string, actor: PollActor): Promise<void> {
+      const { poll, ctx } = await getPollOrThrow(pollId);
+      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      assertSessionActive(ctx);
+      if (poll.status !== "draft" || !(await repository.deleteDraft(pollId))) {
+        throw new ConflictError(
+          "POLL_NOT_DRAFT",
+          "Only a draft poll can be deleted. Close this poll instead",
+        );
+      }
+      await changeSignal.bumpSession(ctx.sessionId);
+    },
+
+    /**
+     * Records the caller's answer while the poll is open. One answer per person: to change it,
+     * take it back first. Single choice takes exactly one option, multiple choice one or more.
+     */
+    async castVote(
+      pollId: string,
+      body: CastVoteBody,
+      actor: PollActor,
+    ): Promise<PollDto> {
+      const { poll, ctx } = await getPollOrThrow(pollId);
+      await assertCanVote(actor, ctx);
+      // A draft is not public yet: it does not exist for an attendee.
+      if (poll.status === "draft") throw new NotFoundError(POLL_NOT_FOUND);
+      if (poll.status !== "open") throw pollNotOpenError();
+
+      const optionIds = new Set(poll.options.map((option) => option.id));
+      if (!body.optionIds.every((id) => optionIds.has(id))) {
+        throw new ValidationError("Choose from the options of this poll");
+      }
+      if (poll.type === "single_choice" && body.optionIds.length !== 1) {
+        throw new ValidationError("Choose exactly one option");
+      }
+
+      let outcome: Awaited<ReturnType<PollRepository["castVotes"]>>;
+      try {
+        outcome = await repository.castVotes({
+          pollId,
+          userId: actor.id,
+          optionIds: body.optionIds,
+        });
+      } catch (error) {
+        if (!isDuplicateVote(error)) throw error;
+        outcome = "already_voted";
+      }
+      if (outcome === "not_open") throw pollNotOpenError();
+      if (outcome === "already_voted") {
+        throw new ConflictError(
+          "ALREADY_VOTED",
+          "You already voted. Remove your vote first to change it",
+        );
+      }
+      await changeSignal.bumpPoll(pollId);
+      return toPollDtoOrThrow(
+        await reloadPollOrThrow(pollId),
+        actor,
+        "attendee",
+      );
+    },
+
+    /** Takes the caller's answer back, only while the poll is open. */
+    async removeVote(pollId: string, actor: PollActor): Promise<PollDto> {
+      const { poll, ctx } = await getPollOrThrow(pollId);
+      await assertCanVote(actor, ctx);
+      if (poll.status === "draft") throw new NotFoundError(POLL_NOT_FOUND);
+
+      const outcome = await repository.removeVotes({
+        pollId,
+        userId: actor.id,
+      });
+      if (outcome === "not_open") {
+        throw pollNotOpenError(
+          "This poll is closed, so your vote can no longer be changed",
+        );
+      }
+      if (outcome === "no_vote") {
+        throw new ConflictError("NO_VOTE", "You have not voted in this poll");
+      }
+      await changeSignal.bumpPoll(pollId);
+      return toPollDtoOrThrow(
+        await reloadPollOrThrow(pollId),
+        actor,
+        "attendee",
+      );
+    },
+  };
+}
+
+export type PollService = ReturnType<typeof createPollService>;
+
+export const pollService = createPollService({
+  repository: pollRepository,
+  organizerVerification: organizerService,
+  changeSignal: pollChangeSignal,
+});

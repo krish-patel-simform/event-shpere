@@ -42,14 +42,18 @@ export function TextField({
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
-  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ");
+  const describedBy = [hint ? hintId : null, error ? errorId : null]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={id} className="block text-sm font-semibold">
           {label}
-          {optional && <span className="ml-1 font-normal text-muted">(optional)</span>}
+          {optional && (
+            <span className="ml-1 font-normal text-muted">(optional)</span>
+          )}
         </label>
         {labelAction}
       </div>
@@ -68,7 +72,9 @@ export function TextField({
           )}
         />
         {trailing && (
-          <div className="absolute inset-y-0 right-0 flex items-center pr-3">{trailing}</div>
+          <div className="absolute inset-y-0 right-0 flex items-center pr-3">
+            {trailing}
+          </div>
         )}
       </div>
       {hint && (
@@ -77,7 +83,10 @@ export function TextField({
         </p>
       )}
       {error && (
-        <p id={errorId} className="flex items-start gap-1.5 text-sm text-danger">
+        <p
+          id={errorId}
+          className="flex items-start gap-1.5 text-sm text-danger"
+        >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
         </p>

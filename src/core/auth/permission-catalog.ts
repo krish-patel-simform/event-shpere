@@ -90,7 +90,12 @@ export const PERMISSIONS = [
   {
     code: "PAYOUT_ACCOUNT_MANAGE_OWN",
     description:
-      "Connect, view and open the dashboard of own Stripe payout account (where ticket money is paid)",
+      "Connect, view, change the payout interval of, and open the dashboard of own Stripe payout account (where ticket money is paid)",
+  },
+  {
+    code: "PLATFORM_PAYOUT_SCHEDULE_MANAGE",
+    description:
+      "Change how often Stripe pays the platform's own balance (platform fees) to the platform bank",
   },
   {
     code: "SPEAKER_CREATE",

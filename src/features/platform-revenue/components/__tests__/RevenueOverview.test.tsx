@@ -282,7 +282,11 @@ describe("RevenueOverviewView: the states", () => {
     const { onRefresh } = setup("stale");
 
     expect(screen.getByText("Showing numbers from 11:42")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    // The page header has a Refresh button too: this one is the notice's.
+    const notice = screen
+      .getByText("Showing numbers from 11:42")
+      .closest<HTMLElement>("[role=status]");
+    await user.click(within(notice!).getByRole("button", { name: "Refresh" }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 

@@ -4,7 +4,9 @@ import {
   destinationLabel,
   fromUnix,
   toLedgerLineView,
+  toPayoutScheduleView,
   toPayoutViewBase,
+  toScheduleUpdateParams,
   toUnix,
   usdAmount,
 } from "../stripe-views";
@@ -175,5 +177,79 @@ describe("cursorParams", () => {
 
   it("leaves an empty cursor out, instead of sending an empty string", () => {
     expect(cursorParams({ startingAfter: "", endingBefore: "" })).toEqual({});
+  });
+});
+
+describe("toScheduleUpdateParams", () => {
+  const schedule = (input: Parameters<typeof toScheduleUpdateParams>[0]) =>
+    toScheduleUpdateParams(input).payments?.payouts?.schedule;
+
+  it("sends only the interval for daily, so no stale day is left behind", () => {
+    expect(schedule({ interval: "daily" })).toEqual({ interval: "daily" });
+  });
+
+  it("sends one weekday for weekly and no day of the month", () => {
+    expect(schedule({ interval: "weekly", weeklyDay: "friday" })).toEqual({
+      interval: "weekly",
+      weekly_payout_days: ["friday"],
+    });
+  });
+
+  it("sends one day of the month for monthly and no weekday", () => {
+    expect(schedule({ interval: "monthly", monthlyDay: 15 })).toEqual({
+      interval: "monthly",
+      monthly_payout_days: [15],
+    });
+  });
+
+  it("changes only the schedule: nothing else of the payout settings is sent", () => {
+    expect(toScheduleUpdateParams({ interval: "daily" })).toEqual({
+      payments: { payouts: { schedule: { interval: "daily" } } },
+    });
+  });
+});
+
+describe("toPayoutScheduleView", () => {
+  it("keeps the interval and the days Stripe names", () => {
+    expect(
+      toPayoutScheduleView(
+        asStripe({
+          payments: {
+            payouts: {
+              schedule: { interval: "weekly", weekly_payout_days: ["friday"] },
+            },
+          },
+        }),
+      ),
+    ).toEqual({ interval: "weekly", weeklyDays: ["friday"], monthlyDays: [] });
+    expect(
+      toPayoutScheduleView(
+        asStripe({
+          payments: {
+            payouts: {
+              schedule: { interval: "monthly", monthly_payout_days: [5] },
+            },
+          },
+        }),
+      ),
+    ).toEqual({ interval: "monthly", weeklyDays: [], monthlyDays: [5] });
+  });
+
+  it("has no days for a daily schedule", () => {
+    expect(
+      toPayoutScheduleView(
+        asStripe({
+          payments: { payouts: { schedule: { interval: "daily" } } },
+        }),
+      ),
+    ).toEqual({ interval: "daily", weeklyDays: [], monthlyDays: [] });
+  });
+
+  it("is null, not a guess, when Stripe sent no schedule", () => {
+    expect(toPayoutScheduleView(asStripe({}))).toBeNull();
+    expect(toPayoutScheduleView(asStripe({ payments: {} }))).toBeNull();
+    expect(
+      toPayoutScheduleView(asStripe({ payments: { payouts: {} } })),
+    ).toBeNull();
   });
 });

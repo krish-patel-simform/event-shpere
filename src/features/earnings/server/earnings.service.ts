@@ -1,9 +1,16 @@
 import "server-only";
 import type { CurrentUser } from "../../../core/auth/server/auth-session";
 // Direct file import: the core/http barrel also pulls in the route wrapper and cookies.
-import { ForbiddenError } from "../../../core/http/errors";
+import { ConflictError, ForbiddenError } from "../../../core/http/errors";
 import { reportFailure } from "../../../core/http/report-failure";
 import { splitRefund } from "../../../core/money/refund-split";
+import { changeScheduleOrExplain } from "../../../core/stripe/payout-schedule-errors";
+import {
+  toPayoutScheduleDto,
+  type PayoutScheduleDto,
+  type UpdatePayoutScheduleBody,
+  type UpdatePayoutScheduleResponse,
+} from "../../../core/stripe/payout-schedule.schemas";
 import type { EarningsBalanceDto } from "../schemas/earnings-balance.schemas";
 import type {
   EarningsOverviewDto,
@@ -11,7 +18,7 @@ import type {
 } from "../schemas/earnings-overview.schemas";
 import { fillDays, indiaDay, periodStart } from "../utils/earnings-range";
 import { payoutAccountState } from "../utils/payout-account-state";
-import { payoutScheduleLabel } from "../utils/payout-schedule-label";
+import { payoutScheduleLabel } from "../../../core/stripe/payout-schedule-label";
 import {
   earningsRepository,
   type EarningsRepository,
@@ -31,7 +38,10 @@ export type EarningsServiceDeps = {
   >;
   gateway: Pick<
     typeof stripeEarningsGateway,
-    "retrieveBalance" | "listPayoutsSummary" | "retrievePayoutSchedule"
+    | "retrieveBalance"
+    | "listPayoutsSummary"
+    | "retrievePayoutSchedule"
+    | "updatePayoutSchedule"
   >;
   now?: () => Date;
 };
@@ -156,6 +166,7 @@ export function createEarningsService({
     inTransitCents: number;
     bankLabel: string | null;
     scheduleLabel: string | null;
+    schedule: PayoutScheduleDto | null;
   };
 
   /**
@@ -188,6 +199,7 @@ export function createEarningsService({
         inTransitCents: payouts.inTransitCents,
         bankLabel: payouts.bankLabel,
         scheduleLabel: payoutScheduleLabel(schedule),
+        schedule: toPayoutScheduleDto(schedule),
       };
     } catch (error) {
       reportFailure("[earnings] Stripe balance failed:", error);
@@ -220,6 +232,7 @@ export function createEarningsService({
       state: payoutAccountState(open),
       disconnectedOn: open?.disconnectedAt?.toISOString() ?? null,
       scheduleLabel: null as string | null,
+      schedule: null as PayoutScheduleDto | null,
       bankLabel: null as string | null,
     };
 
@@ -257,6 +270,7 @@ export function createEarningsService({
       account: {
         ...account,
         scheduleLabel: openResult?.scheduleLabel ?? null,
+        schedule: openResult?.schedule ?? null,
         bankLabel:
           openResult?.bankLabel ??
           readable.find((money) => money.bankLabel)?.bankLabel ??
@@ -273,7 +287,43 @@ export function createEarningsService({
     };
   }
 
-  return { getOverview, getBalance };
+  /**
+   * Changes how often Stripe pays the signed-in organizer's money to their bank (daily, weekly on
+   * one day, monthly on one day).
+   *
+   * - The account is the organizer's OPEN payout account from OUR rows, found from the session:
+   *   the request carries no account id, so nobody can change another organizer's schedule.
+   * - Only an `active` account can be changed. With no account, a paused one, or one Stripe still
+   *   holds back, the answer is 409 and nothing is sent to Stripe.
+   * - The answer is what Stripe says AFTER the change. If Stripe refuses or does not answer,
+   *   nothing changed and the person is told so (`changeScheduleOrExplain`).
+   */
+  async function updatePayoutSchedule(
+    actor: Actor,
+    input: UpdatePayoutScheduleBody,
+  ): Promise<UpdatePayoutScheduleResponse> {
+    const organizerId = await repository.findOrganizerId(actor.id);
+    if (!organizerId) throw new ForbiddenError();
+
+    const accounts = await repository.listPayoutAccounts(organizerId);
+    const open = accounts.find((row) => row.closedAt === null) ?? null;
+    if (!open || payoutAccountState(open) !== "active") {
+      throw new ConflictError(
+        "PAYOUT_ACCOUNT_NOT_ACTIVE",
+        "Connect your Stripe payout account, and finish its setup, before changing the payout interval.",
+      );
+    }
+
+    const schedule = await changeScheduleOrExplain("[earnings]", () =>
+      gateway.updatePayoutSchedule(open.stripeAccountId, input),
+    );
+    return {
+      schedule: toPayoutScheduleDto(schedule),
+      scheduleLabel: payoutScheduleLabel(schedule),
+    };
+  }
+
+  return { getOverview, getBalance, updatePayoutSchedule };
 }
 
 export type EarningsService = ReturnType<typeof createEarningsService>;

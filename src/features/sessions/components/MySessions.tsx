@@ -2,75 +2,78 @@
 
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { useDebouncedValue } from "@/src/core/hooks/use-debounced-value";
+import { useLastDefined } from "@/src/core/hooks/use-last-defined";
+import { useNow } from "@/src/core/hooks/use-now";
 import { Alert, Button, buttonStyles, tabId, Tabs } from "@/src/core/ui";
+import { useGetMySessions } from "../hooks/useGetMySessions";
 import { SESSION_ROUTES } from "../routes";
-import type { SessionItem } from "../types/session";
+import type { MySessionStatus } from "../schemas/my-sessions.schemas";
 import {
-  applySessionFilters,
-  countByTab,
-  DEFAULT_SESSION_FILTERS,
-  eventNames,
-  isFiltering,
-  SESSION_TABS,
-  type SessionFilters as Filters,
-} from "../utils/session-display";
-import { SAMPLE_NOW, SAMPLE_SESSIONS } from "../utils/sessions.sample";
-import { SampleDataNotice } from "./SampleDataNotice";
+  DEFAULT_MY_SESSION_FILTERS,
+  isFilteringMySessions,
+  MY_SESSION_TABS,
+  type MySessionFilters as Filters,
+} from "../utils/my-session-display";
 import { SessionFilters } from "./SessionFilters";
 import { SessionListSkeleton } from "./SessionListSkeleton";
 import { SessionsTable } from "./SessionsTable";
 
 const PANEL_ID = "sessions-panel";
-const DEFAULT_PAGE_SIZE = 10;
-
-type MySessionsProps = {
-  /** The speaker's sessions. Sample data until the API exists. */
-  sessions?: readonly SessionItem[];
-  /** The current time (ISO), to split upcoming from past. A fixed default keeps tests stable. */
-  now?: string;
-  /** What the list shows: the table, a loading skeleton, or an error with "Try again". */
-  state?: "ready" | "loading" | "error";
-  /** Shown in the error state; the "Try again" button appears when this is given. */
-  onRetry?: () => void;
-  pageSize?: number;
-};
+const PAGE_SIZE = 10;
+const SEARCH_DELAY_MS = 300;
 
 /**
- * The speaker's "My sessions" page: their talks, workshops and panels across events, filtered by
- * status tab, search, event and format, sorted and paged. Runs on sample data (nothing is loaded
- * from a server yet); the data, the time and the state are props so the API can replace them.
+ * The speaker's "My sessions" page: their talks, workshops and panels across events. The tab, the
+ * search, the event, the format, the sort and the page are all asked of the server
+ * (GET /api/me/speaker-sessions); the answer also carries the count of every tab and the events
+ * for the Event select. While a new choice loads the page shows the skeleton, never the rows of
+ * the previous one (only the counts and the select's choices stay, so they do not flicker).
  */
-export function MySessions({
-  sessions = SAMPLE_SESSIONS,
-  now = SAMPLE_NOW,
-  state = "ready",
-  onRetry,
-  pageSize = DEFAULT_PAGE_SIZE,
-}: MySessionsProps) {
-  const [filters, setFilters] = useState<Filters>(DEFAULT_SESSION_FILTERS);
+export function MySessions() {
+  const [tab, setTab] = useState<MySessionStatus>("all");
+  const [filters, setFilters] = useState<Filters>(DEFAULT_MY_SESSION_FILTERS);
   const [page, setPage] = useState(1);
+  const now = useNow(60_000).getTime();
 
-  const counts = useMemo(() => countByTab(sessions, now), [sessions, now]);
-  const events = useMemo(() => eventNames(sessions), [sessions]);
-  const matches = useMemo(
-    () => applySessionFilters(sessions, filters, now),
-    [sessions, filters, now],
-  );
-  const visible = matches.slice((page - 1) * pageSize, page * pageSize);
+  // The box updates at once; the API is asked once the user stops typing.
+  const term = useDebouncedValue(filters.search.trim(), SEARCH_DELAY_MS);
 
-  // A new filter or search starts again from the first page.
-  const change = (patch: Partial<Filters>) => {
+  const list = useGetMySessions({
+    status: tab,
+    search: term || undefined,
+    eventId: filters.eventId === "all" ? undefined : filters.eventId,
+    type:
+      filters.type === "all"
+        ? undefined
+        : (filters.type as "talk" | "workshop" | "panel" | "keynote"),
+    sort: filters.sort,
+    page,
+    pageSize: PAGE_SIZE,
+  });
+
+  // The counts and the events come with the list's own answer. The meta is the query's own object
+  // (its identity only changes when the answer does), which is what useLastDefined compares.
+  const around = useLastDefined(list.data?.meta);
+
+  // A new tab or filter starts again from the first page.
+  function changeTab(next: MySessionStatus) {
+    setTab(next);
+    setPage(1);
+  }
+  function changeFilters(patch: Partial<Filters>) {
     setFilters((current) => ({ ...current, ...patch }));
     setPage(1);
-  };
-  const clearFilters = () => {
+  }
+  function clearFilters() {
+    setTab("all");
     setFilters((current) => ({
-      ...DEFAULT_SESSION_FILTERS,
+      ...DEFAULT_MY_SESSION_FILTERS,
       sort: current.sort,
     }));
     setPage(1);
-  };
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -90,47 +93,55 @@ export function MySessions({
         </Link>
       </header>
 
-      <SampleDataNotice />
-
       <Tabs
         label="Filter sessions by status"
-        tabs={SESSION_TABS}
-        counts={state === "ready" ? counts : {}}
-        value={filters.tab}
-        onChange={(tab) => change({ tab })}
+        tabs={MY_SESSION_TABS}
+        counts={around?.counts}
+        value={tab}
+        onChange={changeTab}
         panelId={PANEL_ID}
       />
 
-      <SessionFilters filters={filters} events={events} onChange={change} />
+      <SessionFilters
+        filters={filters}
+        events={around?.events ?? []}
+        onChange={changeFilters}
+      />
 
       <div
         role="tabpanel"
         id={PANEL_ID}
-        aria-labelledby={tabId(PANEL_ID, filters.tab)}
+        aria-labelledby={tabId(PANEL_ID, tab)}
         className="overflow-hidden rounded-lg border border-line bg-surface"
       >
-        {state === "loading" ? (
+        {list.isPending ? (
           <SessionListSkeleton />
-        ) : state === "error" ? (
+        ) : list.isError ? (
           <div className="p-5">
             <Alert tone="error" title="We couldn't load your sessions">
-              Check your connection and try again.
-              {onRetry && (
-                <Button variant="secondary" onClick={onRetry} className="mt-3">
-                  Try again
-                </Button>
-              )}
+              {list.error.message}
+              <Button
+                variant="secondary"
+                onClick={() => void list.refetch()}
+                className="mt-3"
+              >
+                Try again
+              </Button>
             </Alert>
           </div>
         ) : (
           <SessionsTable
-            sessions={visible}
-            total={matches.length}
+            sessions={list.data.items}
+            total={list.data.meta.total}
             page={page}
-            pageSize={pageSize}
+            pageSize={PAGE_SIZE}
             onPageChange={setPage}
-            isFiltered={isFiltering(filters)}
+            isFiltered={isFilteringMySessions(tab, {
+              ...filters,
+              search: term,
+            })}
             onClearFilters={clearFilters}
+            now={now}
           />
         )}
       </div>

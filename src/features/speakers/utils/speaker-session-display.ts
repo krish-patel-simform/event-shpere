@@ -45,6 +45,29 @@ export const SPEAKER_SESSION_SECTIONS: readonly {
   },
 ];
 
+/**
+ * A category shows at most this many events (each with the speaker's sessions in it): the next
+ * ones, or the most recent past ones. The page is a profile, not an archive; an event's own page
+ * has the rest.
+ */
+export const SPEAKER_SESSION_EVENT_LIMIT = 3;
+
+/** "Showing the next 3 of 7 events." when the category has more than is shown; else null. */
+export function moreEventsNote(
+  timeline: SpeakerSessionTimeline,
+  shown: number,
+  total: number,
+): string | null {
+  if (total <= shown) return null;
+  const which =
+    timeline === "upcoming"
+      ? "next "
+      : timeline === "past"
+        ? "most recent "
+        : "";
+  return `Showing the ${which}${shown} of ${total} events.`;
+}
+
 /** The text and colour of a status badge (the tones of the Badge component). */
 export type StatusBadge = {
   text: string;

@@ -109,13 +109,13 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 ### Polling
 
-| ID     | Requirement                                                        | Week | Status |
-| ------ | ------------------------------------------------------------------ | ---- | ------ |
-| POLL-1 | Answer questions and submit votes                                  | 6    | Todo   |
-| POLL-2 | View results                                                       | 6    | Todo   |
-| POLL-3 | Single-choice polls (one vote per user, enforced by DB constraint) | 6    | Todo   |
-| POLL-4 | Multiple-choice polls (allowed option limits enforced server-side) | 6    | Todo   |
-| POLL-5 | Dynamic results charts: bar, pie, donut                            | 6    | Todo   |
+| ID     | Requirement                                                        | Week | Status      |
+| ------ | ------------------------------------------------------------------ | ---- | ----------- |
+| POLL-1 | Answer questions and submit votes                                  | 6    | Done        |
+| POLL-2 | View results                                                       | 6    | Done        |
+| POLL-3 | Single-choice polls (one vote per user, enforced by DB constraint) | 6    | In progress |
+| POLL-4 | Multiple-choice polls (allowed option limits enforced server-side) | 6    | Done        |
+| POLL-5 | Dynamic results charts: bar, pie, donut                            | 6    | Done        |
 
 ### Notifications
 
@@ -135,15 +135,15 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 ### Organizer tools
 
-| ID                | Requirement                                                                                                                             | Week | Status |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------ |
-| ORG-1             | Organizer creates events                                                                                                                | 7    | Done   |
-| ORG-2             | Organizer manages sessions                                                                                                              | 7    | Done   |
-| VEN-1 **(added)** | Admin manages venues and halls: create, activate or deactivate (blocked while a session that is not over uses it), add or delete a hall | 7    | Done   |
-| VEN-2 **(added)** | Admin edits a venue's details and a hall's name and seats (`PATCH` APIs send only the changed fields)                                   | 7    | Done   |
-| VEN-3 **(added)** | Admin deletes a venue that was never used (no event, and no session in its halls, of any date); otherwise 409 and "deactivate it"       | 7    | Done   |
-| ORG-3             | Organizer publishes announcements                                                                                                       | 7    | Todo   |
-| ORG-4 **(added)** | Organizer creates and manages polls (question, type, options, open/close) so polls have a source other than seed data                   | 7    | Todo   |
+| ID                | Requirement                                                                                                                             | Week | Status      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------- |
+| ORG-1             | Organizer creates events                                                                                                                | 7    | Done        |
+| ORG-2             | Organizer manages sessions                                                                                                              | 7    | Done        |
+| VEN-1 **(added)** | Admin manages venues and halls: create, activate or deactivate (blocked while a session that is not over uses it), add or delete a hall | 7    | Done        |
+| VEN-2 **(added)** | Admin edits a venue's details and a hall's name and seats (`PATCH` APIs send only the changed fields)                                   | 7    | Done        |
+| VEN-3 **(added)** | Admin deletes a venue that was never used (no event, and no session in its halls, of any date); otherwise 409 and "deactivate it"       | 7    | Done        |
+| ORG-3             | Organizer publishes announcements                                                                                                       | 7    | Todo        |
+| ORG-4 **(added)** | Organizer creates and manages polls (question, type, options, open/close) so polls have a source other than seed data                   | 7    | In progress |
 
 ### Analytics dashboard
 

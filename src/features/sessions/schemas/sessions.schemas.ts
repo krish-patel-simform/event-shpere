@@ -75,7 +75,8 @@ export const createSessionBodySchema = z
       .optional(),
     startAt: isoDate,
     endAt: isoDate,
-    requiresRegistration: z.boolean().default(false),
+    // No `requiresRegistration` here: every session needs a booking, and the repository always
+    // stores it as true. A client that still sends it is ignored (Zod drops unknown keys).
     // Cents on top of the event ticket; 0 = included.
     price: z.number().int().min(0, "Price cannot be negative").default(0),
     speakers: sessionSpeakersSchema,
@@ -125,7 +126,6 @@ export const updateSessionBodySchema = z
       .optional(),
     startAt: isoDate.optional(),
     endAt: isoDate.optional(),
-    requiresRegistration: z.boolean().optional(),
     price: z.number().int().min(0, "Price cannot be negative").optional(),
   })
   // Unknown keys are dropped by Zod, so a body with only unknown keys ends up empty here.

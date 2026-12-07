@@ -70,6 +70,31 @@ beforeEach(() => {
   });
 });
 
+describe("RevenueTransactionsScreen: Refresh", () => {
+  it("asks Stripe again and shows the skeleton until it answers", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByRole("table");
+    const firstAnswer = api.listTransactions.mock.results[0].value;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    api.listTransactions.mockImplementationOnce(() =>
+      gate.then(() => firstAnswer),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(
+      screen.getByRole("status", { name: "Loading transactions" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+
+    answer();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+});
+
 describe("RevenueTransactionsScreen (live, Stripe's ledger)", () => {
   it("shows a skeleton, then the ledger lines, marked Live", async () => {
     renderScreen();

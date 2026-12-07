@@ -152,7 +152,6 @@ describe("POST /api/events/[eventId]/sessions", () => {
         hallId: HALL_A_ID,
         startAt: new Date("2026-12-12T04:30:00.000Z"),
         endAt: new Date("2026-12-12T05:30:00.000Z"),
-        requiresRegistration: false,
         price: 0,
         speakers: [{ speakerId: SPEAKER_ANANYA_ID, role: "speaker" }],
       },

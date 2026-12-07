@@ -55,7 +55,6 @@ const sessionFormFields = z.object({
   date: z.string().trim().regex(DATE_PATTERN, "Date is required"),
   startTime: z.string().trim().regex(TIME_PATTERN, "Start time is required"),
   endTime: z.string().trim().regex(TIME_PATTERN, "End time is required"),
-  requiresRegistration: z.boolean(),
   /** In dollars; 0 = included in the event ticket. */
   price: z
     .string()
@@ -126,7 +125,6 @@ export const emptySessionForm: SessionFormValues = {
   date: "",
   startTime: "09:00",
   endTime: "10:00",
-  requiresRegistration: false,
   price: "",
 };
 
@@ -141,7 +139,6 @@ export function sessionToFormValues(
     | "onlineUrl"
     | "startAt"
     | "endAt"
-    | "requiresRegistration"
     | "price"
   >,
   timezone: string,
@@ -162,7 +159,6 @@ export function sessionToFormValues(
     date: start.date,
     startTime: start.time,
     endTime: end.time,
-    requiresRegistration: session.requiresRegistration,
     price: String(session.price / 100),
   };
 }
@@ -191,7 +187,6 @@ export function toCreateSessionRequest(
     ...(values.onlineUrl ? { onlineUrl: values.onlineUrl } : {}),
     startAt: toIsoWithOffset(values.date, values.startTime),
     endAt: toIsoWithOffset(values.date, values.endTime),
-    requiresRegistration: values.requiresRegistration,
     price: dollarsToCents(values.price),
     speakers,
   };
@@ -213,7 +208,6 @@ export function toUpdateSessionRequest(
     onlineUrl: values.onlineUrl || null,
     startAt: toIsoWithOffset(values.date, values.startTime),
     endAt: toIsoWithOffset(values.date, values.endTime),
-    requiresRegistration: values.requiresRegistration,
     price: dollarsToCents(values.price),
   };
 }

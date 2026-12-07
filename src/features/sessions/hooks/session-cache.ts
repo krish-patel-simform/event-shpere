@@ -9,6 +9,15 @@ export const sessionQueryKeys = {
   all: ["sessions"] as const,
   /** Every session of one event: the Sessions tab. */
   list: (eventId: string) => ["sessions", "list", eventId] as const,
+  /**
+   * The speaker's own sessions ("My sessions"): one entry per combination of tab, search, event,
+   * format, sort and page. Every one of them starts with `["sessions", "mine"]`.
+   */
+  mine: (query: object) => ["sessions", "mine", query] as const,
+  mineAll: ["sessions", "mine"] as const,
+  /** One of the speaker's own sessions: their session page. Also under `mineAll`. */
+  mineDetail: (sessionId: string) =>
+    ["sessions", "mine", "detail", sessionId] as const,
   /** One session: the details and speakers steps. */
   detail: (eventId: string, sessionId: string) =>
     ["sessions", "detail", eventId, sessionId] as const,
@@ -49,6 +58,8 @@ export function invalidateSession(
 ) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: sessionQueryKeys.list(eventId) }),
+    // The speaker's own list shows every session's title, time, hall and status.
+    queryClient.invalidateQueries({ queryKey: sessionQueryKeys.mineAll }),
     sessionId
       ? queryClient.invalidateQueries({
           queryKey: sessionQueryKeys.detail(eventId, sessionId),

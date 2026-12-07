@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePageByCursor } from "@/src/core/hooks/use-page-by-cursor";
+import { useRefresh } from "@/src/core/hooks/use-refresh";
 import { useGetEarningsPayouts } from "../hooks/useGetEarningsPayouts";
 import { isOverviewPeriod } from "../schemas/earnings-overview.schemas";
 import {
@@ -31,10 +32,19 @@ export function EarningsPayoutsScreen() {
     before: paging.before,
   });
   const meta = live.data?.meta;
+  const { refreshing, refresh } = useRefresh([() => live.refetch()]);
 
   return (
     <EarningsPayoutsView
-      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      state={
+        live.isPending || refreshing
+          ? "loading"
+          : live.isError
+            ? "error"
+            : "ready"
+      }
+      onRefresh={refresh}
+      refreshing={refreshing}
       rows={live.data?.items ?? []}
       hasNext={meta?.hasNext ?? false}
       hasPrevious={meta?.hasPrevious ?? false}

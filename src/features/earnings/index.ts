@@ -45,6 +45,8 @@ export { EarningsOverviewScreen } from "./components/EarningsOverviewScreen";
 export { EarningsPayoutsScreen } from "./components/EarningsPayoutsScreen";
 export { EarningsTransactionsScreen } from "./components/EarningsTransactionsScreen";
 export { PayoutDetailScreen } from "./components/PayoutDetailScreen";
+// The dialog is shared: the admin's Payouts tab uses it for the platform's own interval.
+export { PayoutScheduleDialog } from "./components/PayoutScheduleDialog";
 export { PayoutStatusBadge, BalanceBadge } from "./components/StatusBadges";
 export { EARNINGS_ROUTES, payoutPath } from "./routes";
 export { PAYOUT_STATUS_LABEL, PAYOUT_STATUS_TONE } from "./utils/earnings-view";

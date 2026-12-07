@@ -56,7 +56,7 @@ function SpeakerHero({ data, now }: { data: SpeakerHomeData; now: string }) {
         },
         {
           label: "Prepare polls",
-          href: "/speaker/polls",
+          href: `/speaker/sessions/${nextSession.id}?tab=polls`,
           style: "outline",
         },
         { label: "My schedule", href: "/my-schedule", style: "outline" },

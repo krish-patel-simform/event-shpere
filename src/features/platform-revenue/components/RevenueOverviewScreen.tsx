@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useNow } from "@/src/core/hooks/use-now";
+import { useRefresh } from "@/src/core/hooks/use-refresh";
 import { useGetRevenueBalance } from "../hooks/useGetRevenueBalance";
 import { useGetRevenueOverview } from "../hooks/useGetRevenueOverview";
 import { useGetRevenueStripeSummary } from "../hooks/useGetRevenueStripeSummary";
@@ -51,6 +52,12 @@ export function RevenueOverviewScreen() {
   const liveBalance = useGetRevenueBalance();
   const liveSummary = useGetRevenueStripeSummary(range);
   const now = useNow(60_000);
+  // The Refresh button reads all three again and shows the skeleton until they have answered.
+  const { refreshing, refresh } = useRefresh([
+    () => live.refetch(),
+    () => liveBalance.refetch(),
+    () => liveSummary.refetch(),
+  ]);
 
   const sales = live.data;
   const stripe = liveBalance.data;
@@ -129,21 +136,20 @@ export function RevenueOverviewScreen() {
 
   return (
     <RevenueOverviewView
-      state={live.isPending ? "loading" : live.isError ? "error" : "ready"}
+      state={
+        live.isPending || refreshing
+          ? "loading"
+          : live.isError
+            ? "error"
+            : "ready"
+      }
       overview={overview}
       range={range}
       onRangeApply={setRange}
       now={now}
-      onRefresh={() => {
-        void live.refetch();
-        void liveBalance.refetch();
-        void liveSummary.refetch();
-      }}
-      onRetry={() => {
-        void live.refetch();
-        void liveBalance.refetch();
-        void liveSummary.refetch();
-      }}
+      onRefresh={refresh}
+      refreshing={refreshing}
+      onRetry={refresh}
       source="live"
       stripeSource="live"
     />

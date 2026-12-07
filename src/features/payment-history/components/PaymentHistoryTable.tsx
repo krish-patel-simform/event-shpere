@@ -103,6 +103,16 @@ function AmountCell({ line }: { line: PaymentHistoryLineDto }) {
       </>
     );
   }
+  // A payment that was refunded (in part or in full) shows what was refunded as its value, with
+  // what was paid underneath. Without a refund it shows the amount paid.
+  if (line.refundedAmount && line.refundedAt) {
+    return (
+      <>
+        <div className="font-semibold">{formatMoney(line.refundedAmount)}</div>
+        <div className="text-muted">of {formatMoney(line.amount)} paid</div>
+      </>
+    );
+  }
   return (
     <>
       <div className="font-semibold">{formatMoney(line.amount)}</div>
@@ -167,9 +177,15 @@ export function PaymentHistoryTable({
                   </div>
                   <div className="text-muted">{descriptionLine(line)}</div>
                   {receiptAvailability(line) !== "none" && (
-                    <code className="mt-1 inline-block break-all rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-xs">
-                      {line.id}
-                    </code>
+                    // The id is a payment's or a refund's own id (the receipt number): say which.
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                      <span>
+                        {line.kind === "refund" ? "Refund ID" : "Payment ID"}
+                      </span>
+                      <code className="break-all rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-foreground">
+                        {line.id}
+                      </code>
+                    </div>
                   )}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">

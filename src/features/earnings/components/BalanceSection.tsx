@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import {
   buttonStyles,
   Card,
@@ -35,6 +36,18 @@ function availableNote(overview: EarningsOverview): string {
     .join(" · ");
 }
 
+/** The line under "Payout interval": why it is empty when Stripe gave no schedule. */
+function intervalNote(account: EarningsOverview["account"]): string {
+  if (account.scheduleLabel) {
+    return account.state === "restricted"
+      ? "Payouts are paused until Stripe has what it needs"
+      : "How often Stripe sends your money to your bank";
+  }
+  return account.state === "active"
+    ? "Stripe did not say"
+    : "Shown once a payout account is connected";
+}
+
 /**
  * Where the organizer's money is: what can go out in the next payout, what is held for a few days
  * and what is already on its way to the bank. These are Stripe's own balance figures for the
@@ -43,10 +56,13 @@ function availableNote(overview: EarningsOverview): string {
 export function BalanceSection({
   overview,
   source = "static",
+  scheduleAction,
 }: {
   overview: EarningsOverview;
   /** `live` once the figures come from Stripe, `static` while they are sample data. */
   source?: DataSource;
+  /** The "Change interval" button, shown under the Payout interval tile when given. */
+  scheduleAction?: ReactNode;
 }) {
   const { account, balance } = overview;
   const action =
@@ -106,6 +122,14 @@ export function BalanceSection({
             label="In transit"
             value={formatMoney(balance.inTransitCents)}
             note="On its way to your bank"
+          />
+        </div>
+        <div className="mt-3">
+          <Kpi
+            label="Payout interval"
+            value={account.scheduleLabel ?? "—"}
+            note={intervalNote(account)}
+            action={scheduleAction}
           />
         </div>
       </Card>

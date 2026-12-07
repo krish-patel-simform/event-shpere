@@ -79,7 +79,9 @@ describe("DELETE /api/admin/platform-fee/[feeId]", () => {
 
   it("answers the service's 404 for an unknown fee", async () => {
     signInAs(users.admin);
-    service.deletePlatformFee.mockRejectedValue(new NotFoundError("Fee not found"));
+    service.deletePlatformFee.mockRejectedValue(
+      new NotFoundError("Fee not found"),
+    );
 
     expect((await call(DELETE, "DELETE", PATH, { params })).status).toBe(404);
   });
@@ -87,7 +89,10 @@ describe("DELETE /api/admin/platform-fee/[feeId]", () => {
   it("answers the service's 409 for a fee that has started, as the error envelope", async () => {
     signInAs(users.admin);
     service.deletePlatformFee.mockRejectedValue(
-      new ConflictError("FEE_ALREADY_EFFECTIVE", "This fee has already started"),
+      new ConflictError(
+        "FEE_ALREADY_EFFECTIVE",
+        "This fee has already started",
+      ),
     );
 
     const res = await call(DELETE, "DELETE", PATH, { params });

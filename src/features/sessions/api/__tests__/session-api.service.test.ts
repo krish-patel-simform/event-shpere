@@ -1,5 +1,13 @@
-import { apiRequest } from "../../../../core/api-client/base-api.service";
+import {
+  apiRequest,
+  apiRequestPage,
+} from "../../../../core/api-client/base-api.service";
 import { SESSION_COVER_FORM_FIELD } from "../../constants";
+import {
+  mySessionDetailSchema,
+  mySessionsMetaSchema,
+  mySessionsResponseSchema,
+} from "../../schemas/my-sessions.schemas";
 import {
   sessionContentResponseSchema,
   sessionCoverResponseSchema,
@@ -13,6 +21,7 @@ import { sessionApiService } from "../session-api.service";
 
 jest.mock("../../../../core/api-client/base-api.service", () => ({
   apiRequest: jest.fn(),
+  apiRequestPage: jest.fn(),
 }));
 
 const eventId = "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10";
@@ -34,6 +43,55 @@ describe("sessionApiService", () => {
     expect(apiRequest).toHaveBeenCalledWith(
       { method: "GET", url: base },
       sessionListResponseSchema,
+    );
+  });
+
+  it("listMine reads the speaker's own sessions with the query string and parses the page", () => {
+    sessionApiService.listMine({
+      status: "past",
+      search: "next",
+      eventId,
+      type: "workshop",
+      sort: "registrations",
+      page: 2,
+      pageSize: 10,
+    });
+
+    expect(apiRequestPage).toHaveBeenCalledWith(
+      {
+        method: "GET",
+        url: "/me/speaker-sessions",
+        params: {
+          status: "past",
+          search: "next",
+          eventId,
+          type: "workshop",
+          sort: "registrations",
+          page: 2,
+          pageSize: 10,
+        },
+      },
+      mySessionsResponseSchema,
+      mySessionsMetaSchema,
+    );
+  });
+
+  it("listMine sends no query at all when none is given", () => {
+    sessionApiService.listMine();
+
+    expect(apiRequestPage).toHaveBeenCalledWith(
+      { method: "GET", url: "/me/speaker-sessions", params: {} },
+      mySessionsResponseSchema,
+      mySessionsMetaSchema,
+    );
+  });
+
+  it("getMine reads one of the speaker's own sessions by its id alone", () => {
+    sessionApiService.getMine(sessionId);
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "GET", url: `/me/speaker-sessions/${sessionId}` },
+      mySessionDetailSchema,
     );
   });
 

@@ -1,5 +1,4 @@
-import { CalendarDays, Clock, FileText, MapPin } from "lucide-react";
-import { formatDate } from "@/src/core/format/format-date";
+import { CalendarDays, Clock, MapPin } from "lucide-react";
 import { formatCount } from "@/src/core/format/format-number";
 import {
   Alert,
@@ -9,57 +8,69 @@ import {
   Card,
   cn,
   DescriptionList,
+  SourceBadge,
 } from "@/src/core/ui";
-import type { SessionItem } from "../types/session";
+import type {
+  MySessionDetailDto,
+  RegistrationDay,
+} from "../schemas/my-sessions.schemas";
+import { formatAndLength, mySessionBadge } from "../utils/my-session-display";
+import {
+  SESSION_MODE_LABELS,
+  SESSION_SPEAKER_ROLE_LABELS,
+  sessionDay,
+  sessionPlace,
+  sessionTimes,
+} from "../utils/organizer-session-display";
 import {
   ALMOST_FULL_PERCENT,
   fillPercent,
-  formatAndDuration,
-  formatDayFull,
   formatDayMonth,
-  formatFileSize,
-  formatTimeRange,
-  levelLabel,
-  sessionStatusBadge,
-  trackLabel,
   trendBarHeights,
 } from "../utils/session-display";
 
 const NOT_AVAILABLE_NOTE_ID = "session-actions-note";
 
-/** Title, badges, when and where. Editing and the live console are shown as not available yet. */
-export function SessionHeaderCard({ session }: { session: SessionItem }) {
-  const status = sessionStatusBadge(session.status);
+/**
+ * Title, badges, when and where, in the event's own zone. Editing and the live console are shown
+ * as not available yet.
+ */
+export function SessionHeaderCard({
+  session,
+  now,
+}: {
+  session: MySessionDetailDto;
+  /** The current time (ms): a scheduled session that is over is shown as Completed. */
+  now: number;
+}) {
+  const status = mySessionBadge(session, now);
+  const day = sessionDay(session, session.event.timezone);
+  const times = sessionTimes(session, session.event.timezone);
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div className="min-w-0 flex-1 basis-96">
           <div className="mb-2.5 flex flex-wrap gap-2">
             <Badge tone={status.tone}>{status.label}</Badge>
-            <Badge>{formatAndDuration(session)}</Badge>
-            <Badge tone="brand">{trackLabel(session)}</Badge>
-            <Badge>{levelLabel(session)}</Badge>
+            <Badge>{formatAndLength(session)}</Badge>
+            <Badge>{SESSION_MODE_LABELS[session.mode]}</Badge>
           </div>
           <h1 className="text-2xl font-semibold leading-snug">
             {session.title}
           </h1>
-          <p className="mt-1 text-muted">{session.eventName}</p>
+          <p className="mt-1 text-muted">{session.event.title}</p>
           <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-            {session.startsAt && session.endsAt ? (
+            {day && times ? (
               <>
-                <MetaItem
-                  icon={CalendarDays}
-                  text={formatDayFull(session.startsAt)}
-                />
-                <MetaItem
-                  icon={Clock}
-                  text={`${formatTimeRange(session.startsAt, session.endsAt)} UTC`}
-                />
+                <MetaItem icon={CalendarDays} text={day} />
+                <MetaItem icon={Clock} text={times} />
               </>
             ) : (
               <MetaItem icon={CalendarDays} text="Not scheduled yet" />
             )}
-            {session.room && <MetaItem icon={MapPin} text={session.room} />}
+            {session.hallName && (
+              <MetaItem icon={MapPin} text={sessionPlace(session)} />
+            )}
           </ul>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -91,102 +102,56 @@ function MetaItem({ icon: Icon, text }: { icon: typeof Clock; text: string }) {
   );
 }
 
-/** The abstract and what attendees will learn. */
-export function AboutCard({ session }: { session: SessionItem }) {
+/**
+ * The abstract and what attendees will learn. They are the session's content (written by the
+ * organizer, kept in the CMS), which this page does not load yet: the card stays, marked Static.
+ */
+export function AboutCard() {
   return (
-    <Card title="About this session">
-      <p className="whitespace-pre-line">{session.abstract}</p>
-      {session.takeaways.length > 0 && (
-        <>
-          <h3 className="mb-2 mt-5 text-sm font-semibold">
-            Attendees will learn
-          </h3>
-          <ul className="list-disc space-y-1.5 pl-5">
-            {session.takeaways.map((takeaway) => (
-              <li key={takeaway}>{takeaway}</li>
-            ))}
-          </ul>
-        </>
-      )}
+    <Card title="About this session" action={<SourceBadge source="static" />}>
+      <p className="text-sm text-muted">
+        The description, what attendees will learn and the track are part of the
+        session&apos;s content. They are not shown on this page yet.
+      </p>
     </Card>
   );
 }
 
 /** The files for this session. Uploading is not built yet, and the card says so. */
-export function MaterialsCard({ session }: { session: SessionItem }) {
+export function MaterialsCard() {
   return (
     <Card
       title="Presentation materials"
-      action={
-        session.materialsDueAt && (
-          <span className="text-sm text-muted">
-            Due {formatDate(session.materialsDueAt)}
-          </span>
-        )
-      }
+      action={<SourceBadge source="static" />}
     >
       <Alert tone="info" title="Uploading files is not available yet">
-        Slides cannot be added or replaced from here for now. Files already on
-        the session are listed below.
+        Slides cannot be added or replaced from here for now.
       </Alert>
-      {session.materials.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">No files yet.</p>
-      ) : (
-        <ul className="mt-4 space-y-2.5">
-          {session.materials.map((file) => (
-            <li
-              key={file.fileName}
-              className="flex items-center gap-3 rounded-md border border-line p-3"
-            >
-              <span
-                aria-hidden="true"
-                className="grid size-9 shrink-0 place-items-center rounded bg-danger-soft text-xs font-bold text-danger"
-              >
-                {file.kind}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-1.5 font-semibold">
-                  <FileText aria-hidden="true" className="size-4 shrink-0" />
-                  <span className="break-all">{file.fileName}</span>
-                </p>
-                <p className="text-sm text-muted">
-                  {formatFileSize(file.sizeBytes)} · Uploaded{" "}
-                  {formatDate(file.uploadedAt)} · Visible to{" "}
-                  {file.visibility === "organizers"
-                    ? "organizers only"
-                    : "attendees"}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="mt-4 text-sm text-muted">No files yet.</p>
     </Card>
   );
 }
 
-/** Other people presenting this session, and whether they accepted. */
-export function CoSpeakersCard({ session }: { session: SessionItem }) {
+/** The other people presenting this session, with their role. */
+export function CoSpeakersCard({ session }: { session: MySessionDetailDto }) {
+  const others = session.speakers.filter((person) => !person.isYou);
   return (
     <Card title="Co-speakers">
-      {session.coSpeakers.length === 0 ? (
+      {others.length === 0 ? (
         <p className="text-sm text-muted">
           No co-speakers. You are presenting this session on your own.
         </p>
       ) : (
         <ul className="space-y-3">
-          {session.coSpeakers.map((person) => (
+          {others.map((person) => (
             <li key={person.name} className="flex items-center gap-3">
               <Avatar name={person.name} className="size-10" />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{person.name}</p>
-                <p className="text-sm text-muted">{person.role}</p>
+                <p className="text-sm text-muted">
+                  {SESSION_SPEAKER_ROLE_LABELS[person.role]}
+                </p>
               </div>
-              {person.invitation === "accepted" ? (
-                <Badge tone="success">Accepted</Badge>
-              ) : (
-                <Badge tone="warning">Invitation pending</Badge>
-              )}
             </li>
           ))}
         </ul>
@@ -195,19 +160,17 @@ export function CoSpeakersCard({ session }: { session: SessionItem }) {
   );
 }
 
-/** Seats taken, the last days of sign-ups and, once it is over, who came and how it was rated. */
-export function RegistrationsCard({ session }: { session: SessionItem }) {
-  const { registrations, attended, rating, registrationTrend } = session;
+/** Seats taken, the last days of sign-ups and, once it is over, how many people came. */
+export function RegistrationsCard({
+  session,
+}: {
+  session: MySessionDetailDto;
+}) {
+  const { registrations, attended, registrationTrend, status } = session;
 
   return (
     <Card title={attended !== null ? "Attendance" : "Registrations"}>
-      {registrations ? (
-        <SeatsTaken
-          title={session.title}
-          registered={registrations.registered}
-          capacity={registrations.capacity}
-        />
-      ) : attended !== null ? (
+      {attended !== null ? (
         <div>
           <p className="flex items-baseline gap-2">
             <span className="text-3xl font-semibold">
@@ -215,15 +178,21 @@ export function RegistrationsCard({ session }: { session: SessionItem }) {
             </span>
             <span className="text-muted">attended</span>
           </p>
-          {rating !== null && (
-            <p className="mt-1 text-sm text-muted">
-              Rated {rating.toFixed(1)} / 5 by attendees
-            </p>
-          )}
+          <p className="mt-1 text-sm text-muted">
+            {formatCount(registrations.registered)} booked a seat
+          </p>
         </div>
+      ) : status === "scheduled" ? (
+        <SeatsTaken
+          title={session.title}
+          registered={registrations.registered}
+          capacity={registrations.capacity}
+        />
       ) : (
         <p className="text-sm text-muted">
-          Registrations open once the session is scheduled.
+          {status === "cancelled"
+            ? "This session was cancelled, so it takes no bookings."
+            : "Registrations open once the session is scheduled."}
         </p>
       )}
       {registrationTrend.length > 0 && (
@@ -240,8 +209,19 @@ function SeatsTaken({
 }: {
   title: string;
   registered: number;
-  capacity: number;
+  /** null = no hall (online): no seat limit. */
+  capacity: number | null;
 }) {
+  if (capacity === null) {
+    return (
+      <p className="flex items-baseline gap-2">
+        <span className="text-3xl font-semibold">
+          {formatCount(registered)}
+        </span>
+        <span className="text-muted">booked · no seat limit</span>
+      </p>
+    );
+  }
   const percent = fillPercent(registered, capacity);
   const almostFull = percent >= ALMOST_FULL_PERCENT;
   return (
@@ -275,16 +255,15 @@ function SeatsTaken({
   );
 }
 
+/** "2026-12-04" is a calendar day, not a moment: shown as "4 Dec" whatever the viewer's zone. */
+const dayLabel = (date: string) => formatDayMonth(`${date}T00:00:00.000Z`);
+
 /** Small bar chart of new registrations per day. The numbers are printed, so it reads as text too. */
-function RegistrationTrend({
-  days,
-}: {
-  days: SessionItem["registrationTrend"];
-}) {
+function RegistrationTrend({ days }: { days: readonly RegistrationDay[] }) {
   const heights = trendBarHeights(days);
   const first = days[0];
   const last = days[days.length - 1];
-  const summary = `Daily registrations from ${formatDayMonth(first.date)} to ${formatDayMonth(last.date)}: ${days.map((day) => day.count).join(", ")}`;
+  const summary = `Daily registrations from ${dayLabel(first.date)} to ${dayLabel(last.date)}: ${days.map((day) => day.count).join(", ")}`;
 
   return (
     <div className="mt-5">
@@ -316,7 +295,7 @@ function RegistrationTrend({
         >
           {days.map((day) => (
             <span key={day.date} className="flex-1 text-center">
-              {formatDayMonth(day.date)}
+              {dayLabel(day.date)}
             </span>
           ))}
         </div>
@@ -325,28 +304,49 @@ function RegistrationTrend({
   );
 }
 
-/** Room, layout, check-in, AV and host: known once the organizers have scheduled the session. */
-export function LogisticsCard({ session }: { session: SessionItem }) {
-  const { logistics, room } = session;
+/**
+ * Where and how: the room, the format and the join link of an online session. Layout, check-in
+ * and AV details are not stored anywhere yet, so that line is marked Static.
+ */
+export function LogisticsCard({ session }: { session: MySessionDetailDto }) {
+  const items = [
+    {
+      label: "Room",
+      value: session.hallName
+        ? `${session.hallName}${
+            session.registrations.capacity !== null
+              ? ` · ${formatCount(session.registrations.capacity)} seats`
+              : ""
+          }`
+        : "No room (online)",
+    },
+    { label: "Format", value: SESSION_MODE_LABELS[session.mode] },
+    ...(session.onlineUrl
+      ? [
+          {
+            label: "Join link",
+            value: (
+              <a
+                href={session.onlineUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all text-link hover:underline"
+              >
+                {session.onlineUrl}
+              </a>
+            ),
+          },
+        ]
+      : []),
+  ];
   return (
     <Card title="Room & logistics">
-      {logistics && room ? (
-        <DescriptionList
-          labelWidth="sm"
-          items={[
-            { label: "Room", value: room },
-            { label: "Layout", value: logistics.layout },
-            { label: "Check-in", value: logistics.checkIn },
-            { label: "AV", value: logistics.av },
-            { label: "Host", value: logistics.host },
-          ]}
-        />
-      ) : (
-        <p className="text-sm text-muted">
-          The room and logistics are shared once the organizers schedule this
-          session.
-        </p>
-      )}
+      <DescriptionList labelWidth="sm" items={items} />
+      <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted">
+        <SourceBadge source="static" />
+        Layout, check-in and AV details are shared once the organizers add them.
+        They are not shown here yet.
+      </p>
     </Card>
   );
 }

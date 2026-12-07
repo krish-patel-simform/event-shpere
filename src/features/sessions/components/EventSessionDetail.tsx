@@ -17,6 +17,7 @@ import {
   publicSessionHref,
   type EventOverviewData,
 } from "../../events";
+import { SessionPollsPanel, type SessionPollContext } from "../../polls";
 import { useGetVenueDetail } from "../../venues";
 import { useGetSession } from "../hooks/useGetSession";
 import { eventSessionEditHref } from "../routes";
@@ -32,6 +33,7 @@ import {
   SESSION_TYPE_LABELS,
   speakerNames,
 } from "../utils/organizer-session-display";
+import { SessionTabs } from "./SessionTabs";
 
 /**
  * One session of an event, for its organizer or an admin: the event's header and tabs, the
@@ -95,11 +97,38 @@ function SessionDetailPage({
       ) : (
         <>
           <SessionFacts session={session.data} overview={overview} />
-          <SessionAttendees session={session.data} event={event} />
+          <SessionTabs
+            mainLabel="Attendees"
+            main={<SessionAttendees session={session.data} event={event} />}
+            polls={
+              <SessionPollsPanel context={pollContext(session.data, event)} />
+            }
+          />
         </>
       )}
     </div>
   );
+}
+
+/** What the Polls tab needs to know about this session, in the event's own time zone. */
+function pollContext(
+  session: SessionDto,
+  event: EventOverviewData["event"],
+): SessionPollContext {
+  const day = sessionDay(session, event.timezone);
+  const times = sessionTimes(session, event.timezone);
+  return {
+    sessionId: session.id,
+    sessionTitle: session.title,
+    eventTitle: event.title,
+    whenLabel: day && times ? `${day} · ${times}` : "",
+    place: sessionPlace(session),
+    timeZone: event.timezone,
+    cancelled: session.status === "cancelled",
+    // A poll can be written early but opened only in a published event and a scheduled session.
+    eventDraft: event.status === "draft",
+    sessionDraft: session.status === "draft",
+  };
 }
 
 function SessionLoadError({

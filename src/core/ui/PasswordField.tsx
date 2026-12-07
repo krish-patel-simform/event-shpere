@@ -4,7 +4,9 @@ import { useState } from "react";
 import { TextField, type TextFieldProps } from "./TextField";
 
 /** A TextField for passwords with a Show / Hide toggle. Pass autoComplete (current/new-password). */
-export function PasswordField(props: Omit<TextFieldProps, "type" | "trailing">) {
+export function PasswordField(
+  props: Omit<TextFieldProps, "type" | "trailing">,
+) {
   const [visible, setVisible] = useState(false);
 
   return (
