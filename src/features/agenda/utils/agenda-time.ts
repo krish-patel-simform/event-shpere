@@ -1,11 +1,18 @@
-// Date and time text for the agenda. Always UTC and en-GB, so the server and the browser print
-// the same text (a local time zone would differ and break hydration). The parts are joined here
+// Date and time text for the agenda. Always India time (IST, the zone every event and venue
+// uses by default, like the session page) and en-GB, so the server and the browser print the same
+// text (the browser's own zone would differ and break hydration). An agenda spans many events, so
+// one zone is used for all of it: times, the day a session falls on, and the day windows the API
+// filters by. IST is a fixed +05:30 (no daylight saving). The parts are joined here
 // because Intl's own joiner varies by ICU version ("Wed 9 Dec" vs "Wed, 9 Dec").
+
+export const AGENDA_TIME_ZONE = "Asia/Kolkata";
+const OFFSET_TEXT = "+05:30";
+const OFFSET_MS = 5.5 * 3_600_000;
 
 function parts(iso: string, options: Intl.DateTimeFormatOptions) {
   const formatted = new Intl.DateTimeFormat("en-GB", {
     ...options,
-    timeZone: "UTC",
+    timeZone: AGENDA_TIME_ZONE,
   }).formatToParts(new Date(iso));
   const get = (type: Intl.DateTimeFormatPartTypes) =>
     formatted.find((part) => part.type === type)?.value ?? "";
@@ -18,7 +25,7 @@ export function formatClock(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-    timeZone: "UTC",
+    timeZone: AGENDA_TIME_ZONE,
   }).format(new Date(iso));
 }
 
@@ -27,9 +34,11 @@ export function formatRange(startsAt: string, endsAt: string): string {
   return `${formatClock(startsAt)}–${formatClock(endsAt)}`;
 }
 
-/** "2026-12-09": the UTC day, used to group sessions and as the key of a day tab. */
+/** "2026-12-09": the IST day, used to group sessions and as the key of a day tab. */
 export function dayKey(iso: string): string {
-  return new Date(iso).toISOString().slice(0, 10);
+  return new Date(new Date(iso).getTime() + OFFSET_MS)
+    .toISOString()
+    .slice(0, 10);
 }
 
 /** "Wed 9 Dec" */
@@ -85,9 +94,9 @@ export function formatDuration(minutes: number): string {
 /** Every day key from the first to the last day, both included. */
 export function daysBetween(startsAt: string, endsAt: string): string[] {
   const keys: string[] = [];
-  const last = Date.parse(`${dayKey(endsAt)}T00:00:00.000Z`);
+  const last = utcMidnight(dayKey(endsAt)).getTime();
   for (
-    let moment = Date.parse(`${dayKey(startsAt)}T00:00:00.000Z`);
+    let moment = utcMidnight(dayKey(startsAt)).getTime();
     moment <= last;
     moment += 86_400_000
   ) {
@@ -96,17 +105,20 @@ export function daysBetween(startsAt: string, endsAt: string): string[] {
   return keys;
 }
 
-/** The first moment of a day key, as an ISO text (for the day's labels). */
+/** The first moment of a day key (midnight IST), as an ISO text. */
 export function dayStart(key: string): string {
-  return `${key}T00:00:00.000Z`;
+  return new Date(`${key}T00:00:00.000${OFFSET_TEXT}`).toISOString();
 }
+
+// Calendar arithmetic on day keys; the date part only, so the zone does not matter.
+const utcMidnight = (key: string) => new Date(`${key}T00:00:00.000Z`);
 
 /**
  * The same day some months later (or earlier). A day the month does not have lands on its last
  * day: one month after 31 December is 31 January, one month after 31 January is 28 February.
  */
 export function addMonths(key: string, months: number): string {
-  const date = new Date(dayStart(key));
+  const date = utcMidnight(key);
   const day = date.getUTCDate();
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() + months);
@@ -119,7 +131,7 @@ export function addMonths(key: string, months: number): string {
 
 /** The day key `days` after (or before) another. */
 export function addDays(key: string, days: number): string {
-  return new Date(Date.parse(dayStart(key)) + days * 86_400_000)
+  return new Date(utcMidnight(key).getTime() + days * 86_400_000)
     .toISOString()
     .slice(0, 10);
 }

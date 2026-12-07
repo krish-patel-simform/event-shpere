@@ -1,6 +1,5 @@
-// Shapes of the personal agenda screens. UI only for now: there is no agenda API yet, so these are
-// plain types for the sample data, not DTOs from a Zod schema. They are written so the later DTOs
-// can have the same fields.
+// Shapes of the personal agenda screens. They are built from the API's DTOs
+// (`schemas/agenda.schemas.ts`) by `utils/agenda-mapping.ts`.
 
 export type SessionFormat = "Keynote" | "Talk" | "Workshop" | "Panel";
 
@@ -13,22 +12,14 @@ export type SessionFormat = "Keynote" | "Talk" | "Workshop" | "Panel";
  */
 export type SeatState = "none" | "open" | "booked" | "full";
 
-/** An event the person is registered for, or could register for. */
-export type AgendaEvent = {
-  id: string;
-  title: string;
-  /** ISO, UTC: the first moment of the first day. */
-  startsAt: string;
-  /** ISO, UTC: the last moment of the last day. */
-  endsAt: string;
-  venue: string;
-  /** The person holds a ticket. Seats can only be booked for a registered event. */
-  registered: boolean;
-};
-
 export type AgendaSession = {
   id: string;
   eventId: string;
+  eventTitle: string;
+  /** The person holds a ticket for the event. Seats can only be booked for a registered event. */
+  eventRegistered: boolean;
+  /** The event is over: its sessions are read only. */
+  eventEnded: boolean;
   title: string;
   /** ISO, UTC. */
   startsAt: string;
@@ -61,8 +52,6 @@ export type AgendaLinks = {
   tickets: string;
   /** The public events list: register for an event, or find one. */
   browseEvents: string;
-  signIn: string;
-  signUp: string;
 };
 
 /** One line of a day in the agenda. */

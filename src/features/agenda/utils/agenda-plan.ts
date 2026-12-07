@@ -15,10 +15,22 @@ const time = (iso: string) => new Date(iso).getTime();
 /** Free time shorter than this is not worth showing as a gap. */
 const MIN_GAP_MINUTES = 15;
 
+/**
+ * What the clash rule needs of a session. The screens' `AgendaSession` and the API's session
+ * DTOs both fit, so the server groups clashes with the same code the screens use.
+ */
+export type Timed = {
+  id: string;
+  title: string;
+  /** ISO. */
+  startsAt: string;
+  /** ISO. */
+  endsAt: string;
+  cancelled: boolean;
+};
+
 /** Earliest start first; the same start: the shorter first, then A-Z. Returns a new array. */
-export function sortByTime(
-  sessions: readonly AgendaSession[],
-): AgendaSession[] {
+export function sortByTime<T extends Timed>(sessions: readonly T[]): T[] {
   return [...sessions].sort(
     (a, b) =>
       time(a.startsAt) - time(b.startsAt) ||
@@ -66,17 +78,17 @@ export function bookedSeatBlocking(
  * overlaps C). Inside a group the sessions follow `order`: first choice first. Cancelled sessions
  * are left out.
  */
-export function clashGroups(
-  sessions: readonly AgendaSession[],
+export function clashGroups<T extends Timed>(
+  sessions: readonly T[],
   order: readonly string[],
-): AgendaSession[][] {
+): T[][] {
   const rank = new Map(order.map((id, index) => [id, index]));
-  const byRank = (a: AgendaSession, b: AgendaSession) =>
+  const byRank = (a: T, b: T) =>
     (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
     (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER);
 
-  const groups: AgendaSession[][] = [];
-  let group: AgendaSession[] = [];
+  const groups: T[][] = [];
+  let group: T[] = [];
   let groupEnd = Number.NEGATIVE_INFINITY;
   for (const session of sortByTime(sessions.filter((s) => !s.cancelled))) {
     if (group.length > 0 && time(session.startsAt) < groupEnd) {
@@ -184,7 +196,7 @@ export function exportableSessions(
   return sortByTime(clashGroups(sessions, order).map((group) => group[0]));
 }
 
-/** The sessions on one UTC day, in time order. */
+/** The sessions on one IST day, in time order. */
 export function sessionsOnDay(
   sessions: readonly AgendaSession[],
   key: string,

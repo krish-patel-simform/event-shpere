@@ -1,6 +1,12 @@
 import { afternoon, morning, session } from "../../__fixtures__/agenda";
 import { buildIcs } from "../agenda-ics";
-import { formatDuration, formatRange, formatSpan } from "../agenda-time";
+import {
+  dayKey,
+  formatClock,
+  formatDuration,
+  formatRange,
+  formatSpan,
+} from "../agenda-time";
 
 const NOW = "2026-12-07T09:00:00.000Z";
 
@@ -9,7 +15,7 @@ describe("buildIcs", () => {
     const ics = buildIcs([afternoon, morning], NOW);
     expect(ics).toContain("BEGIN:VCALENDAR");
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
-    expect(ics).toContain("DTSTART:20261209T090000Z");
+    expect(ics).toContain("DTSTART:20261209T033000Z");
     expect(ics.indexOf("Session morning")).toBeLessThan(
       ics.indexOf("Session c"),
     );
@@ -39,7 +45,21 @@ describe("agenda time text", () => {
 
   it("writes the span of an event", () => {
     expect(
-      formatSpan("2026-12-09T00:00:00.000Z", "2026-12-11T23:59:00.000Z"),
+      formatSpan(
+        "2026-12-09T00:00:00.000+05:30",
+        "2026-12-11T23:59:00.000+05:30",
+      ),
     ).toBe("Wed 9 – Fri 11 Dec 2026");
+  });
+
+  it("shows India time, as the session page does: 03:30 UTC is 09:00", () => {
+    expect(formatClock("2026-12-15T03:30:00.000Z")).toBe("09:00");
+    expect(
+      formatRange("2026-12-15T03:30:00.000Z", "2026-12-15T04:30:00.000Z"),
+    ).toBe("09:00–10:00");
+  });
+
+  it("puts a session on its India day, even when UTC is still the day before", () => {
+    expect(dayKey("2026-12-14T20:00:00.000Z")).toBe("2026-12-15");
   });
 });
