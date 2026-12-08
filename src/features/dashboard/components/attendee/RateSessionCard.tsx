@@ -22,7 +22,7 @@ export function RateSessionCard({
           </div>
           {/* TODO(API): the star rating form needs the feedback endpoint; until then this links on. */}
           <Link
-            href="/my-schedule"
+            href="/my-agenda"
             className={buttonStyles({ variant: "primary", fullWidth: true })}
           >
             Give feedback

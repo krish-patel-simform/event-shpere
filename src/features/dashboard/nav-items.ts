@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionCode } from "@/src/core/auth/permission-catalog";
+import { AGENDA_ROUTES } from "@/src/features/agenda";
 import { EARNINGS_ROUTES } from "@/src/features/earnings";
 import { EVENT_ROUTES } from "@/src/features/events";
 import { NOTIFICATION_ROUTES } from "@/src/features/notifications";
@@ -34,7 +35,6 @@ import { POLL_ROUTES } from "@/src/features/polls";
 import { REVENUE_ROUTES } from "@/src/features/platform-revenue";
 import { PROFILE_ROUTES } from "@/src/features/profile";
 import { REGISTRATION_ROUTES } from "@/src/features/registrations";
-import { SCHEDULE_ROUTES } from "@/src/features/schedule";
 import { SESSION_ROUTES } from "@/src/features/sessions";
 import { SPEAKER_PROFILE_ROUTE } from "@/src/features/speakers";
 import { USER_ROUTES } from "@/src/features/users";
@@ -114,8 +114,8 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         access: "REGISTRATION_VIEW_OWN",
       },
       {
-        label: "My schedule",
-        href: SCHEDULE_ROUTES.mine,
+        label: "My agenda",
+        href: AGENDA_ROUTES.mine,
         icon: Clock,
         access: "SCHEDULE_MANAGE",
       },

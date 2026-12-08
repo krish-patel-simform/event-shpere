@@ -1,12 +1,14 @@
 # EventSphere – everything that is still pending
 
-One list of all open work. Checked against the code on 2026-12-03 (branch `feature/payment-history`).
+One list of all open work. Checked against the code on 2026-12-03 (branch `feature/payment-history`);
+the polls, payout-schedule, personal agenda and next-step parts were updated on 2026-12-07
+(branch `feature/pooling`).
 Tick an item when its API, UI and tests are done, then update its status in
 [requirements-catalog.md](requirements-catalog.md). It replaces the open items of
 `auth-remaining.md`, which can be removed once you agree.
 
 IDs like `DISC-3` are from the catalog. "Static" means the screen exists but shows sample data.
-Section 9 is the next step to build.
+Section 9 is the next step to build (personal agenda). Section 10 is parked work.
 
 ## 1. What is finished (verified in the code, tests passing)
 
@@ -21,19 +23,23 @@ Section 9 is the next step to build.
 | Organizer sessions        | list, add, edit, cancel, speakers, content and cover, halls, hall availability, schedule board with drag and drop and clash rules, session page with attendees.                                                                                                    |
 | Venues and halls          | admin list, create, detail, edit venue and hall, add or delete a hall, delete a never-used venue, activate or deactivate venue or halls (blocked while a session that is not over uses them), public venue browse.                                                 |
 | Payments (built)          | Stripe Checkout with a 15-minute seat hold, verified webhook, refunds on cancel, saved cards, payout accounts, payment history and receipts. Earnings and platform revenue are UI, partly on sample data, with partly built APIs.                                  |
+| Polls (built)             | draft, edit, open, close, delete, vote, remove vote, results (bar, pie, donut), live updates over SSE (Redis change counters), session Polls tab, attendee `/live-polls`. Overview pages are Static. Leftovers in section 5.                                       |
+| Payout schedule (PAY-1)   | organizer and admin can read and change their Stripe payout interval from the earnings and revenue screens (new `PLATFORM_PAYOUT_SCHEDULE_MANAGE` permission for admins; re-run `pnpm db:seed` on an existing database).                                           |
 
 ## 2. Suggested order (and why)
 
-1. **Finish week 1 auth** (section 4). **Next step: AUTH-3, see section 9.** Small tasks that close a
-   module, and `/profile` is already built on sample data.
+1. **Finish week 1 auth** (section 4). **Parked on 2026-12-07:** profile, avatar and password change
+   (AUTH-3, 4, 5, section 10) are not planned yet. The rest of section 4 can wait with them.
 2. **Free registration** (REG-1, 2, 3, 4): done, API and UI (section 5).
 3. **Paid registration with Stripe** (REG-5, 6, 7): built. It waits for the run-through by hand in
    `docs/payment-refund-flow.md` ("Start here"), then its catalog status can move.
 4. **Close the discovery gaps** (section 3A): category, event type, date range, city, sold-out
    filter. They are spec items (DISC-1, DISC-3) that are only partly met.
 5. **Personal agenda and bookmarks** (AGD-1, 2, 3, 5) and keyboard drag and drop (AGD-4).
-6. **Polls** (ORG-4, POLL-1 to 5), then **notifications, announcements and SSE** (NOTIF-1 to 7,
-   ORG-3). They need registered attendees and produce the notifications.
+   **Next step to build, see section 9.**
+6. **Polls** (ORG-4, POLL-1 to 5): built, leftovers in section 5. Then **notifications,
+   announcements and SSE** (NOTIF-1 to 7, ORG-3). They need registered attendees and produce the
+   notifications.
 7. **Analytics dashboards** on real data (DASH-1 to 8, BE-6), replacing the sample files.
 8. **Quality and delivery**: Sentry, error pages, PWA, tests, CI and SonarCloud, Vercel deploy,
    API collection, test report, documentation.
@@ -334,9 +340,62 @@ Section 9 is the next step to build.
 
 ### Personal agenda (AGD-1, 2, 3, 5)
 
-- [ ] Agenda and bookmark tables, API, add, remove, reorder with positions saved in one
-      transaction, `/my-schedule` on real data (it still uses `schedule.sample`) and a real `.ics`
-      export.
+- [x] `agenda_items` table and migration `drizzle/0022_agenda_items.sql` (2026-12-07; no bookmark
+      table, AGD-5 dropped). Key `(user_id, session_id)`, nullable `position` (> 0), index on
+      `session_id`. **Migration generated, not applied yet: run `pnpm db:migrate`.**
+- [x] **Agenda API built and tested (2026-12-07), not yet run against Postgres** (the dev database
+      is hosted Neon; the migration is not applied and no query has run). All need `SCHEDULE_MANAGE`;
+      the user always comes from the login. The agenda is by **date across all events** (no event
+      filter). - `GET /api/me/agenda?date=YYYY-MM-DD` the agenda of one UTC day, in agenda order. - `POST /api/me/agenda {sessionId}` 201, or 200 when already there; 404 draft/missing, 409
+      `SESSION_CANCELLED`, 409 `SESSION_OVER`. Needs a booked seat in the session (409 `SESSION_REGISTRATION_REQUIRED`; same for remove and reorder; `GET /api/me/sessions` still lists every session of the registered events with the user's `seat`, so the page shows Book seat first, then Add). - `DELETE /api/me/agenda/[sessionId]` 204; 404 not in the agenda; 409 `EVENT_ENDED`. - `PUT /api/me/agenda/order {sessionIds}` ranks ONE clash group (all of it, first choice
+      first); positions 1..n in one transaction with the agenda row-locked; 404, 409
+      `NOT_A_CLASH_GROUP`, 409 `EVENT_ENDED`. - `GET /api/me/sessions[?date=|?q=]` sessions of events the user is registered for (standing
+      ticket), published, not ended, sessions not over, today to +1 month (400 outside it; `date`
+      and `q` not together; max 500). Each says `inAgenda` and the user's own `seat`. - Files: `src/features/agenda/{schemas,server}`, routes under `app/api/me/agenda` and
+      `app/api/me/sessions`. Tests: schemas, DTOs, service, the repository's SQL (a fake driver
+      records the statements), and the four routes.
+- [ ] **Run the migration and try the API by hand** (`pnpm db:migrate`, then call the routes):
+      the repository SQL (seat counts, speaker search, `FOR UPDATE`, the one-statement reorder)
+      has only been read, never run.
+- [x] **Integrated (2026-12-07)**: `api/agenda-api.service.ts`, hooks (`useGetMyAgenda`,
+      `useGetPlannableSessions`, `useAddSessionToAgenda`, `useRemoveSessionFromAgenda`,
+      `useReorderAgenda` with an optimistic reorder and rollback, `useIsOnline`), and both pages
+      read and write through them (`MyAgendaPage` / `BuildAgendaPage` fetch; `MyAgendaView` /
+      `BuildAgendaView` only show). `GET /api/me/agenda` without `date` now answers the whole
+      agenda, so My agenda works out the days, totals, clashes and the real `.ics` from it. The
+      sample data, the Preview pickers and the guest state are gone (`PermissionGate` covers
+      guests). Titles and Book seat link to the session page (`/events/[slug]/sessions/[id]`);
+      booking stays on that page.
+- [ ] **Try it by hand** once the migration is applied (the pages have only been tested with a
+      faked API): add, remove with Undo (it re-adds, so the rank is lost), reorder a clash, the
+      overlap dialog, a session with a seat, an ended event, offline.
+- [ ] **Mount `AddToAgendaButton` on the real session page** (`SessionBookingCard` area): needs
+      the user's agenda state for that session (`GET /api/me/agenda`, `inAgenda`).
+- Not in the API (no data yet): "time changed" (`previous`: needs a session history) and
+  "attended" (needs a join to `session_check_ins`); the cards support both, nothing sets them.
+- Build page limits: it reads every plannable session once (max 500) and searches in the browser;
+  the "an event starts later, its sessions appear from..." note was dropped (it needed events the
+  API does not send).
+- [ ] **Add to Google Calendar** (BONUS-3): the button is switched off with a Static badge. Needs
+      Google OAuth, which comes after the agenda API.
+- [ ] **"Add to my agenda" on the real session page**: `AddToAgendaButton` is built and tested
+      but not mounted yet (it needs the API). Session links in the agenda (`AgendaSession.href`)
+      are plain text until the API returns the event slug.
+- Where it stands (checked 2026-12-07): the **UI is built from the design on sample data**; the
+  backend does not exist. Feature renamed `schedule` to `agenda` (routes `/my-agenda`,
+  `/my-agenda/build`; sidebar "My agenda"). `src/features/agenda` has: My agenda (one **date** at
+  a time across all events: date bar with dots on planned days, stats and clash banner for the
+  whole agenda, each card names its event, timeline with free-time gaps, clash groups with drag,
+  keyboard and "Make first choice", remove with 8 s Undo, export card, offline note), Build your agenda
+  (date bar with a calendar limited to today + 1 month and dots on days with sessions, search over
+  registered events, programme rows, "Your agenda" drop panel, overlap dialog, Book seat blocked
+  by an overlapping seat), and a Static "Preview" picker for the empty, loading, error, signed-out,
+  not-registered, no-events, offline, ended and organiser-changed states. Pure rules are in
+  `utils/agenda-plan.ts` and `utils/agenda-search.ts` (tested). Seats stay in
+  `session_registrations`; the agenda is a separate thing.
+- Design decision still open (from the design note): reordering only applies **inside a clash
+  group** (a session keeps its time), so the `position` column only ranks first choice and
+  backups. Confirm before the schema, or ask for free ordering too.
 
 ### CMS leftovers (CMS-2, CMS-3)
 
@@ -346,9 +405,47 @@ Section 9 is the next step to build.
 
 ### Polls (ORG-4, POLL-1 to 5)
 
-- [ ] Poll, option and vote tables (one vote per user enforced by a unique constraint), organizer
-      create and open or close, single and multiple choice limits, results, bar, pie and donut
-      charts. `/speaker/polls` is on sample data (`LivePollsPage`), and there are no poll routes.
+Built and verified on branch `feature/pooling` (reviewed 2026-12-07): tables and migration
+`0021_polls`, 9 routes (create, list, get, update, open, close, delete, vote, remove vote, plus
+the SSE stream and `/api/me/polls`), service rules (booked session seat to vote, one open poll
+per session, cancelled session or event blocks edit, delete, open and vote), session Polls tab,
+attendee `/live-polls`, charts. The live stream now reads Redis change counters instead of
+Postgres every few seconds, and the tally is two queries for any number of polls. Catalog:
+POLL-1, 2, 5 Done; POLL-3 and ORG-4 In progress.
+
+What is left (from the 2026-12-07 review; the number is the review finding):
+
+- [ ] **Repository tests against a real Postgres (#2).** The service tests mock the repository, so
+      nothing proves `polls_one_open_per_session`, `poll_votes_single_choice_unique`, the `FOR SHARE`
+      vote lock or the grouped tally SQL. The project has no test-database setup yet (no
+      `docker-compose.yml` in the folder, no repository tests): decide real Postgres (Docker) or
+      PGlite, apply `drizzle/*.sql`, then cover double open, concurrent double vote, vote after
+      close, multiple-choice voter count, event paging. **POLL-3 becomes Done after this.**
+- [ ] **Limit parallel live streams per user (#4, part 1).** A Redis counter with a TTL a little over
+      55 s, incremented when a stream opens, decremented when it closes, 429 over the cap (about 3).
+- [ ] **Client report of a failing stream (#6, second half).** `onerror` on the `EventSource` and a
+      Sentry report once a client reporter exists (MON-\*; today only the server `reportFailure`
+      stub exists).
+- [ ] **Overview pages** (`/speaker`, `/organizer/polls`, `/admin/polls`): `PollsOverview` runs on
+      `polls-overview.sample.ts` under a Static badge; it needs routes that answer events → sessions
+      with poll counts, votes and reach, scoped by role. ORG-4 becomes Done after this.
+- [ ] **Decide `max_choices` (POLL-4 "allowed option limits").** Today the server enforces 2 to 6
+      options and a multiple-choice voter may pick 1 to all of them. If the requirement means "at most
+      N choices per voter", add a nullable `max_choices` column with a CHECK and move POLL-4 back to
+      In progress until then. Not decided yet.
+- [ ] Route tests are missing for `POST /api/polls/[pollId]/open`, `/close` and
+      `GET`/`POST /api/sessions/[sessionId]/polls`.
+- [ ] Add the poll routes to the API collection (`/api-collection`) and seed a few polls (BE-3).
+- [ ] Not decided, left as is: `max_choices` aside, the design's "auto close", default chart,
+      "only organizers and speakers" results, CSV export and Q&A tab are not built (Static badge or
+      out of scope).
+- [ ] When the PR is opened (`/pr`): this branch also carries PAY-1 (payout schedule), the PWA
+      guide, a `core/ui` reformat and a slash-command change. List every commit under its
+      requirement ID in the description (review finding #8; no history rewrite).
+- [ ] `docs/polls-progress.md` is still a per-module tracker with its own pending boxes. Everything
+      above replaces them; delete or shrink it to a done-log once you agree (review finding #11).
+- [ ] Review findings you decided to leave: #9 (the `!` on `body.showResults` in `updatePoll`, kept
+      as is).
 
 ### Notifications and announcements (NOTIF-1 to 7, ORG-3)
 
@@ -422,7 +519,19 @@ Section 9 is the next step to build.
       requirement ID (BE-3). Both paths are hidden from `git status` by `.git/info/exclude`
       (checked 2026-12-03), so remove those two lines before adding the files.
 
-## 9. Next step: AUTH-3 profile API (not started, waiting for "Implement it")
+## 9. Next step: personal agenda API (AGD-1, 2, 3; AGD-5 dropped)
+
+**Where it is (2026-12-07):** the UI is built from the design on sample data (section 5,
+"Personal agenda"). Decided: agenda is separate from seat booking; no bookmark table; Google
+Calendar later, with OAuth.
+
+**Next:** design the `agenda_items` schema from the screens (user, session, position; unique on
+user + session; see the design's flow board: `GET /me/agenda`, `GET /me/sessions?from&to&q`,
+`POST /me/agenda`, `DELETE /me/agenda/:sessionId`, `PATCH /me/agenda/order`), then migration,
+repository, service, Zod, routes under `/api/me/...`, React Query hooks, wire the two pages (drop
+`agenda.sample.ts`, `agenda.preview.ts` and the Preview pickers), then a real `.ics`.
+
+## 10. Parked: AUTH-3 profile API (not planned yet; profile, avatar and password change wait)
 
 **Goal:** a signed-in user can read and change their own first name, last name, phone, city and
 postal code. Email and role stay out of this step.
@@ -520,5 +629,5 @@ the profile:
 profile page wired to the API (form, hook, loading, error and success states), then AUTH-8 page
 protection.
 
-**My verdict:** implement the AUTH-3 API and its tests now. The profile page is a separate step after
-it. Say "Implement it" to start.
+**Status:** parked on 2026-12-07 (profile, avatar and password change are not planned yet). The
+guide above stays valid; start it by saying "Implement it" when you want it.

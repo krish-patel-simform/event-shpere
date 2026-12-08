@@ -1,0 +1,25 @@
+/*
+ * The calendar of the Build page: the date picker's look (core/ui/date-picker.css, scoped to
+ * .date-picker) plus a small dot under every day that has sessions in the person's events.
+ */
+
+.agenda-has-sessions .rdp-day_button {
+  position: relative;
+}
+
+.agenda-has-sessions .rdp-day_button::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+  transform: translateX(-50%);
+}
+
+/* On the selected day the dot would vanish into the fill: make it light. */
+.agenda-has-sessions.rdp-selected .rdp-day_button::after {
+  background: var(--brand-foreground);
+}

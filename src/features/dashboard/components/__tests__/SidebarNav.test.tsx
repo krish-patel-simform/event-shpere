@@ -48,7 +48,7 @@ describe("SidebarNav", () => {
       "Speakers",
       "Browse venues",
       "My tickets",
-      "My schedule",
+      "My agenda",
       "Notifications",
       "Profile & settings",
     ]);
@@ -78,7 +78,7 @@ describe("SidebarNav", () => {
     renderNavFor("organizer", ["NOTIFICATION_VIEW", "PROFILE_VIEW"]);
 
     expect(links()).not.toContain("My tickets");
-    expect(links()).not.toContain("My schedule");
+    expect(links()).not.toContain("My agenda");
     expect(screen.queryByText("My activity")).not.toBeInTheDocument();
     expect(links()).toContain("Dashboard");
     // Admin links need admin permissions.

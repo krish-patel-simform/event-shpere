@@ -132,7 +132,7 @@ describe("SpeakerHome with the sample data", () => {
     expect(href("Prepare polls")).toMatch(
       /^\/speaker\/sessions\/[^/?]+\?tab=polls$/,
     );
-    expect(href("My schedule")).toBe("/my-schedule");
+    expect(href("My schedule")).toBe("/my-agenda");
     expect(href("View all")).toBe("/speaker/sessions");
     expect(href("Open profile")).toBe("/profile");
     expect(href("Upload")).toBe(`/speaker/sessions/${SESSION_ID}`);

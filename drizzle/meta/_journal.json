@@ -155,6 +155,20 @@
       "when": 1796292632720,
       "tag": "0021_polls",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796636779004,
+      "tag": "0022_agenda_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796712808505,
+      "tag": "0023_calendar_connections",
+      "breakpoints": true
     }
   ]
 }

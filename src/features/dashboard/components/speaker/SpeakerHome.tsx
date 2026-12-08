@@ -29,9 +29,7 @@ function SpeakerHero({ data, now }: { data: SpeakerHomeData; now: string }) {
         eyebrow={eyebrow}
         heading={heading}
         summary="You have no upcoming sessions."
-        actions={[
-          { label: "My schedule", href: "/my-schedule", style: "solid" },
-        ]}
+        actions={[{ label: "My schedule", href: "/my-agenda", style: "solid" }]}
       />
     );
   }
@@ -59,7 +57,7 @@ function SpeakerHero({ data, now }: { data: SpeakerHomeData; now: string }) {
           href: `/speaker/sessions/${nextSession.id}?tab=polls`,
           style: "outline",
         },
-        { label: "My schedule", href: "/my-schedule", style: "outline" },
+        { label: "My schedule", href: "/my-agenda", style: "outline" },
       ]}
       countdown={{
         startsAt: nextSession.startsAt,

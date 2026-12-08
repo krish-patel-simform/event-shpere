@@ -72,7 +72,7 @@ export function MyScheduleCard({
         `${schedule.eventTitle} · ${formatWeekdayDayMonth(schedule.day)}`
       }
       action={
-        <Link href="/my-schedule" className="text-sm font-semibold text-link">
+        <Link href="/my-agenda" className="text-sm font-semibold text-link">
           Full schedule
         </Link>
       }
