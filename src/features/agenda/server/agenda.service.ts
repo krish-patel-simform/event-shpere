@@ -100,6 +100,22 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     },
 
     /**
+     * What goes into the person's calendar: the first choice of every group of overlapping
+     * sessions. Backups and cancelled sessions are left out. It is the rule of the "Download
+     * calendar file" button (`exportableSessions`), so both always send the same sessions.
+     */
+    async listFirstChoices(actor: AgendaActor): Promise<AgendaItemDto[]> {
+      const at = now();
+      const rows = await repository.listAgenda(actor.id);
+      const items = rows.map((row) => toAgendaItemDto(row, at));
+      // The rows are already in agenda order, so that order is the rank inside a group.
+      return clashGroups(
+        items,
+        items.map((item) => item.id),
+      ).map((group) => group[0]);
+    },
+
+    /**
      * Puts a session in the agenda. `created` is false when it was already there (the item is
      * answered all the same). A draft session or event is a 404, as if it did not exist.
      */

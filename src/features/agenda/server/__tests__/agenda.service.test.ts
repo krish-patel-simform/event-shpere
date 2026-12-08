@@ -71,6 +71,40 @@ describe("agendaService.listAgenda", () => {
   });
 });
 
+describe("agendaService.listFirstChoices", () => {
+  it("answers the first choice of each clash group, so backups are left out", async () => {
+    const { service, repo } = setupAgendaService();
+    // The agenda order is the rank: A comes before B, so A is the first choice of their clash.
+    repo.listAgenda.mockResolvedValue([rowA, rowB, rowC]);
+
+    const items = await service.listFirstChoices(actor);
+
+    expect(items.map((item) => item.id)).toEqual([sessionA, sessionC]);
+    expect(repo.listAgenda).toHaveBeenCalledWith(userId);
+  });
+
+  it("follows the person's ranking when they put the other session first", async () => {
+    const { service, repo } = setupAgendaService();
+    repo.listAgenda.mockResolvedValue([rowB, rowA, rowC]);
+
+    const items = await service.listFirstChoices(actor);
+
+    expect(items.map((item) => item.id)).toEqual([sessionB, sessionC]);
+  });
+
+  it("leaves a cancelled session out", async () => {
+    const { service, repo } = setupAgendaService();
+    repo.listAgenda.mockResolvedValue([
+      { ...rowC, sessionStatus: "cancelled" },
+      rowA,
+    ]);
+
+    const items = await service.listFirstChoices(actor);
+
+    expect(items.map((item) => item.id)).toEqual([sessionA]);
+  });
+});
+
 describe("agendaService.addToAgenda", () => {
   it("adds a session and answers the item, created", async () => {
     const { service, repo } = setupAgendaService();
