@@ -1,12 +1,13 @@
-import { CalendarPlus, Download, WifiOff } from "lucide-react";
+import { Download, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { Button, buttonStyles, Card, SourceBadge } from "@/src/core/ui";
+import type { ReactNode } from "react";
+import { Button, buttonStyles, Card } from "@/src/core/ui";
 import type { AgendaStats } from "../types/agenda.types";
 
 /**
- * Right-hand column of My agenda: export, seats, and whether it works offline.
- * "Add to Google Calendar" needs a Google sign-in (OAuth), which comes later, so it is shown
- * switched off and marked Static. The .ics download works now.
+ * Right-hand column of My agenda: export, seats, and whether it works offline. The Google Calendar
+ * controls come in as `googleCalendar` (they talk to the API; this column only shows what it is
+ * given). The .ics download works without Google.
  */
 export function AgendaSidebar({
   stats,
@@ -15,6 +16,7 @@ export function AgendaSidebar({
   lastSynced,
   onDownloadIcs,
   ticketsHref,
+  googleCalendar,
 }: {
   stats: AgendaStats;
   /** How many sessions go into the calendar (first choices only). */
@@ -25,6 +27,8 @@ export function AgendaSidebar({
   lastSynced: string;
   onDownloadIcs: () => void;
   ticketsHref: string;
+  /** The Google Calendar controls; nothing is shown in their place when it is missing. */
+  googleCalendar?: ReactNode;
 }) {
   return (
     <aside
@@ -37,16 +41,7 @@ export function AgendaSidebar({
             Adds {exportCount} {exportCount === 1 ? "session" : "sessions"} to
             your calendar. Backups and cancelled sessions are left out.
           </p>
-          <div className="space-y-1.5">
-            <Button variant="secondary" fullWidth disabled>
-              <CalendarPlus aria-hidden="true" className="size-4" />
-              Add to Google Calendar
-            </Button>
-            <p className="flex items-center gap-2 text-xs text-muted">
-              <SourceBadge source="static" />
-              Needs a Google sign-in, coming later.
-            </p>
-          </div>
+          {googleCalendar}
           <Button
             variant="secondary"
             fullWidth

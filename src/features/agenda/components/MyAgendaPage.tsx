@@ -2,8 +2,9 @@
 
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, buttonStyles } from "@/src/core/ui";
+import { GoogleCalendarSection } from "../../calendar";
 import { useAddSessionToAgenda } from "../hooks/useAddSessionToAgenda";
 import { useGetMyAgenda } from "../hooks/useGetMyAgenda";
 import { useIsOnline } from "../hooks/useIsOnline";
@@ -108,6 +109,7 @@ export function MyAgendaPage({
             for (const ids of groups) await reorder.mutateAsync(ids);
           }}
           onExport={onExport}
+          googleCalendar={<GoogleCalendarSection />}
         />
       )}
     </div>
@@ -138,6 +140,7 @@ export function MyAgendaView({
   onRestore,
   onSaveOrder,
   onExport,
+  googleCalendar,
 }: {
   links: AgendaLinks;
   /** The whole agenda, in agenda order (a clash's first choice first). */
@@ -156,6 +159,8 @@ export function MyAgendaView({
   /** Saves the re-ranked clash groups (each: the ids of a whole group, first choice first). */
   onSaveOrder: (groups: string[][]) => Promise<void>;
   onExport: (ics: string) => void;
+  /** The Google Calendar controls for the export card (they call the API on their own). */
+  googleCalendar?: ReactNode;
 }) {
   const [selectedDate, setSelectedDate] = useState<string>();
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -433,6 +438,7 @@ export function MyAgendaView({
               lastSynced={formatClock(now)}
               onDownloadIcs={exportAgenda}
               ticketsHref={links.tickets}
+              googleCalendar={googleCalendar}
             />
           </div>
         </>

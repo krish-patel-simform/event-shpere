@@ -21,6 +21,9 @@ jest.mock("../../api/agenda-api.service", () => ({
 }));
 const api = jest.mocked(agendaApiService);
 
+// The Google Calendar section has its own tests (it reads the address and calls its own API).
+jest.mock("../../../calendar", () => ({ GoogleCalendarSection: () => null }));
+
 const links: AgendaLinks = { tickets: "/my-tickets", browseEvents: "/events" };
 
 type ViewProps = Partial<Parameters<typeof MyAgendaView>[0]>;
@@ -328,11 +331,20 @@ describe("MyAgendaView: export", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps Google Calendar switched off until sign-in with Google exists", () => {
+  it("shows the Google Calendar controls it is given, inside the export card", () => {
+    render(<Harness googleCalendar={<p>Google controls</p>} />);
+    const card = screen.getByRole("complementary", {
+      name: "Export, seats and offline use",
+    });
+    expect(within(card).getByText("Google controls")).toBeInTheDocument();
+  });
+
+  it("shows no Google Calendar button when none is given, and no 'coming later' badge", () => {
     render(<Harness />);
     expect(
-      screen.getByRole("button", { name: /Add to Google Calendar/ }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: /Google Calendar/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/coming later/)).not.toBeInTheDocument();
   });
 });
 
