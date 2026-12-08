@@ -14,7 +14,7 @@ export const AUTH_ROUTES = {
 /** Where a successful login lands. */
 export const AFTER_LOGIN_ROUTE = "/dashboard";
 
-/** Site pages shown in the shell footer. These pages do not exist yet. */
+/** Site pages shown in the shell footer. /privacy and /terms exist (features/legal); the other two do not yet. */
 export const SITE_ROUTES = {
   privacy: "/privacy",
   terms: "/terms",
