@@ -94,15 +94,15 @@ const envSchema = z.object({
     .optional(),
   // Google Calendar (OAuth). From Google Cloud Console → Google Auth Platform → Clients. Optional
   // so the app boots without them (CI, tests); the calendar service checks them when it runs.
-  GOOGLE_CLIENT_ID: z.string().trim().min(1).optional(),
-  GOOGLE_CLIENT_SECRET: z.string().trim().min(1).optional(),
+  GOOGLE_CLIENT_ID: z.string().trim().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
   // Must equal one of the redirect URIs of the OAuth client, character for character: locally
   // http://localhost:3000/api/google/callback, on Vercel https://<app>.vercel.app/api/google/callback.
-  GOOGLE_REDIRECT_URI: z.url().optional(),
+  GOOGLE_REDIRECT_URI: z.url(),
   // Encrypts the refresh token before it is saved: 32 random bytes (the encryption code checks the
   // length). Generate with: openssl rand -base64 32. Never change it once tokens are saved: they
   // could no longer be read. Use a different one in production.
-  GOOGLE_TOKEN_ENCRYPTION_KEY: z.string().trim().min(32).optional(),
+  GOOGLE_TOKEN_ENCRYPTION_KEY: z.string().trim().min(32),
 });
 
 const envSchemaParse = envSchema.safeParse(process.env);

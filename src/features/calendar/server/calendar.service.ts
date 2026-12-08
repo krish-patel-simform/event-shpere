@@ -19,6 +19,7 @@ import { toGoogleEvent } from "../utils/google-event";
 import {
   calendarRepository,
   type CalendarRepository,
+  type SyncedEventRow,
 } from "./calendar.repository";
 import {
   googleCalendarClient,
@@ -83,13 +84,18 @@ const RECONNECT_REQUIRED = () =>
  *
  * - startConnect: remembers a one-time attempt (state, nonce, PKCE secret) in Redis and gives the
  *   Google consent URL.
- * - completeConnect: checks the attempt is this user's and unused, swaps the code for tokens, and
- *   saves the encrypted refresh token. It ANSWERS with a result word instead of throwing, because
- *   the caller is a browser being redirected, not an API client.
+ * - completeConnect: the one method that takes no signed-in user. The person comes back from
+ *   Google in a plain browser navigation, where an expired 15-minute login cannot be renewed, so
+ *   the owner is read from the attempt itself: the one-time `state` that startConnect saved for a
+ *   signed-in user. It swaps the code for tokens and saves the encrypted refresh token for THAT
+ *   user. It ANSWERS with a result word instead of throwing, because the caller is a browser being
+ *   redirected, not an API client.
  * - syncAgenda: puts the first choice of every clash group that is not over into the person's
  *   Google Calendar. A session that is already there is updated, a new one is created, and one that
  *   is no longer a first choice (removed, demoted to a backup, cancelled) is deleted from Google.
  * - removeSyncedEvents: deletes every event we created, and forgets them. The agenda is untouched.
+ * - removeSessionEvents / removeEventEvents: after sessions left the agenda, delete just their
+ *   Google events (saved user + session -> Google event id). Best effort, never throws.
  * - disconnect: tells Google to forget the token, then removes our rows. It works even when Google
  *   cannot be reached or the token is already dead.
  */
@@ -148,6 +154,56 @@ export function createCalendarService(deps: CalendarServiceDeps) {
     }
   }
 
+  /**
+   * Deletes from Google the events behind `findRows` (the person's own synced rows) and forgets
+   * them. BEST EFFORT, and it never throws: the caller already changed the agenda, and Google being
+   * slow, down or disconnected must not turn that into an error. Whatever is not deleted here keeps
+   * its row, so the next Sync (it deletes every synced session that is no longer wanted) or
+   * "Remove events" finishes the job.
+   *
+   * - Nobody connected, or the session never synced: no row, so no Google call at all.
+   * - A sync or remove is running for this person: skipped, the same next Sync cleans up.
+   */
+  async function removeEventsBehind(
+    actor: CalendarActor,
+    findRows: () => Promise<SyncedEventRow[]>,
+  ): Promise<void> {
+    try {
+      const rows = await findRows();
+      if (rows.length === 0) return;
+      if (!(await syncLock.acquire(actor.id))) return;
+      try {
+        const accessToken = await openConnection(actor);
+        for (const row of rows) {
+          try {
+            await calendar.deleteEvent(
+              accessToken,
+              row.calendarId,
+              row.googleEventId,
+            );
+            await repository.deleteSyncedEvent(actor.id, row.sessionId);
+          } catch (error) {
+            reportFailure("[calendar] removing one event failed:", error);
+          }
+        }
+      } finally {
+        await syncLock.release(actor.id).catch(() => undefined);
+      }
+    } catch (error) {
+      // A connection Google refused (reconnect needed) or a Google outage is already known and,
+      // for the outage, already reported by openConnection: nothing more to say.
+      if (
+        !(error instanceof ConflictError) &&
+        !(error instanceof ServiceUnavailableError)
+      ) {
+        reportFailure(
+          "[calendar] removing events after an agenda change failed:",
+          error,
+        );
+      }
+    }
+  }
+
   return {
     async startConnect(actor: CalendarActor): Promise<ConnectUrlDto> {
       const checks = google.createChecks();
@@ -161,16 +217,22 @@ export function createCalendarService(deps: CalendarServiceDeps) {
 
     async completeConnect(
       params: URLSearchParams,
-      actor: CalendarActor,
     ): Promise<CalendarCallbackResult> {
       const query = googleCallbackQuery.safeParse(
         Object.fromEntries(params.entries()),
       );
       if (!query.success || !query.data.state) return "failed";
 
-      // Used once: whatever happens next, this state cannot be replayed.
-      const attempt = await stateStore.consume(query.data.state);
-      if (!attempt || attempt.userId !== actor.id) return "failed";
+      // Used once: whatever happens next, this state cannot be replayed. An unknown, expired or
+      // already used state is not an attempt we started, so nothing is saved for anybody.
+      let attempt;
+      try {
+        attempt = await stateStore.consume(query.data.state);
+      } catch (error) {
+        reportFailure("[calendar] reading the connect attempt failed:", error);
+        return "failed";
+      }
+      if (!attempt) return "failed";
 
       // The person pressed "Cancel" on Google's screen.
       if (query.data.error) return "denied";
@@ -189,7 +251,8 @@ export function createCalendarService(deps: CalendarServiceDeps) {
           return "no_calendar_access";
         }
         await repository.saveConnection({
-          userId: actor.id,
+          // The owner of the attempt: only a signed-in user could have started it.
+          userId: attempt.userId,
           googleEmail: grant.email,
           refreshTokenEncrypted: crypto.encrypt(grant.refreshToken),
           scope: grant.scope,
@@ -338,6 +401,28 @@ export function createCalendarService(deps: CalendarServiceDeps) {
         }
         return result;
       });
+    },
+
+    /**
+     * Called after the person's sessions left their agenda (removed by them, or their seat was
+     * cancelled): deletes the Google events we made for exactly these sessions, found by the pair
+     * (user from the login, session id) -> the saved Google event id. Never throws and is quick
+     * when there is nothing to delete. See removeEventsBehind.
+     */
+    removeSessionEvents(
+      actor: CalendarActor,
+      sessionIds: string[],
+    ): Promise<void> {
+      return removeEventsBehind(actor, () =>
+        repository.listSyncedEventsOfSessions(actor.id, sessionIds),
+      );
+    },
+
+    /** The same for a cancelled ticket: every session of the event left the agenda. */
+    removeEventEvents(actor: CalendarActor, eventId: string): Promise<void> {
+      return removeEventsBehind(actor, () =>
+        repository.listSyncedEventsOfEvent(actor.id, eventId),
+      );
     },
 
     /** Disconnecting twice is not an error: with no connection there is nothing to do. */

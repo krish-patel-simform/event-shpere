@@ -104,7 +104,6 @@ describe("calendarService.completeConnect", () => {
 
     const result = await service.completeConnect(
       callback("code=abc&state=state-1"),
-      actor,
     );
 
     expect(result).toBe("connected");
@@ -125,7 +124,6 @@ describe("calendarService.completeConnect", () => {
 
     const result = await service.completeConnect(
       callback("error=access_denied&state=state-1"),
-      actor,
     );
 
     expect(result).toBe("denied");
@@ -137,21 +135,21 @@ describe("calendarService.completeConnect", () => {
   it("fails when there is no state, or the state is unknown, expired or already used", async () => {
     const { service, repo, stateStore, google } = setup();
 
-    expect(await service.completeConnect(callback("code=abc"), actor)).toBe(
-      "failed",
-    );
+    expect(await service.completeConnect(callback("code=abc"))).toBe("failed");
 
     stateStore.consume.mockResolvedValue(undefined);
     expect(
-      await service.completeConnect(callback("code=abc&state=forged"), actor),
+      await service.completeConnect(callback("code=abc&state=forged")),
     ).toBe("failed");
 
     expect(google.exchangeCode).not.toHaveBeenCalled();
     expect(repo.saveConnection).not.toHaveBeenCalled();
   });
 
-  it("fails when the attempt was started by another user", async () => {
-    const { service, repo, stateStore, google } = setup();
+  it("needs no login: the connection goes to the user who started the attempt", async () => {
+    const { service, repo, stateStore } = setup();
+    // The login may have expired while the person was on Google's screen. The owner is the one
+    // saved with the state, so that is who gets the connection, nobody else.
     stateStore.consume.mockResolvedValue({
       userId: otherUserId,
       nonce: "nonce-1",
@@ -160,7 +158,40 @@ describe("calendarService.completeConnect", () => {
 
     const result = await service.completeConnect(
       callback("code=abc&state=state-1"),
-      actor,
+    );
+
+    expect(result).toBe("connected");
+    expect(repo.saveConnection).toHaveBeenCalledTimes(1);
+    expect(repo.saveConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: otherUserId }),
+    );
+  });
+
+  it("uses a state only once", async () => {
+    const { service, repo, stateStore } = setup();
+    stateStore.consume
+      .mockResolvedValueOnce({
+        userId,
+        nonce: "nonce-1",
+        codeVerifier: "verifier-1",
+      })
+      .mockResolvedValueOnce(undefined);
+
+    expect(
+      await service.completeConnect(callback("code=abc&state=state-1")),
+    ).toBe("connected");
+    expect(
+      await service.completeConnect(callback("code=abc&state=state-1")),
+    ).toBe("failed");
+    expect(repo.saveConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers failed, never throws, when the attempt cannot be read (Redis down)", async () => {
+    const { service, repo, stateStore, google } = setup();
+    stateStore.consume.mockRejectedValue(new Error("redis down"));
+
+    const result = await service.completeConnect(
+      callback("code=abc&state=state-1"),
     );
 
     expect(result).toBe("failed");
@@ -170,10 +201,7 @@ describe("calendarService.completeConnect", () => {
 
   it("fails when Google sends no code", async () => {
     const { service, repo } = setup();
-    const result = await service.completeConnect(
-      callback("state=state-1"),
-      actor,
-    );
+    const result = await service.completeConnect(callback("state=state-1"));
     expect(result).toBe("failed");
     expect(repo.saveConnection).not.toHaveBeenCalled();
   });
@@ -187,7 +215,7 @@ describe("calendarService.completeConnect", () => {
       scope: OK_SCOPE,
     });
     expect(
-      await service.completeConnect(callback("code=a&state=state-1"), actor),
+      await service.completeConnect(callback("code=a&state=state-1")),
     ).toBe("failed");
 
     google.exchangeCode.mockResolvedValueOnce({
@@ -196,7 +224,7 @@ describe("calendarService.completeConnect", () => {
       scope: OK_SCOPE,
     });
     expect(
-      await service.completeConnect(callback("code=a&state=state-1"), actor),
+      await service.completeConnect(callback("code=a&state=state-1")),
     ).toBe("failed");
 
     expect(repo.saveConnection).not.toHaveBeenCalled();
@@ -212,7 +240,6 @@ describe("calendarService.completeConnect", () => {
 
     const result = await service.completeConnect(
       callback("code=a&state=state-1"),
-      actor,
     );
 
     expect(result).toBe("no_calendar_access");
@@ -225,7 +252,6 @@ describe("calendarService.completeConnect", () => {
 
     const result = await service.completeConnect(
       callback("code=a&state=state-1"),
-      actor,
     );
 
     expect(result).toBe("failed");

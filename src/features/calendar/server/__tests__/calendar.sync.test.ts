@@ -56,6 +56,12 @@ function setup() {
     })),
     markNeedsReconnect: jest.fn(),
     listSyncedEvents: jest.fn(async () => [] as ReturnType<typeof synced>[]),
+    listSyncedEventsOfSessions: jest.fn(
+      async () => [] as ReturnType<typeof synced>[],
+    ),
+    listSyncedEventsOfEvent: jest.fn(
+      async () => [] as ReturnType<typeof synced>[],
+    ),
     saveSyncedEvent: jest.fn(),
     deleteSyncedEvent: jest.fn(),
     findVenueLines: jest.fn(async () => new Map<string, string>()),
@@ -377,5 +383,143 @@ describe("calendarService.removeSyncedEvents", () => {
     await expect(service.removeSyncedEvents(actor)).rejects.toMatchObject({
       code: "GOOGLE_NOT_CONNECTED",
     });
+  });
+});
+
+describe("calendarService.removeSessionEvents: after a session left the agenda", () => {
+  it("deletes that session's Google event, found by the saved pair (user, session), and forgets it", async () => {
+    const { service, repo, calendar, google } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([synced("s1")]);
+
+    await service.removeSessionEvents(actor, ["s1"]);
+
+    expect(repo.listSyncedEventsOfSessions).toHaveBeenCalledWith(userId, [
+      "s1",
+    ]);
+    expect(google.refreshAccessToken).toHaveBeenCalledWith("1//refresh");
+    expect(calendar.deleteEvent).toHaveBeenCalledWith(
+      "access-token",
+      "primary",
+      "g-s1",
+    );
+    expect(repo.deleteSyncedEvent).toHaveBeenCalledWith(userId, "s1");
+  });
+
+  it("does not touch Google at all when the session was never synced (not connected, or never pressed Sync)", async () => {
+    const { service, repo, calendar, google, syncLock } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([]);
+
+    await service.removeSessionEvents(actor, ["s1"]);
+
+    expect(syncLock.acquire).not.toHaveBeenCalled();
+    expect(google.refreshAccessToken).not.toHaveBeenCalled();
+    expect(calendar.deleteEvent).not.toHaveBeenCalled();
+  });
+
+  it("keeps the row when Google refuses, so the next Sync finishes the job; and never throws", async () => {
+    const { service, repo, calendar } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([synced("s1")]);
+    calendar.deleteEvent.mockRejectedValue(new Error("google down"));
+
+    await expect(
+      service.removeSessionEvents(actor, ["s1"]),
+    ).resolves.toBeUndefined();
+    expect(repo.deleteSyncedEvent).not.toHaveBeenCalled();
+  });
+
+  it("goes on with the other sessions when one delete fails", async () => {
+    const { service, repo, calendar } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([
+      synced("s1"),
+      synced("s2"),
+    ]);
+    calendar.deleteEvent
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(undefined);
+
+    await service.removeSessionEvents(actor, ["s1", "s2"]);
+
+    expect(repo.deleteSyncedEvent).toHaveBeenCalledTimes(1);
+    expect(repo.deleteSyncedEvent).toHaveBeenCalledWith(userId, "s2");
+  });
+
+  it("does nothing, quietly, while a sync or remove of this person is running", async () => {
+    const { service, repo, calendar, syncLock } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([synced("s1")]);
+    syncLock.acquire.mockResolvedValue(false);
+
+    await expect(
+      service.removeSessionEvents(actor, ["s1"]),
+    ).resolves.toBeUndefined();
+    expect(calendar.deleteEvent).not.toHaveBeenCalled();
+    expect(repo.deleteSyncedEvent).not.toHaveBeenCalled();
+    // It never took the lock, so it must not release someone else's.
+    expect(syncLock.release).not.toHaveBeenCalled();
+  });
+
+  it("never throws when the connection is dead (needs a reconnect), and keeps the rows", async () => {
+    const { service, repo, calendar } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([synced("s1")]);
+    repo.findConnection.mockResolvedValue({
+      userId,
+      status: "needs_reconnect",
+      refreshTokenEncrypted: "enc(1//refresh)",
+    } as never);
+
+    await expect(
+      service.removeSessionEvents(actor, ["s1"]),
+    ).resolves.toBeUndefined();
+    expect(calendar.deleteEvent).not.toHaveBeenCalled();
+    expect(repo.deleteSyncedEvent).not.toHaveBeenCalled();
+  });
+
+  it("releases the lock whatever happens", async () => {
+    const { service, repo, calendar, syncLock } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([synced("s1")]);
+    calendar.deleteEvent.mockRejectedValue(new Error("boom"));
+
+    await service.removeSessionEvents(actor, ["s1"]);
+
+    expect(syncLock.release).toHaveBeenCalledWith(userId);
+  });
+
+  it("treats an event already deleted in Google as done (the client absorbs 404/410)", async () => {
+    const { service, repo, calendar } = setup();
+    repo.listSyncedEventsOfSessions.mockResolvedValue([synced("s1")]);
+    // deleteEvent resolves for a gone event (see google-calendar.client): the row must go.
+    calendar.deleteEvent.mockResolvedValue(undefined);
+
+    await service.removeSessionEvents(actor, ["s1"]);
+
+    expect(repo.deleteSyncedEvent).toHaveBeenCalledWith(userId, "s1");
+  });
+});
+
+describe("calendarService.removeEventEvents: after a ticket was cancelled", () => {
+  it("deletes the Google events of every session of that event for this person", async () => {
+    const { service, repo, calendar } = setup();
+    repo.listSyncedEventsOfEvent.mockResolvedValue([
+      synced("s1"),
+      synced("s2"),
+    ]);
+
+    await service.removeEventEvents(actor, "event-1");
+
+    expect(repo.listSyncedEventsOfEvent).toHaveBeenCalledWith(
+      userId,
+      "event-1",
+    );
+    expect(calendar.deleteEvent).toHaveBeenCalledTimes(2);
+    expect(repo.deleteSyncedEvent).toHaveBeenCalledWith(userId, "s1");
+    expect(repo.deleteSyncedEvent).toHaveBeenCalledWith(userId, "s2");
+  });
+
+  it("does not touch Google when none of the event's sessions were synced", async () => {
+    const { service, repo, google } = setup();
+    repo.listSyncedEventsOfEvent.mockResolvedValue([]);
+
+    await service.removeEventEvents(actor, "event-1");
+
+    expect(google.refreshAccessToken).not.toHaveBeenCalled();
   });
 });

@@ -357,7 +357,7 @@ describe("MyAgendaView: states", () => {
     }
   });
 
-  it("lets only sessions with a seat be changed, and says which ones have none", () => {
+  it("says which sessions have no seat, and still lets them be removed", () => {
     render(
       <Harness
         initial={agendaSessions.map((s) =>
@@ -365,18 +365,17 @@ describe("MyAgendaView: states", () => {
         )}
       />,
     );
-    expect(
-      screen.getByText("Book a seat to change these sessions"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("No seat in these sessions")).toBeInTheDocument();
     expect(
       screen.getByText(/You hold no seat in Micro-frontends in Practice/),
     ).toBeInTheDocument();
-    // Without a seat it cannot be removed; with one it can.
+    // Without a seat it can still be removed: otherwise it would stay in its clash group and make
+    // every reorder of that group fail.
     expect(
       screen.getByRole("button", {
         name: "Remove Micro-frontends in Practice from my agenda",
       }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     expect(
       screen.getByRole("button", {
         name: "Remove Opening Keynote: The State of Product Engineering from my agenda",

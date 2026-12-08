@@ -141,14 +141,14 @@ export function SavingNotice() {
 }
 
 /**
- * Sessions of the agenda the person holds no seat in (the seat was cancelled): they stay visible,
- * but only a session with a seat can be changed.
+ * Sessions of the agenda the person holds no seat in (the seat was cancelled): they stay visible.
+ * Ranking and moving need a seat; removing does not, so the banner says both ways out.
  */
 export function NoSeatBanner({ sessionTitles }: { sessionTitles: string[] }) {
   return (
-    <Alert tone="info" title="Book a seat to change these sessions">
-      You hold no seat in {sessionTitles.join(", ")}. Your agenda can only be
-      changed for sessions you have a seat in.
+    <Alert tone="info" title="No seat in these sessions">
+      You hold no seat in {sessionTitles.join(", ")}. Book a seat to rank them,
+      or remove them from your agenda.
     </Alert>
   );
 }

@@ -23,6 +23,10 @@ import { createRegistrationService } from "../server/registration.service";
 jest.mock("../../events/server", () => ({}));
 // Same for the payments feature's server entry (the seat hold): tests inject a fake `paymentHolds`.
 jest.mock("../../payments/server", () => ({}));
+// And for the agenda feature's server entry: tests inject a fake `agenda`.
+jest.mock("../../agenda/server", () => ({}));
+// And the calendar feature's server entry (Google Calendar): tests inject a fake `calendar`.
+jest.mock("../../calendar/server", () => ({}));
 
 // The service file builds its real instance on import, which reads the env settings. Tests build
 // their own service and pass the values in, so the real env is never loaded or validated.
@@ -367,11 +371,25 @@ export function setupRegistrationService(
     }),
   };
 
+  // The person's agenda (agenda feature): a cancelled seat or ticket drops its sessions from it.
+  const agenda = {
+    dropSessionAfterSeatCancel: jest.fn().mockResolvedValue(undefined),
+    dropEventSessionsAfterTicketCancel: jest.fn().mockResolvedValue(undefined),
+  };
+
+  // The person's Google Calendar (calendar feature): events of sessions that left the agenda.
+  const calendar = {
+    removeSessionEvents: jest.fn().mockResolvedValue(undefined),
+    removeEventEvents: jest.fn().mockResolvedValue(undefined),
+  };
+
   const service = createRegistrationService({
     registrationRepository: repo as unknown as RegistrationRepository,
     eventAccess,
     paymentHolds,
     paymentRefunds,
+    agenda,
+    calendar,
     now: () => now,
     newTicketCode,
     checkInOpensHoursBefore: options.checkInOpensHoursBefore,
@@ -386,5 +404,7 @@ export function setupRegistrationService(
     eventAccess,
     paymentHolds,
     paymentRefunds,
+    agenda,
+    calendar,
   };
 }

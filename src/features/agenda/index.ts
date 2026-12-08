@@ -2,6 +2,9 @@
 export { AddToAgendaButton } from "./components/AddToAgendaButton";
 export { BuildAgendaPage } from "./components/BuildAgendaPage";
 export { MyAgendaPage } from "./components/MyAgendaPage";
+// Other features call this after they change something the agenda shows (a cancelled seat or
+// ticket drops its sessions from the agenda on the server).
+export { invalidateAgenda } from "./hooks/agenda-cache";
 export { AGENDA_ROUTES } from "./routes";
 export {
   addToAgendaBody,

@@ -224,14 +224,14 @@ export function MyAgendaView({
   const exportable = exportableSessions(agenda, agendaIds);
   const clashes = clashGroups(agenda, agendaIds).filter((g) => g.length > 1);
 
-  // A session can be changed only with a seat in it (the server checks the same), and not while
-  // another change is on its way.
+  // Nothing changes while offline, while another change is on its way, or once the event is over.
+  const isPaused = (session: AgendaSession) =>
+    offline || isSaving || savingOrder || session.eventEnded;
+  // Ranking and moving need a seat in the session (the server checks the same). Removing does
+  // not: a session whose seat is gone must stay removable, or it would sit in its clash group and
+  // make every reorder of that group fail.
   const isReadOnly = (session: AgendaSession) =>
-    offline ||
-    isSaving ||
-    savingOrder ||
-    session.eventEnded ||
-    session.seat !== "booked";
+    isPaused(session) || session.seat !== "booked";
   const endedTitles = [
     ...new Set(dayAgenda.filter((s) => s.eventEnded).map((s) => s.eventTitle)),
   ];
@@ -279,6 +279,7 @@ export function MyAgendaView({
   const actions: CardActions = {
     registered: (session) => session.eventRegistered,
     readOnly: isReadOnly,
+    removeDisabled: isPaused,
     bookSeatPaused: (session) => offline || isSaving || session.eventEnded,
     eventTitle: (session) => session.eventTitle,
     onRemove: remove,

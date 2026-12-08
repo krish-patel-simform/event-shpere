@@ -247,17 +247,14 @@ describe("agendaService.removeFromAgenda", () => {
     expect(repo.deleteItem).not.toHaveBeenCalled();
   });
 
-  it("is a 409 SESSION_REGISTRATION_REQUIRED when the seat is gone (cancelled), and deletes nothing", async () => {
+  it("still removes a session whose seat is gone (cancelled): a leftover row must never be stuck as the first choice", async () => {
     const { service, repo } = setupAgendaService();
     repo.findAgendaItem.mockResolvedValue({ ...rowA, myBooked: false });
 
     await expect(
       service.removeFromAgenda(sessionA, actor),
-    ).rejects.toMatchObject({
-      status: 409,
-      code: "SESSION_REGISTRATION_REQUIRED",
-    });
-    expect(repo.deleteItem).not.toHaveBeenCalled();
+    ).resolves.toBeUndefined();
+    expect(repo.deleteItem).toHaveBeenCalledWith(userId, sessionA);
   });
 
   it("still lets someone remove a cancelled session", async () => {
@@ -271,6 +268,36 @@ describe("agendaService.removeFromAgenda", () => {
       service.removeFromAgenda(sessionA, actor),
     ).resolves.toBeUndefined();
     expect(repo.deleteItem).toHaveBeenCalled();
+  });
+});
+
+describe("agendaService.dropSessionAfterSeatCancel", () => {
+  it("deletes the pair inside the caller's transaction (the user from the caller, the session given)", async () => {
+    const { service, repo, tx } = setupAgendaService();
+
+    await service.dropSessionAfterSeatCancel(sessionA, actor, tx);
+
+    expect(repo.deleteItem).toHaveBeenCalledTimes(1);
+    expect(repo.deleteItem).toHaveBeenCalledWith(userId, sessionA, tx);
+  });
+
+  it("is not an error when the session was not in the agenda", async () => {
+    const { service, repo, tx } = setupAgendaService();
+    repo.deleteItem.mockResolvedValue(false);
+
+    await expect(
+      service.dropSessionAfterSeatCancel(sessionA, actor, tx),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("agendaService.dropEventSessionsAfterTicketCancel", () => {
+  it("deletes every session of the event for this user, inside the caller's transaction", async () => {
+    const { service, repo, tx } = setupAgendaService();
+
+    await service.dropEventSessionsAfterTicketCancel("event-1", actor, tx);
+
+    expect(repo.deleteItemsOfEvent).toHaveBeenCalledWith(userId, "event-1", tx);
   });
 });
 

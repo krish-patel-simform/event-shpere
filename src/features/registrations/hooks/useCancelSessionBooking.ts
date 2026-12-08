@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ApiError } from "../../../core/api-client/base-api.service";
+import { invalidateAgenda } from "../../agenda";
 import { registrationApiService } from "../api/registration-api.service";
 import type { SessionBookingDto } from "../schemas/registrations.schemas";
 import {
@@ -25,6 +26,8 @@ export function useCancelSessionBooking(eventId: string, sessionId: string) {
       return Promise.all([
         setSessionBooked(queryClient, eventId, sessionId, false),
         invalidateMyTickets(queryClient),
+        // The server also took the session out of the agenda with the seat.
+        invalidateAgenda(queryClient),
       ]);
     },
     onError: (error) => {

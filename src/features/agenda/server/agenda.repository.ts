@@ -319,9 +319,16 @@ export const agendaRepository = {
     return rows.length > 0;
   },
 
-  /** Takes a session out of the person's agenda. True when a row was removed. */
-  async deleteItem(userId: string, sessionId: string): Promise<boolean> {
-    const rows = await db
+  /**
+   * Takes a session out of the person's agenda. True when a row was removed. Pass `tx` to do it
+   * inside the caller's transaction (a seat cancel drops the row together with the seat).
+   */
+  async deleteItem(
+    userId: string,
+    sessionId: string,
+    tx?: DbTransaction,
+  ): Promise<boolean> {
+    const rows = await (tx ?? db)
       .delete(agendaItemsTable)
       .where(
         and(
@@ -331,6 +338,34 @@ export const agendaRepository = {
       )
       .returning({ sessionId: agendaItemsTable.sessionId });
     return rows.length > 0;
+  },
+
+  /**
+   * Takes every session of one event out of the person's agenda, inside the caller's transaction
+   * (cancelling the ticket cancels every seat of the event, so none of its sessions can stay
+   * planned). Returns how many rows went.
+   */
+  async deleteItemsOfEvent(
+    userId: string,
+    eventId: string,
+    tx: DbTransaction,
+  ): Promise<number> {
+    const rows = await tx
+      .delete(agendaItemsTable)
+      .where(
+        and(
+          eq(agendaItemsTable.userId, userId),
+          inArray(
+            agendaItemsTable.sessionId,
+            tx
+              .select({ id: sessionsTable.id })
+              .from(sessionsTable)
+              .where(eq(sessionsTable.eventId, eventId)),
+          ),
+        ),
+      )
+      .returning({ sessionId: agendaItemsTable.sessionId });
+    return rows.length;
   },
 
   /**

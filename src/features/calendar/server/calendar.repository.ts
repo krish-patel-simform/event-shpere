@@ -99,6 +99,45 @@ export const calendarRepository = {
       .where(eq(calendarSyncedEventsTable.userId, userId));
   },
 
+  /** The synced rows of these sessions only (the person's own): which Google event each one is. */
+  async listSyncedEventsOfSessions(
+    userId: string,
+    sessionIds: string[],
+  ): Promise<SyncedEventRow[]> {
+    if (sessionIds.length === 0) return [];
+    return db
+      .select()
+      .from(calendarSyncedEventsTable)
+      .where(
+        and(
+          eq(calendarSyncedEventsTable.userId, userId),
+          inArray(calendarSyncedEventsTable.sessionId, sessionIds),
+        ),
+      );
+  },
+
+  /** The synced rows of every session of one event (the person's own). */
+  async listSyncedEventsOfEvent(
+    userId: string,
+    eventId: string,
+  ): Promise<SyncedEventRow[]> {
+    return db
+      .select()
+      .from(calendarSyncedEventsTable)
+      .where(
+        and(
+          eq(calendarSyncedEventsTable.userId, userId),
+          inArray(
+            calendarSyncedEventsTable.sessionId,
+            db
+              .select({ id: sessionsTable.id })
+              .from(sessionsTable)
+              .where(eq(sessionsTable.eventId, eventId)),
+          ),
+        ),
+      );
+  },
+
   /**
    * Remembers which Google event belongs to a session. Saving again (an event that was created
    * anew after the person deleted it in Google) replaces the id and refreshes `synced_at`.

@@ -70,6 +70,72 @@ describe("registrationService.cancelSessionBooking", () => {
       });
     });
 
+    it("takes the session out of the person's agenda in the same transaction, so it cannot stay their first choice without a seat", async () => {
+      const { service, agenda, tx } = setupBooked();
+
+      await service.cancelSessionBooking(eventId, sessionId, actor);
+
+      expect(agenda.dropSessionAfterSeatCancel).toHaveBeenCalledTimes(1);
+      expect(agenda.dropSessionAfterSeatCancel).toHaveBeenCalledWith(
+        sessionId,
+        actor,
+        tx,
+      );
+    });
+
+    it("then deletes that session's Google Calendar event, after the transaction (never inside it)", async () => {
+      const { service, repo, calendar } = setupBooked();
+      const finished = jest.fn();
+      repo.transaction.mockImplementationOnce(async (work) => {
+        const out = await work({} as never);
+        finished();
+        return out;
+      });
+
+      await service.cancelSessionBooking(eventId, sessionId, actor);
+
+      expect(calendar.removeSessionEvents).toHaveBeenCalledWith(actor, [
+        sessionId,
+      ]);
+      expect(finished.mock.invocationCallOrder[0]).toBeLessThan(
+        calendar.removeSessionEvents.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("leaves Google alone when the cancel is refused or the seat was already cancelled", async () => {
+      const refused = setupRegistrationService();
+      refused.repo.findSessionBooking.mockResolvedValue(pendingBooking);
+      await refused.service
+        .cancelSessionBooking(eventId, sessionId, actor)
+        .catch(() => undefined);
+      expect(refused.calendar.removeSessionEvents).not.toHaveBeenCalled();
+
+      const twice = setupRegistrationService();
+      twice.repo.findSessionBooking.mockResolvedValue(cancelledBooking);
+      await twice.service.cancelSessionBooking(eventId, sessionId, actor);
+      expect(twice.calendar.removeSessionEvents).not.toHaveBeenCalled();
+    });
+
+    it("leaves the agenda alone when the cancel is refused", async () => {
+      const { service, repo, agenda } = setupRegistrationService();
+      repo.findSessionBooking.mockResolvedValue(pendingBooking);
+
+      await service
+        .cancelSessionBooking(eventId, sessionId, actor)
+        .catch(() => undefined);
+
+      expect(agenda.dropSessionAfterSeatCancel).not.toHaveBeenCalled();
+    });
+
+    it("does not touch the agenda again when the seat was already cancelled", async () => {
+      const { service, repo, agenda } = setupRegistrationService();
+      repo.findSessionBooking.mockResolvedValue(cancelledBooking);
+
+      await service.cancelSessionBooking(eventId, sessionId, actor);
+
+      expect(agenda.dropSessionAfterSeatCancel).not.toHaveBeenCalled();
+    });
+
     it("looks the session up in THIS event, under the event lock", async () => {
       const { service, repo, tx } = setupBooked();
 

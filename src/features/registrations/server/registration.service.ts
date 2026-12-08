@@ -15,6 +15,8 @@ import type {
   Refund,
   SessionRegistration,
 } from "../../../db/schemas";
+import { agendaService, type AgendaService } from "../../agenda/server";
+import { calendarService, type CalendarService } from "../../calendar/server";
 import {
   eventAccess,
   type EventAccess,
@@ -94,6 +96,20 @@ export type RegistrationServiceDeps = {
    * debt is written inside the cancel's transaction, and sent to Stripe after it commits.
    */
   paymentRefunds: Pick<PaymentRefundService, "queueUserCancel" | "sendRefunds">;
+  /**
+   * The person's agenda (the agenda feature): a cancelled seat or ticket takes its sessions out of
+   * it, inside the cancel's transaction, so a session without a seat can never stay planned.
+   */
+  agenda: Pick<
+    AgendaService,
+    "dropSessionAfterSeatCancel" | "dropEventSessionsAfterTicketCancel"
+  >;
+  /**
+   * The person's Google Calendar (the calendar feature): the sessions that left the agenda with a
+   * cancelled seat or ticket have their Google events deleted, after the cancel commits. Best
+   * effort, never throws.
+   */
+  calendar: Pick<CalendarService, "removeSessionEvents" | "removeEventEvents">;
   now?: () => Date;
   newTicketCode?: () => string;
   /** How many hours before the start check-in opens. Default 6. */
@@ -137,6 +153,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
   const repo = deps.registrationRepository;
   const paymentHolds = deps.paymentHolds;
   const paymentRefunds = deps.paymentRefunds;
+  const agenda = deps.agenda;
+  const calendar = deps.calendar;
   const now = deps.now ?? (() => new Date());
   const newTicketCode = deps.newTicketCode ?? generateTicketCode;
   const checkInOpensHoursBefore =
@@ -1041,6 +1059,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       const at = now();
       // The refund this cancel owes (a paid seat): inserted inside the transaction, sent after it.
       let owed: Refund[] = [];
+      // True once THIS call cancelled the seat (not when it was already cancelled).
+      let seatCancelled = false;
 
       const result = await repo.transaction(async (tx) => {
         // The same lock as registering and booking: a cancel waits for them and they for it.
@@ -1096,6 +1116,10 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
             "Your booking changed while you were cancelling. Reload and try again",
           );
         }
+        // No seat, no place in the plan: the session leaves the agenda with the seat, so it cannot
+        // stay the first choice of its clash group (or of the Google Calendar) without one.
+        await agenda.dropSessionAfterSeatCancel(sessionId, actor, tx);
+        seatCancelled = true;
         // A seat that was PAID for owes the buyer the seat's price back (the platform fee stays).
         // The debt is written in this same transaction, so the cancel can never lose its refund;
         // Stripe is called after the commit.
@@ -1115,6 +1139,9 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       if (owed.length > 0) {
         await paymentRefunds.sendRefunds(owed.map((refund) => refund.id));
       }
+      // The session left the agenda with the seat, so its Google Calendar event goes too (after
+      // the commit: Google is never called while the database holds a lock). Never throws.
+      if (seatCancelled) await calendar.removeSessionEvents(actor, [sessionId]);
       return result;
     },
 
@@ -1135,6 +1162,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       // The refunds this cancel owes (the ticket and its paid seats): inserted inside the
       // transaction, sent after it commits.
       let owed: Refund[] = [];
+      // True once THIS call cancelled the ticket (not when it was already cancelled).
+      let ticketCancelled = false;
 
       const result = await repo.transaction(async (tx) => {
         // The same lock as registering: a cancel and a register for this event take turns.
@@ -1193,6 +1222,9 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           );
         }
         await repo.cancelSessionBookings(tx, eventId, actor.id, at);
+        // Every seat of the event went with the ticket, so its sessions leave the agenda too.
+        await agenda.dropEventSessionsAfterTicketCancel(eventId, actor, tx);
+        ticketCancelled = true;
         // A seat still being paid for must not outlive the ticket it needs.
         await repo.releaseSessionHolds(tx, eventId, actor.id, at);
 
@@ -1214,6 +1246,9 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       if (owed.length > 0) {
         await paymentRefunds.sendRefunds(owed.map((refund) => refund.id));
       }
+      // Every session of the event left the agenda with the ticket, so their Google Calendar
+      // events go too (after the commit; never throws).
+      if (ticketCancelled) await calendar.removeEventEvents(actor, eventId);
       return result;
     },
   };
@@ -1226,6 +1261,8 @@ export const registrationService = createRegistrationService({
   eventAccess,
   paymentHolds: paymentHoldService,
   paymentRefunds: paymentRefundService,
+  agenda: agendaService,
+  calendar: calendarService,
   checkInOpensHoursBefore: env.CHECK_IN_OPENS_HOURS_BEFORE,
   sessionCheckInOpensHoursBefore: env.SESSION_CHECK_IN_OPENS_HOURS_BEFORE,
 });

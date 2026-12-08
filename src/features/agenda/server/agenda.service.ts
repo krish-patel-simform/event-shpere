@@ -25,6 +25,7 @@ import {
   agendaRepository,
   type AgendaRepository,
   type AgendaSessionRow,
+  type DbTransaction,
 } from "./agenda.repository";
 
 /** Who is asking: the signed-in user from the access token. */
@@ -72,7 +73,10 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     }
   }
 
-  /** Every change needs a standing seat in the session (which already needs the event's ticket). */
+  /**
+   * Adding a session and ranking a clash group need a standing seat in the session (which already
+   * needs the event's ticket). Removing a session does not.
+   */
   function assertBooked(booked: boolean) {
     if (!booked) {
       throw new ConflictError(
@@ -158,17 +162,45 @@ export function createAgendaService(deps: AgendaServiceDeps) {
       return { item: toAgendaItemDto(row, at), created };
     },
 
-    /** Takes a session out of the agenda. 404 when it is not in it; 409 once its event has ended. */
+    /**
+     * Takes a session out of the agenda. 404 when it is not in it; 409 once its event has ended.
+     * It does NOT need a seat: a person whose seat is gone must still be able to clear the session
+     * from their plan (a leftover row would otherwise stay their first choice and block the
+     * sessions behind it).
+     */
     async removeFromAgenda(
       sessionId: string,
       actor: AgendaActor,
     ): Promise<void> {
       const row = await repository.findAgendaItem(actor.id, sessionId);
       if (!row) throw new NotFoundError(NOT_IN_AGENDA);
-      assertBooked(row.myBooked);
       assertEventNotEnded(row, now());
       const removed = await repository.deleteItem(actor.id, sessionId);
       if (!removed) throw new NotFoundError(NOT_IN_AGENDA);
+    },
+
+    /**
+     * Called by the registrations feature INSIDE its cancel transaction, when the person gives up
+     * their seat in a session: the session leaves their agenda with it, so it cannot stay the first
+     * choice of its clash group (and in their Google Calendar) while the seat is gone. Nothing
+     * happens when it was not in the agenda. `tx` is the caller's, so seat and row go together or
+     * not at all.
+     */
+    async dropSessionAfterSeatCancel(
+      sessionId: string,
+      actor: AgendaActor,
+      tx: DbTransaction,
+    ): Promise<void> {
+      await repository.deleteItem(actor.id, sessionId, tx);
+    },
+
+    /** The same for a cancelled ticket: every seat of the event goes, so every session of it leaves. */
+    async dropEventSessionsAfterTicketCancel(
+      eventId: string,
+      actor: AgendaActor,
+      tx: DbTransaction,
+    ): Promise<void> {
+      await repository.deleteItemsOfEvent(actor.id, eventId, tx);
     },
 
     /**

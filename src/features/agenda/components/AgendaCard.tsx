@@ -22,6 +22,12 @@ export type CardActions = {
    * on its way, or the person holds no seat in it (only a session with a seat can be changed).
    */
   readOnly?: (session: AgendaSession) => boolean;
+  /**
+   * Removing is paused (event over, offline, a change on its way). It is NOT paused by a missing
+   * seat: a session whose seat is gone must stay removable, or it would be stuck in a clash group
+   * and block the reorder of the sessions next to it. Defaults to `readOnly`.
+   */
+  removeDisabled?: (session: AgendaSession) => boolean;
   /** Booking a seat is paused (offline, event over, a change on its way). */
   bookSeatPaused?: (session: AgendaSession) => boolean;
   /** The title of the session's event, shown on the card. */
@@ -81,6 +87,7 @@ export function AgendaCard({
   const { onRemove } = actions;
   const registered = actions.registered(session);
   const readOnly = actions.readOnly?.(session) ?? false;
+  const removeDisabled = actions.removeDisabled?.(session) ?? readOnly;
   const eventTitle = actions.eventTitle?.(session);
   const seatBlockedReason = actions.seatBlockedReason?.(session);
   const overlapsWith = actions.overlapsWith?.(session);
@@ -116,9 +123,10 @@ export function AgendaCard({
           )}
         >
           {session.href && !session.cancelled ? (
-            <a href={session.href} className="text-link hover:underline">
+            // next/link, not <a>: a plain anchor reloads the whole page (and the app with it).
+            <Link href={session.href} className="text-link hover:underline">
               {session.title}
-            </a>
+            </Link>
           ) : (
             session.title
           )}
@@ -215,7 +223,7 @@ export function AgendaCard({
         {onRemove && (
           <button
             type="button"
-            disabled={readOnly}
+            disabled={removeDisabled}
             aria-label={`Remove ${session.title} from my agenda`}
             onClick={() => onRemove(session.id)}
             className="flex size-8 items-center justify-center rounded text-muted hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"

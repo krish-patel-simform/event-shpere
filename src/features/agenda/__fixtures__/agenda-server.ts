@@ -96,6 +96,7 @@ export function setupAgendaService() {
     findSessionContext: jest.fn().mockResolvedValue(context),
     insertItem: jest.fn().mockResolvedValue(true),
     deleteItem: jest.fn().mockResolvedValue(true),
+    deleteItemsOfEvent: jest.fn().mockResolvedValue(0),
     lockAgenda: jest.fn().mockResolvedValue(undefined),
     setPositions: jest.fn().mockResolvedValue(undefined),
     listPlannable: jest.fn().mockResolvedValue([]),

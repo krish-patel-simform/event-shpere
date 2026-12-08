@@ -1,6 +1,7 @@
 import { assertRateLimit } from "@/src/core/http/rate-limit";
 import { ConflictError, NotFoundError } from "@/src/core/http";
 import { agendaService } from "@/src/features/agenda/server";
+import { calendarService } from "@/src/features/calendar/server";
 import { SESSION_A } from "../../../../__fixtures__/agenda-dto";
 import {
   body,
@@ -16,7 +17,11 @@ import { DELETE } from "../route";
 jest.mock("@/src/features/agenda/server", () => ({
   agendaService: { removeFromAgenda: jest.fn() },
 }));
+jest.mock("@/src/features/calendar/server", () => ({
+  calendarService: { removeSessionEvents: jest.fn() },
+}));
 const service = jest.mocked(agendaService);
+const calendar = jest.mocked(calendarService);
 
 const path = (id: string) => `/api/me/agenda/${id}`;
 
@@ -24,6 +29,7 @@ beforeEach(() => {
   resetRouteMocks();
   signInAs(users.user);
   service.removeFromAgenda.mockResolvedValue(undefined);
+  calendar.removeSessionEvents.mockResolvedValue(undefined);
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -39,6 +45,31 @@ describe("DELETE /api/me/agenda/[sessionId]", () => {
       SESSION_A,
       users.user,
     );
+  });
+
+  it("then deletes that session's event from the user's Google Calendar (same user, same session)", async () => {
+    await call(DELETE, "DELETE", path(SESSION_A), {
+      params: { sessionId: SESSION_A },
+    });
+
+    expect(calendar.removeSessionEvents).toHaveBeenCalledWith(users.user, [
+      SESSION_A,
+    ]);
+    const [removed] = service.removeFromAgenda.mock.invocationCallOrder;
+    const [google] = calendar.removeSessionEvents.mock.invocationCallOrder;
+    expect(removed).toBeLessThan(google);
+  });
+
+  it("leaves Google alone when the agenda refused the removal", async () => {
+    service.removeFromAgenda.mockRejectedValue(
+      new NotFoundError("This session is not in your agenda"),
+    );
+
+    await call(DELETE, "DELETE", path(SESSION_A), {
+      params: { sessionId: SESSION_A },
+    });
+
+    expect(calendar.removeSessionEvents).not.toHaveBeenCalled();
   });
 
   it("refuses an id that is not a uuid (400) without asking the service", async () => {

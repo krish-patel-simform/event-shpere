@@ -59,6 +59,38 @@ describe("registrationService.cancelMyRegistration", () => {
       );
     });
 
+    it("takes every session of the event out of the person's agenda, in the same transaction", async () => {
+      const { service, agenda, tx } = setupHolder();
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(agenda.dropEventSessionsAfterTicketCancel).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(agenda.dropEventSessionsAfterTicketCancel).toHaveBeenCalledWith(
+        eventId,
+        actor,
+        tx,
+      );
+    });
+
+    it("then deletes the Google Calendar events of that event's sessions", async () => {
+      const { service, calendar } = setupHolder();
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(calendar.removeEventEvents).toHaveBeenCalledTimes(1);
+      expect(calendar.removeEventEvents).toHaveBeenCalledWith(actor, eventId);
+    });
+
+    it("leaves Google alone when there is nothing to cancel", async () => {
+      const { service, calendar } = setupRegistrationService();
+
+      await service.cancelMyRegistration(eventId, actor).catch(() => undefined);
+
+      expect(calendar.removeEventEvents).not.toHaveBeenCalled();
+    });
+
     it("locks the event first and does everything in one transaction", async () => {
       const { service, repo, tx } = setupHolder();
 
@@ -110,6 +142,14 @@ describe("registrationService.cancelMyRegistration", () => {
       ).rejects.toBeInstanceOf(NotFoundError);
       expect(repo.cancelRegistration).not.toHaveBeenCalled();
       expect(repo.cancelSessionBookings).not.toHaveBeenCalled();
+    });
+
+    it("leaves the agenda alone when there is nothing to cancel", async () => {
+      const { service, agenda } = setupRegistrationService();
+
+      await service.cancelMyRegistration(eventId, actor).catch(() => undefined);
+
+      expect(agenda.dropEventSessionsAfterTicketCancel).not.toHaveBeenCalled();
     });
 
     it("answers 404 for an event that does not exist", async () => {
