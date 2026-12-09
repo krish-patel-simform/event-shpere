@@ -210,7 +210,7 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 | ID      | Requirement                      | Status      |
 | ------- | -------------------------------- | ----------- |
-| BONUS-1 | QR code-based event check-in     | Todo        |
+| BONUS-1 | QR code-based event check-in     | In progress |
 | BONUS-2 | Dark mode                        | Todo        |
 | BONUS-3 | Export agenda to Google Calendar | In progress |
 | BONUS-4 | Infinite scrolling               | Todo        |

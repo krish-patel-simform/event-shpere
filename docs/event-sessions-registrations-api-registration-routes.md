@@ -196,10 +196,13 @@ pick the running day and switch off the days the server would refuse.
 Check a person in at the event door by ticket code. `auth: "signed-in"`, `user-write`.
 Service permission: `REGISTRATION_CHECKIN_EVENT` (own event) or `REGISTRATION_CHECKIN_ALL`.
 
-Body (`eventCheckInBodySchema`): `{ "ticketCode": "esevt7k3q9p", "attendanceDate": "2026-12-12" }`.
+Body (`eventCheckInBodySchema`): `{ "ticketCode": "esevt7k3q9p", "attendanceDate": "2026-12-12", "method": "qr_scan" }`.
 The code (trimmed and upper-cased; 1..32 chars) says **who** is at the door; `attendanceDate`
 (`YYYY-MM-DD`, in the event's time zone, required) says **which event day** they are checked in for.
-The door screen picks the day that is running. **201** `data` (`checkInResponseSchema`):
+The door screen picks the day that is running. `method` (`"manual"` | `"qr_scan"`, optional, default
+`"manual"`) says how the door read the code: typed, or scanned from the ticket's QR. It is only a label
+stored on the check-in (and returned as `method`); it never changes who may check in. Any other value
+is a **400**. **201** `data` (`checkInResponseSchema`):
 
 ```json
 {
@@ -308,7 +311,8 @@ screen knows when it opens (it closes when the session ends).
 
 ### 11. `POST /api/events/{eventId}/sessions/{sessionId}/check-ins`
 
-Check a booked person in at one session. Same access and body as route 6 (`{ "ticketCode": "..." }`).
+Check a booked person in at one session. Same access as route 6; the body is the code and, optionally,
+how it was read, with no day (`{ "ticketCode": "...", "method": "qr_scan" }`, `method` default `"manual"`).
 **201** `data` (`sessionCheckInResponseSchema`):
 
 ```json
@@ -408,7 +412,8 @@ session and user), `event_check_ins` (unique per registration and `attendance_da
 ## 7. Not built yet
 
 - Stripe (PaymentIntent and Payment Element, pending payment status, webhook, refunds on cancel).
-- QR image of the ticket code and the QR scan (BONUS-1); the QR is only an image of `ticket_code`.
+- (Built, BONUS-1: the QR image of the ticket code and the camera scan. The QR is only an image of
+  `ticket_code`; a scan goes through routes 6 and 11 with `method: "qr_scan"`.)
 - All UI: Register/Cancel buttons, My tickets, session booking button, Check-ins tab, Attendees tab wiring,
   session attendees and check-in screens. Notifications to attendees on cancel.
 - Removal of route 7; "ended sessions are left alone when an event is cancelled"; changing the registration

@@ -648,3 +648,19 @@ protection.
 
 **Status:** parked on 2026-12-07 (profile, avatar and password change are not planned yet). The
 guide above stays valid; start it by saying "Implement it" when you want it.
+
+## BONUS-1: QR check-in, left to verify by hand
+
+Built and covered by tests on 2026-12-09 (ticket QR in `TicketDialog`, camera in `CheckInScanner`,
+status panel on the right of the door, `method: "manual" | "qr_scan"` stored on both doors). Jest
+cannot use a camera, so these are still to check on a real device before BONUS-1 becomes `Done`:
+
+- [ ] Open the check-in page on a phone over HTTPS (the camera needs a secure page; `localhost` is
+      the only plain-http exception). Start the camera, allow it, scan a ticket QR from My tickets
+      on a second screen: the person is checked in and the card on the right says "Scanned".
+- [ ] Scan a second ticket while the first one's request is still running (slow the network in dev
+      tools): both are answered, in order, and the camera never stops.
+- [ ] Hold one QR steady in front of the camera for 10 seconds: only one request is sent.
+- [ ] Try a QR that is not a ticket (any website): the note appears, nothing is sent.
+- [ ] Deny the camera permission: the error box says what to do and the code box still works.
+- [ ] A printed or on-screen QR in dark mode scans (the QR is always black on white).
