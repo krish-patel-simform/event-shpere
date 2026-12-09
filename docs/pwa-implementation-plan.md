@@ -1,0 +1,421 @@
+# EventSphere PWA + Offline: Implementation Plan
+
+This is the **build plan**: what we make, in which order, and what we can and cannot promise offline.
+The concepts behind each step are explained in [pwa-learning-guide.md](pwa-learning-guide.md)
+(read the matching topic before each phase). Requirements: `PWA-1` to `PWA-5`, `ERR-3`
+(see [requirements-catalog.md](requirements-catalog.md)), plus two proposed IDs, `PWA-6` and `PWA-7`.
+
+Push notifications are **not** part of this plan (they are Block C in the learning guide). They
+need the service worker from Phase 3, so they can follow later.
+
+---
+
+## Progress tracker
+
+**Rule:** when a phase starts, set it to `In progress`; when its "Done when" checks pass, set it to
+`Done` with the date, and note anything that was changed or skipped in that phase's "As built"
+list. This table is the one place to see what is finished and what is running.
+
+| Phase | Name                                 | Requirements | Status   | Date       |
+| ----- | ------------------------------------ | ------------ | -------- | ---------- |
+| 1     | Manifest and icons                   | PWA-1        | **Done** | 2026-12-09 |
+| 2     | Install experience                   | PWA-1, PWA-6 | Todo     |            |
+| 3     | Service worker foundation            | PWA-3        | Todo     |            |
+| 4     | Runtime caching rules                | PWA-3, 4, 5  | Todo     |            |
+| 5     | Offline experience                   | PWA-2, ERR-3 | Todo     |            |
+| 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo     |            |
+| 7     | Updates                              | PWA-7        | Todo     |            |
+| 8     | Test, audit, document                | all          | Todo     |            |
+
+Statuses: `Todo` · `In progress` · `Done` · `Blocked` (write the reason in the phase section).
+
+---
+
+## 1. Where we start (checked 2026-12-09)
+
+| Area            | Today                                                                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Manifest, icons | None. `public/` has only the Next.js starter SVGs; `app/favicon.ico` exists.                                                                    |
+| Service worker  | None. Serwist is not installed.                                                                                                                 |
+| Offline UI      | No banner, no offline page, no `error.tsx` / `loading.tsx`.                                                                                     |
+| Data fetching   | React Query + axios ([base-api.service.ts](../src/core/api-client/base-api.service.ts)); pages are mostly client components that call `/api/*`. |
+| Auth            | Access + refresh tokens in httpOnly cookies. The signed-in shell is `app/(app)/layout.tsx`.                                                     |
+| Routes          | In `app/` at the project root (not `src/app/`). `proxy.ts` only rate-limits `/api/*`.                                                           |
+| QR              | `qrcode.react` draws the ticket QR in the browser; the scanner decodes with a local WASM file in `public/vendor/zxing/`.                        |
+| Next config     | `cacheComponents: true`, `partialPrefetching: true`, CSP is **report-only** in [next.config.ts](../next.config.ts).                             |
+
+**Why this matters:** because pages fetch their data from `/api/*` after loading, an offline page
+shell is not enough. The **API responses** must also be available offline, and only for data that
+is safe to keep (see section 3).
+
+---
+
+## 2. What we can and cannot provide offline
+
+The rule behind every row: **read what the user already saw = yes; anything live, secure, or that
+changes server state = no.**
+
+### 2.1 Works offline (what we will build)
+
+| Feature                                                     | Condition                            | Req          | How                                               |
+| ----------------------------------------------------------- | ------------------------------------ | ------------ | ------------------------------------------------- |
+| Install the app (home screen / desktop window)              | Production build over HTTPS          | PWA-1        | Manifest + icons                                  |
+| App shell: layout, CSS, JS, fonts, icons                    | After the first online visit         | PWA-3        | Precache + CacheFirst                             |
+| Event pages the user already opened (`/events/[slug]`)      | Opened at least once                 | PWA-5        | StaleWhileRevalidate                              |
+| Event list, filtered lists they browsed                     | Viewed at least once                 | PWA-5        | NetworkFirst, short timeout                       |
+| Event schedule / sessions (`/api/events/[id]/sessions`)     | Viewed at least once                 | PWA-4        | NetworkFirst with cache fallback                  |
+| Session detail, speakers list and speaker profile, venues   | Viewed at least once                 | PWA-5        | StaleWhileRevalidate                              |
+| Event images (cover, gallery), speaker photos               | Viewed at least once                 | PWA-3        | CacheFirst with expiry                            |
+| **My agenda** (read-only)                                   | Signed-in user, viewed before        | PWA-4        | Per-user storage, cleared on logout (decision D1) |
+| **My tickets + QR code** (show at the door)                 | Signed-in user, ticket viewed before | PWA-2        | Same; `qrcode.react` draws the QR with no network |
+| Privacy and Terms pages                                     | Viewed at least once                 | PWA-5        | StaleWhileRevalidate                              |
+| "You're offline" banner, offline page, recently viewed list | Always                               | PWA-2, ERR-3 | `useOnlineStatus`, `OfflineBanner`, `/offline`    |
+| Buttons that need the server are disabled with a reason     | Always                               | ERR-3        | Same hook                                         |
+| Automatic refresh when the connection returns               | Always                               | ERR-3        | React Query `refetchOnReconnect`                  |
+| "Update available" prompt                                   | After a new deploy                   | PWA-7        | Service worker update flow                        |
+
+A page the user **never opened** is not available offline. It shows the offline page instead of a
+browser error. This is the honest limit of "previously viewed" (PWA-5).
+
+### 2.2 Does NOT work offline (and why)
+
+| Feature                                                                                               | Why it cannot (or must not) work offline                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Log in, sign up, verify email / OTP, reset password                                                   | The server must check credentials and send email. Auth responses are never cached.                                                                                |
+| Register for an event, book a session seat, cancel                                                    | Changes server state and seat counts. Two offline users could take the last seat.                                                                                 |
+| Payments, checkout, saved cards, refunds                                                              | Stripe needs the network. Never cache or queue money actions.                                                                                                     |
+| Receipts and payment history                                                                          | Financial data; we choose not to store it in a shared browser cache.                                                                                              |
+| Voting and live poll results                                                                          | Live by nature; a stale result would be wrong. The vote is a write.                                                                                               |
+| Real-time notifications (SSE) and push                                                                | A live connection cannot exist offline. (Notifications already loaded stay visible.)                                                                              |
+| **Door check-in (scanning)**                                                                          | The camera and the QR decoder work offline, but verifying a ticket needs the server (duplicates, valid event, ticket status). We do **not** queue scans. See 2.3. |
+| Attendee lists                                                                                        | Personal data of other people; live; organizer-only.                                                                                                              |
+| Organizer / admin dashboards, earnings, payouts, revenue, platform fee, user and organizer management | Sensitive and live. Never cached.                                                                                                                                 |
+| Creating or editing events, sessions, venues, halls; uploads                                          | Writes, and uploads need the network. We do not queue writes in this POC.                                                                                         |
+| Profile and password changes, speaker profile edits                                                   | Writes; also sensitive.                                                                                                                                           |
+| Google Calendar connect and sync                                                                      | OAuth redirect to Google.                                                                                                                                         |
+| Anything the user never opened before                                                                 | Nothing was cached yet.                                                                                                                                           |
+| Data that is fresh to the second (seats left, prices)                                                 | Cached copy may be old. We show "Last updated at ..." and refetch on reconnect.                                                                                   |
+
+### 2.3 Honest limits to document
+
+- **Check-in offline** is the most tempting write to queue. The project's check-in rule is "every
+  scan gets an answer" (awaited, retryable, 429 per entry), and a queued scan cannot answer. Offline
+  check-in with Background Sync is a **stretch goal after all mandatory requirements pass**, not
+  part of this plan.
+- **iOS Safari**: no install prompt (the user must use Share, then Add to Home Screen), and storage
+  can be evicted. We show manual instructions and say so in the docs.
+- **Stale after deploy**: a cached page may expect an older API shape. Zod will reject it, and the
+  client treats that as "refresh needed" (see Phase 7).
+- **Shared devices**: personal caches are cleared on logout (Phase 6). Public data may stay.
+
+---
+
+## 3. Decisions we must make
+
+| #      | Decision                                                        | Recommendation                                                                                                                                                                                                                                                            |
+| ------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **D1** | Where do **user-specific** offline data (agenda, tickets) live? | **React Query persistence in IndexedDB**, keyed by user id and cleared on logout. The service worker cannot read the httpOnly cookie, so it cannot know which user owns a cached response; the page can. The service worker then handles only **public** data and assets. |
+| **D2** | Serwist package for Next 16 (Turbopack)                         | Decide in Phase 3 after reading the current Serwist docs (`@serwist/next` is webpack-based; check `@serwist/turbopack`). We do not guess the config.                                                                                                                      |
+| **D3** | Offline fallback route name                                     | `/offline` (plain route in `app/offline/page.tsx`). The learning guide suggested `/~offline`; verify the App Router accepts it, otherwise use `/offline`.                                                                                                                 |
+| **D4** | Icon source                                                     | We need one square logo (SVG or 1024px PNG). Phase 1 generates 192, 512, maskable and apple-touch icons from it. If there is no logo yet, we make a simple placeholder.                                                                                                   |
+| **D5** | Is `PWA-6` / `PWA-7` added to the catalog?                      | Yes (install prompt, update prompt). They are small and the spec grades "installable" and "offline" quality.                                                                                                                                                              |
+
+---
+
+## 4. How every phase works
+
+Same loop for all phases (this is the mentor workflow from `CLAUDE.md`, made concrete):
+
+1. **Explain first.** Before each file I write, one short paragraph: what the file is, which
+   browser API it uses, and why it lives in that folder. Then I write the file.
+2. **One step at a time.** One file or one edit per step, so every change is visible and
+   understood. No bulk writes.
+3. **Explain what I wrote.** After each file: field by field (or function by function), and what
+   breaks if you change it. Comments in the code only where the _why_ is not obvious.
+4. **How to see it work.** The DevTools panel, what you should see, and how it looks when broken.
+5. **Verify.** `pnpm lint`, `pnpm typecheck`, relevant tests. Service worker phases are checked on
+   `pnpm build && pnpm start` only (the worker is **disabled in `next dev`** on purpose).
+6. **Close the phase.** Short walkthrough (requirement ID, files, decisions) and update the status
+   in `docs/requirements-catalog.md`.
+
+Mode (Learn or Build) is chosen **per phase**, and can be split per file.
+
+---
+
+## 5. Phases
+
+```
+Phase 1  Manifest + icons ───────── installable metadata
+Phase 2  Install experience ─────── install button, iOS help
+Phase 3  Service worker base ────── Serwist, register, precache, headers
+Phase 4  Runtime caching rules ──── what is cached, how, and what never is
+Phase 5  Offline UX ─────────────── hook, banner, /offline, disabled writes
+Phase 6  Personal offline data ──── agenda + tickets, logout clearing
+Phase 7  Updates ────────────────── "New version available"
+Phase 8  Test, audit, document ──── Playwright offline, Lighthouse, docs
+```
+
+Phases 1 and 2 need no service worker. Phases 3 to 8 depend on Phase 3. Phase 5 can start as
+soon as Phase 3 exists. Phase 6 needs 4 and 5.
+
+---
+
+### Phase 1: Web app manifest and icons (PWA-1)
+
+**Goal:** the browser knows EventSphere is an app: its name, colors, icons, and how to open it.
+
+**Concepts:** the Web App Manifest, `display: standalone`, maskable icons, `theme-color`.
+Docs: [MDN Web app manifest](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest) ·
+local `node_modules/next/dist/docs/01-app/02-guides/progressive-web-apps.md` and the `manifest`
+file-convention page (read before writing).
+
+**Files**
+
+| File                                      | Purpose                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| `app/manifest.ts`                         | Typed manifest (`MetadataRoute.Manifest`); Next serves it at `/manifest.webmanifest` |
+| `public/icons/icon-192.png`               | Standard icon, 192 x 192                                                             |
+| `public/icons/icon-512.png`               | Standard icon, 512 x 512                                                             |
+| `app/apple-icon.png`                      | 180 x 180, used by iOS "Add to Home Screen" (Next links it automatically)            |
+| `src/core/pwa/pwa-colors.ts`              | The splash, theme and bar colors in one place (a manifest cannot read CSS variables) |
+| `app/layout.tsx` (edit)                   | Add `viewport.themeColor` and `appleWebApp` metadata                                 |
+| `src/core/pwa/__tests__/manifest.test.ts` | Manifest fields, icon files and sizes, iOS icon                                      |
+
+**As built (status: done 2026-12-09)**
+
+- Icons are **downloaded, not generated**: Icons8 "Calendar" (Fluency), 192, 512 and 180 px PNGs.
+  Icons8's free license asks for a credit; it is in the comment in `app/manifest.ts`. Add it to the
+  README or docs credits in Phase 8.
+- `app/apple-icon.png` instead of `public/icons/apple-touch-icon.png`: the file name is a Next.js
+  convention, so the `<link rel="apple-touch-icon">` tag is added for us.
+- **No maskable icon yet.** The downloaded icons have a transparent background, and the calendar is
+  too large for the Android crop circle. A maskable icon needs a full-bleed colored square. Optional
+  later; it does not block installing.
+- **No CSP change.** `default-src 'self'` already covers `manifest-src`, so the planned
+  `next.config.ts` edit was not needed.
+- **Known iOS limit:** the 180 px icon is transparent and iOS paints black behind transparency, so
+  the home screen icon shows the blue calendar on a black tile. Fix later by replacing it with an
+  opaque version (white background).
+- iOS 16.4+ reads the manifest. Next also emits `mobile-web-app-capable`, not the older
+  `apple-mobile-web-app-capable`; we have not tested on a real iPhone yet (Phase 8 manual matrix).
+
+**What I will explain when I write `app/manifest.ts`** (field by field): `name` vs `short_name`,
+`description`, `id`, `start_url` (and why it should stay a public page, not an authenticated one),
+`scope`, `display: "standalone"`, `background_color` (splash screen), `theme_color` (browser bar),
+`orientation`, `icons` with `purpose: "any"` vs `"maskable"`, and why the manifest is a function
+instead of a static JSON file.
+
+**Pitfalls:** missing 512 or maskable icon (Chrome will not offer install); `start_url` pointing to
+a page that redirects; theme color that ignores dark mode (the app has a theme in `src/core/theme`,
+so we read its tokens and do not invent colors).
+
+**Done when:** DevTools, Application, Manifest shows no errors and lists all icons; Lighthouse
+"Installable" manifest checks pass (the service worker check turns green in Phase 3).
+
+---
+
+### Phase 2: Install experience (PWA-1, proposed PWA-6)
+
+**Goal:** the user can actually install it, on every browser we can reach.
+
+**Concepts:** the `beforeinstallprompt` event (Chromium only), `display-mode: standalone` media
+query to hide the button when already installed, iOS manual instructions.
+
+**Files:** `src/core/pwa/InstallPrompt.tsx` (button + iOS help dialog) · a small hook
+`src/core/pwa/use-install-prompt.ts` (captures the event) · mount point in the signed-in shell or
+a menu item · `src/core/pwa/__tests__/`.
+
+**Pitfalls:** calling `prompt()` without a user click; showing the button after install; assuming
+iOS fires the event. **Done when:** on Chrome the button installs the app and then disappears; on
+iOS Safari the instructions show.
+
+---
+
+### Phase 3: Service worker foundation (PWA-3, enables PWA-2)
+
+**Goal:** a service worker is registered in production, precaches the app shell, and is served
+correctly. No clever caching yet.
+
+**Concepts:** service worker lifecycle (install, activate, scope), precache, `skipWaiting` and
+`clientsClaim`, navigation preload. Docs: [Serwist](https://serwist.pages.dev/docs) · learning guide
+Topics 2 and 4. **First step of this phase: settle D2 by reading the Serwist docs.**
+
+**Files**
+
+| File                           | Purpose                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `package.json` (edit)          | Add the chosen Serwist packages                                                            |
+| `next.config.ts` (edit)        | Serwist integration; `/sw.js` headers (`Cache-Control: no-cache`); CSP `worker-src 'self'` |
+| `app/sw.ts`                    | Worker source: precache + empty runtime list + fallback                                    |
+| `.gitignore` (edit)            | Ignore the generated `public/sw.js`                                                        |
+| `src/core/pwa/register-sw.tsx` | Client component, registers the worker in **production only**                              |
+| `app/layout.tsx` (edit)        | Mount the registration component                                                           |
+| `app/offline/page.tsx`         | Minimal fallback page (the full version comes in Phase 5)                                  |
+
+**Pitfalls:** testing in `next dev` (worker is off by design); `sw.js` cached by the CDN so users
+are stuck on an old worker; precaching authenticated pages (we precache only static build files
+and the public offline page); `cacheComponents` and partial prefetching also request RSC payloads,
+so we inspect in DevTools what the worker sees for a client navigation versus a reload.
+
+**Done when:** `pnpm build && pnpm start`, DevTools, Application, Service Workers shows it
+activated; Cache Storage has the precache; with **Offline** ticked the app shell loads.
+
+---
+
+### Phase 4: Runtime caching rules (PWA-3, PWA-4, PWA-5)
+
+**Goal:** previously viewed public data keeps working offline, and sensitive data is never cached.
+
+**Concepts:** CacheFirst, NetworkFirst, StaleWhileRevalidate, NetworkOnly, expiration plugin,
+rule **order** (first match wins). Docs: [Workbox strategies](https://developer.chrome.com/docs/workbox/modules/workbox-strategies) ·
+learning guide Topic 3.
+
+**Files:** `src/core/pwa/sw-routes.ts` (pure matchers + the strategy for each URL, unit-testable
+without a browser) · `app/sw.ts` (uses it) · `src/core/pwa/__tests__/sw-routes.test.ts`.
+
+**The rule table (order matters, NetworkOnly first):**
+
+| #   | Match                                                                                                     | Strategy                           |
+| --- | --------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| 1   | Any non-GET request                                                                                       | NetworkOnly                        |
+| 2   | `/api/auth/*`, `/api/me/*`, `/api/admin/*`, `/api/organizer/*`, `/api/cron/*`, `/api/google/*`            | NetworkOnly                        |
+| 3   | `/api/polls/*`, `/api/sessions/*/polls*` (incl. `/stream`), registrations, check-ins, attendees, payments | NetworkOnly                        |
+| 4   | `/_next/static/*`, fonts, `/icons/*`, `/vendor/*` (the WASM decoder)                                      | CacheFirst (precache for the wasm) |
+| 5   | Event, speaker, venue images (CMS and uploads)                                                            | CacheFirst + expiry (count, age)   |
+| 6   | `GET /api/events/[id]/sessions*`                                                                          | NetworkFirst, 3 s timeout          |
+| 7   | `GET /api/events`, `/api/events/slug/*`, `/api/speakers*`, `/api/venues*`, `/api/states`                  | StaleWhileRevalidate               |
+| 8   | Document navigations to `/events/*`, `/speakers/*`, `/venues/*`, `/privacy`, `/terms`                     | StaleWhileRevalidate               |
+| 9   | Any other navigation without a cached copy                                                                | Fallback to `/offline`             |
+
+The `/api/me/*` rule is NetworkOnly **on purpose**: personal data takes the page-level path in
+Phase 6 (decision D1).
+
+**Pitfalls:** a catch-all rule above the NetworkOnly ones caches logins and votes; caching a 401
+or an error response (only cache `status 200`); an opaque cross-origin image (CMS host) eating
+the quota; no expiry, so the cache grows forever.
+
+**Done when:** visit an event, its schedule, a speaker; go **Offline**; they all reopen. Login and
+a vote attempt fail normally. Cache Storage never contains `/api/auth`, `/api/me` or `/api/polls`.
+
+---
+
+### Phase 5: Offline experience (PWA-2, ERR-3)
+
+**Goal:** the UI tells the truth when offline, and nothing fails silently.
+
+**Concepts:** `navigator.onLine` (only "maybe"), `online`/`offline` events, React Query
+`networkMode`, `onlineManager`, `refetchOnReconnect`. Docs: MDN
+[Navigator.onLine](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/onLine) ·
+[React Query network mode](https://tanstack.com/query/latest/docs/framework/react/guides/network-mode).
+The Next.js `useOffline` hook is **experimental**; we read its guide first and decide if it adds
+anything over React Query.
+
+**Files**
+
+| File                                       | Purpose                                                                |
+| ------------------------------------------ | ---------------------------------------------------------------------- |
+| `src/core/network/use-online-status.ts`    | Hook returning `online` / `offline`                                    |
+| `src/core/ui/OfflineBanner.tsx`            | Banner "You're offline: showing saved data", mounted in the layouts    |
+| `app/offline/page.tsx` (full version)      | Explains the state and lists **recently viewed events**                |
+| `src/core/pwa/recently-viewed.ts`          | Small list kept in `localStorage`, written when an event page opens    |
+| Event, session, checkout components (edit) | Disable register, book, vote, pay with the reason "Needs a connection" |
+| `QueryProvider.tsx` (edit)                 | `networkMode`, `refetchOnReconnect` defaults, tuned per query          |
+| Tests                                      | Hook and banner (RTL, dispatch `offline` event); disabled buttons      |
+
+**Pitfalls:** trusting `onLine === true`; hiding buttons instead of disabling with a reason;
+showing cached data with no "last updated" hint; treating "no network" the same as "server error".
+
+**Done when:** offline shows the banner, viewed events open, writes are disabled with a reason, an
+unseen page shows `/offline` with the recently viewed list, and going back online refetches.
+
+---
+
+### Phase 6: Personal offline data and logout safety (PWA-4, PWA-2)
+
+**Goal:** the user's own **agenda and tickets (with QR)** open offline, and never leak to the next
+person on the same device.
+
+**Concepts:** React Query persistence (`@tanstack/react-query-persist-client` with an IndexedDB
+persister), `buster` (cache version), `dehydrateOptions` (persist only chosen queries), clearing
+on logout. Docs:
+[TanStack persistQueryClient](https://tanstack.com/query/latest/docs/framework/react/plugins/persistQueryClient).
+Learning guide Topic 6.
+
+**Files:** `src/core/pwa/query-persistence.ts` (persister, which query keys are allowed:
+agenda and tickets **only**) · `QueryProvider.tsx` (edit) · the logout hook in the auth feature
+(edit: clear the persisted store, and the public service worker caches are left alone) · tests.
+
+**Rules:** persist only an allow-list of query keys; key the store by user id; a different user
+logging in finds nothing; **no `window.location`** on logout (project rule), we reset in place.
+
+**Pitfalls:** persisting everything by accident (payments, profile); a persisted shape that no
+longer matches the Zod schema after a deploy (the `buster` and the Zod parse protect us);
+leaving the store after logout.
+
+**Done when:** user A views agenda and a ticket, goes offline, sees both (QR included). Logout,
+then user B logs in offline or online: B sees none of A's data. Passing as a Playwright test.
+
+---
+
+### Phase 7: Updates (proposed PWA-7)
+
+**Goal:** after a deploy, users get the new version without being stuck on an old one.
+
+**Concepts:** the "waiting" worker, `skipWaiting` on user confirmation, `controllerchange`.
+Learning guide Topic 10.
+
+**Files:** `src/core/pwa/UpdatePrompt.tsx` (toast "New version available: Refresh") · small
+change in `app/sw.ts` (wait for a message before taking over; do **not** surprise-reload a user in
+the middle of a form) · tests.
+
+**Done when:** deploy a change, the open tab shows the prompt, Refresh loads the new build.
+
+---
+
+### Phase 8: Test, audit, document (all PWA IDs)
+
+**Goal:** prove it works and be able to defend it.
+
+- **Playwright:** visit an event, `context.setOffline(true)`, reload, assert content and banner;
+  unseen page shows `/offline`; login is not served from cache; the user A to user B test.
+- **Unit:** `sw-routes` (every row of the rule table), hook, banner, install prompt, persistence
+  allow-list.
+- **Lighthouse (PWA + Performance):** installable, offline start, themed. Record the scores.
+- **Manual matrix:** Chrome desktop, Chrome Android, iOS Safari (installed), Firefox (no install).
+- **Docs:** add the "PWA and offline" section to the technical documentation (what is cached,
+  what is not, why, iOS limits), update `docs/remaining-work.md`, set `PWA-1` to `PWA-5`, `ERR-3`
+  statuses in the catalog, and add `PWA-6` and `PWA-7`.
+
+**Done when:** all tests green, Lighthouse recorded, catalog and docs updated.
+
+---
+
+## 6. Requirement map
+
+| ID    | Requirement                                    | Phases  | Acceptance (short)                                                       |
+| ----- | ---------------------------------------------- | ------- | ------------------------------------------------------------------------ |
+| PWA-1 | Installable application                        | 1, 2, 3 | Manifest valid, install works on a production build                      |
+| PWA-2 | Offline mode                                   | 3, 5, 6 | Viewed pages open offline, banner shown, `/offline` for unseen pages     |
+| PWA-3 | Cached assets                                  | 3, 4    | Static files and images served from cache                                |
+| PWA-4 | Cached schedules                               | 4, 6    | Event schedule and my agenda available offline, never across users       |
+| PWA-5 | Previously viewed event data available offline | 4, 5    | A viewed event, its sessions and speakers open offline                   |
+| ERR-3 | Network interruption handling                  | 5       | Clear offline state, writes disabled with a reason, refetch on reconnect |
+| PWA-6 | Custom install prompt (proposed)               | 2       | Install button on Chromium, instructions on iOS                          |
+| PWA-7 | Update prompt (proposed)                       | 7       | New version triggers a refresh prompt                                    |
+
+## 7. Pitfalls across all phases
+
+- Testing offline in `next dev` and concluding it does not work: the worker is production only.
+- A broad cache rule above the NetworkOnly rules.
+- Caching anything personal in the service worker cache (decision D1 keeps it out).
+- Caching error responses or a 401.
+- Forgetting `event.waitUntil` in worker events.
+- A cached `sw.js` that never updates.
+- Assuming iOS behaves like Android.
+- Starting BONUS work (offline check-in queue, push) before all mandatory requirements pass.
+
+## 8. Start
+
+**Phase 1** is first: it needs no dependencies, no database, and no service worker, and it is the
+smallest step that makes the app installable-ready. Before writing `app/manifest.ts` I will explain
+each field, and I will repeat that explain-first routine in every phase.

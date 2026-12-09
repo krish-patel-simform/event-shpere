@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { QueryProvider } from "@/src/core/api-client/QueryProvider";
+import { PWA_BAR_COLORS } from "@/src/core/pwa/pwa-colors";
 import { THEME_INIT_SCRIPT } from "@/src/core/theme/theme";
 import { StoreProvider } from "@/src/redux/StoreProvider";
 import "./globals.css";
@@ -25,6 +26,24 @@ export const metadata: Metadata = {
   title: { default: "EventSphere", template: "%s · EventSphere" },
   description:
     "Plan, run and attend events in one place: registrations, schedules, live polls and updates.",
+  // iOS Safari. It reads the manifest too (iOS 16.4+), but these tags are what older versions
+  // use. The home screen icon is app/apple-icon.png, which Next links automatically.
+  appleWebApp: {
+    // Open without Safari's address bar and tabs once added to the home screen.
+    capable: true,
+    // The name under the home screen icon (otherwise iOS uses the page <title>).
+    title: "EventSphere",
+    // The clock bar: "default" is dark text on a light bar, so it stays readable on our white top bar.
+    statusBarStyle: "default",
+  },
+};
+
+// The bar around the app (address bar in a browser, status bar when installed), per color scheme.
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: PWA_BAR_COLORS.light },
+    { media: "(prefers-color-scheme: dark)", color: PWA_BAR_COLORS.dark },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
