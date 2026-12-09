@@ -551,10 +551,11 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
 
     /**
      * Checks a person in at the door by their ticket code (typed, or read from the ticket's QR:
-     * the same code either way, only the stored `method` differs). Checks in this order: the role may check in (REGISTRATION_CHECKIN_EVENT for an
-     * organizer, REGISTRATION_CHECKIN_ALL for an admin), the event is reachable (an organizer's
-     * own, otherwise 404), then in ONE transaction that first locks the event row, as register and
-     * cancel do, so a check-in and a cancel of the same ticket take turns and cannot both win:
+     * the same code either way, only the stored `method` differs). Checks in this order: the role
+     * may check in (REGISTRATION_CHECKIN_EVENT for an organizer, REGISTRATION_CHECKIN_ALL for an
+     * admin), the event is reachable (an organizer's own, otherwise 404), then in
+     * ONE transaction that first locks the event row, as register and cancel do, so a check-in
+     * and a cancel of the same ticket take turns and cannot both win:
      * the event is published, not cancelled and inside the check-in window, the code belongs to a
      * ticket of THIS event (another event's code is a 404), the ticket is still registered, and
      * the person has not been checked in for this event day. The door sends the day
@@ -628,14 +629,15 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
 
     /**
      * Checks a booked person in at the door of ONE session by their ticket code (typed, or read
-     * from the ticket's QR; only the stored `method` differs). The code is only how the door says WHO is standing
-     * there: it finds the registration and so the person, nothing else is trusted from it. Same
-     * who-may-check-in rules as the event check-in, then in ONE transaction that first locks the
-     * event row (so a check-in, a booking cancel and an event cancel take turns): the event is
-     * published and not cancelled, the session is in it, scheduled and inside ITS window
-     * (`sessionCheckInOpensHoursBefore` before it starts until it ends), the code belongs to a
-     * ticket of THIS event (another event's code is a 404), the person holds a seat in THIS
-     * session (a walk-in is not counted; a cancelled ticket has no seat, so it fails here too),
+     * from the ticket's QR; only the stored `method` differs). The code is only how the door says
+     * WHO is standing there: it finds the registration and so the person, nothing else is trusted
+     * from it. Same who-may-check-in rules as the event check-in, then in
+     * ONE transaction that first locks the event row (so a check-in, a booking cancel and an
+     * event cancel take turns): the event is published and not cancelled, the session is in it,
+     * scheduled and inside ITS window (`sessionCheckInOpensHoursBefore` before it starts until it
+     * ends), the code belongs to a ticket of THIS event (another event's code is a 404), the
+     * person holds a seat in THIS session (a walk-in is not counted; a cancelled ticket has no
+     * seat, so it fails here too),
      * they have already checked in to the event today (so nobody is in a session without having
      * come through the door), and this seat has not been used. "Today" is the day of this check-in
      * in the event's time zone, the same day the event check-in was written for.
