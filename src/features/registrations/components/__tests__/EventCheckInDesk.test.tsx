@@ -82,8 +82,8 @@ describe("EventCheckInDesk", () => {
     renderDesk();
 
     expect(
-      await screen.findByRole("combobox", { name: "Checking in for" }),
-    ).toHaveValue("2026-12-04");
+      await screen.findByRole("button", { name: /^Checking in for/ }),
+    ).toHaveTextContent("Fri, 4 Dec 2026");
     expect(
       screen.getByRole("textbox", { name: "Ticket code" }),
     ).toBeInTheDocument();

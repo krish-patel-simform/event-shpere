@@ -92,6 +92,29 @@ describe("DatePicker", () => {
     expect(dayButton(/November 7th, 2036/)).toBeDisabled();
   });
 
+  it("disables the days the caller rules out, inside the range, and does not choose them", async () => {
+    const user = userEvent.setup();
+    // Only the 10th and the 12th can be chosen.
+    const { onChange } = setup({
+      value: "2026-11-10",
+      min: "2026-11-06",
+      max: "2026-11-14",
+      isDayDisabled: (day) => day !== "2026-11-10" && day !== "2026-11-12",
+    });
+
+    await user.click(screen.getByRole("button", { name: /Start date/ }));
+
+    expect(dayButton(/November 10th, 2026/)).toBeEnabled();
+    expect(dayButton(/November 11th, 2026/)).toBeDisabled();
+    expect(dayButton(/November 12th, 2026/)).toBeEnabled();
+
+    await user.click(dayButton(/November 11th, 2026/));
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(dayButton(/November 12th, 2026/));
+    expect(onChange).toHaveBeenCalledWith("2026-11-12");
+  });
+
   it("closes with Escape and keeps the focus on the button", async () => {
     const user = userEvent.setup();
     const { onChange } = setup({ value: "2026-12-12" });

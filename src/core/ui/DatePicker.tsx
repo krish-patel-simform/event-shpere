@@ -36,6 +36,11 @@ type DatePickerProps = {
   /** The first and the last day that can be chosen ("2026-12-12"); days outside are disabled. */
   min?: string;
   max?: string;
+  /**
+   * Days between `min` and `max` that cannot be chosen either ("2026-12-12" in, true = disabled):
+   * they show greyed in the calendar and a click on them does nothing.
+   */
+  isDayDisabled?: (day: string) => boolean;
   /** Shown while nothing is chosen. */
   placeholder?: string;
   disabled?: boolean;
@@ -63,6 +68,7 @@ export function DatePicker({
   fieldRef,
   min,
   max,
+  isDayDisabled,
   placeholder = "Select a date",
   disabled = false,
   hint,
@@ -86,6 +92,9 @@ export function DatePicker({
   const disabledDays: Matcher[] = [];
   if (first) disabledDays.push({ before: first });
   if (last) disabledDays.push({ after: last });
+  if (isDayDisabled) {
+    disabledDays.push((date) => isDayDisabled(toDateKey(date)));
+  }
 
   function close() {
     setOpen(false);
