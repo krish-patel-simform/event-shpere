@@ -550,8 +550,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     },
 
     /**
-     * Checks a person in at the door by their ticket code (manual; a QR scan will send the same
-     * code later). Checks in this order: the role may check in (REGISTRATION_CHECKIN_EVENT for an
+     * Checks a person in at the door by their ticket code (typed, or read from the ticket's QR:
+     * the same code either way, only the stored `method` differs). Checks in this order: the role may check in (REGISTRATION_CHECKIN_EVENT for an
      * organizer, REGISTRATION_CHECKIN_ALL for an admin), the event is reachable (an organizer's
      * own, otherwise 404), then in ONE transaction that first locks the event row, as register and
      * cancel do, so a check-in and a cancel of the same ticket take turns and cannot both win:
@@ -601,6 +601,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           // The day the door picked, checked above: one of the event's days, open right now.
           attendanceDate: body.attendanceDate,
           checkedInBy: actor.id,
+          method: body.method,
           at,
         });
         const person = {
@@ -626,8 +627,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     },
 
     /**
-     * Checks a booked person in at the door of ONE session by their ticket code (manual; a QR
-     * scan will send the same code later). The code is only how the door says WHO is standing
+     * Checks a booked person in at the door of ONE session by their ticket code (typed, or read
+     * from the ticket's QR; only the stored `method` differs). The code is only how the door says WHO is standing
      * there: it finds the registration and so the person, nothing else is trusted from it. Same
      * who-may-check-in rules as the event check-in, then in ONE transaction that first locks the
      * event row (so a check-in, a booking cancel and an event cancel take turns): the event is
@@ -711,6 +712,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           sessionRegistrationId: booking.id,
           eventCheckInId: eventCheckIn.id,
           checkedInBy: actor.id,
+          method: body.method,
           at,
         });
         const person = {

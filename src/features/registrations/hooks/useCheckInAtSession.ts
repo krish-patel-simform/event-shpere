@@ -10,6 +10,8 @@ import type {
 } from "../schemas/check-ins.schemas";
 import {
   toCheckInFailure,
+  type CheckInContext,
+  type CheckInMethod,
   type CheckInOutcome,
 } from "../utils/check-in-result";
 import { invalidateAttendees } from "./registration-cache";
@@ -38,9 +40,14 @@ export function useCheckInAtSession(eventId: string, sessionId: string) {
   );
 
   return useCallback(
-    async (code: string): Promise<CheckInOutcome> => {
+    async (
+      code: string,
+      // The session door needs nothing from the context: the server finds the day itself.
+      _context: CheckInContext,
+      method: CheckInMethod,
+    ): Promise<CheckInOutcome> => {
       try {
-        const checkIn = await mutateAsync({ ticketCode: code });
+        const checkIn = await mutateAsync({ ticketCode: code, method });
         return {
           ok: true,
           attendee: checkIn.attendee,

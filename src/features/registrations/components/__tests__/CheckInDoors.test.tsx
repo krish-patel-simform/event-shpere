@@ -163,6 +163,7 @@ describe("EventCheckInDoor: route 6", () => {
     expect(api.checkInAtEvent).toHaveBeenCalledWith(EVENT_ID, {
       ticketCode: "ESEVT1Y6D4S",
       attendanceDate: "2026-12-04",
+      method: "manual",
     });
     // The day is the row's chip.
     expect(screen.getByText("Fri 4 Dec · Day 2 of 3")).toBeInTheDocument();
@@ -352,10 +353,11 @@ describe("SessionCheckInDoor: route 11", () => {
     ).toBeInTheDocument();
     expect(api.checkInAtSession).toHaveBeenCalledWith(EVENT_ID, SESSION_ID, {
       ticketCode: "ESEVT1Y6D4S",
+      method: "manual",
     });
-    // The place is the row's chip.
+    // The place is the chip of the latest answer.
     expect(
-      within(screen.getByRole("list", { name: "Check-in results" })).getByText(
+      within(screen.getByRole("region", { name: "Latest answer" })).getByText(
         "Hall B",
       ),
     ).toBeInTheDocument();
@@ -381,11 +383,12 @@ describe("SessionCheckInDoor: route 11", () => {
 
     await user.type(codeBox(), "ESEVT4M2X8L{Enter}");
 
-    const row = (
-      await screen.findByText("Check them in at the event door first")
-    ).closest("li")!;
+    await screen.findByText("Check them in at the event door first");
     expect(
-      within(row).getByRole("link", { name: "Check in at the event door" }),
+      within(screen.getByRole("region", { name: "Latest answer" })).getByRole(
+        "link",
+        { name: "Check in at the event door" },
+      ),
     ).toHaveAttribute("href", HREF);
   });
 

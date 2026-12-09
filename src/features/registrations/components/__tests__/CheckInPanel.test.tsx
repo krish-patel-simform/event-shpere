@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   CheckInContext,
+  CheckInMethod,
   CheckInOutcome,
 } from "../../utils/check-in-result";
 import { CheckInPanel, type CheckInPanelProps } from "../CheckInPanel";
@@ -28,7 +29,7 @@ function controlledSend() {
   // Typed like the panel's `send`; the arguments are read from send.mock.calls.
   const send = jest.fn<
     Promise<CheckInOutcome>,
-    [code: string, context: CheckInContext]
+    [code: string, context: CheckInContext, method: CheckInMethod]
   >(
     () =>
       new Promise<CheckInOutcome>((resolve) => {
@@ -63,8 +64,19 @@ function renderPanel(
   return { user, view, props, input, scan };
 }
 
-const rows = () =>
-  within(screen.getByRole("list", { name: "Check-in results" })).getAllByRole(
+/** The codes still waiting or on their way (right-hand panel, oldest first). */
+const inLine = () =>
+  within(screen.getByRole("list", { name: "Being checked" })).getAllByRole(
+    "listitem",
+  );
+
+/** The big card of the latest answer. */
+const latest = () =>
+  within(screen.getByRole("region", { name: "Latest answer" }));
+
+/** The one-line rows of the answers before the latest one. */
+const earlier = () =>
+  within(screen.getByRole("list", { name: "Earlier check-ins" })).getAllByRole(
     "listitem",
   );
 
@@ -97,7 +109,8 @@ describe("CheckInPanel: the form", () => {
 
     await scan("  esevt1y6d4s ");
 
-    expect(send).toHaveBeenCalledWith("ESEVT1Y6D4S", DAY_2);
+    // Typed by hand: the method says so.
+    expect(send).toHaveBeenCalledWith("ESEVT1Y6D4S", DAY_2, "manual");
     expect(input()).toHaveValue("");
     // Ready for the next person: the box is not locked and keeps the focus.
     expect(input()).toBeEnabled();
@@ -114,10 +127,11 @@ describe("CheckInPanel: every code is awaited, but the door never waits", () => 
     await scan("BBB");
     await scan("CCC");
 
-    expect(rows().map((row) => row.textContent)).toEqual([
-      "CCC · Waiting…",
-      "BBB · Waiting…",
+    // In the order they go out: the one on its way first, then the ones waiting.
+    expect(inLine().map((row) => row.textContent)).toEqual([
       "AAA · Checking…",
+      "BBB · Waiting…",
+      "CCC · Waiting…",
     ]);
     expect(
       screen.getByText("3 codes are being checked, in order."),
@@ -127,31 +141,44 @@ describe("CheckInPanel: every code is awaited, but the door never waits", () => 
     await act(async () => answers[0](ok("AAA")));
 
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    expect(send).toHaveBeenLastCalledWith("BBB", DAY_2);
-    expect(screen.getByText("Priya Shah")).toBeInTheDocument();
+    expect(send).toHaveBeenLastCalledWith("BBB", DAY_2, "manual");
+    // AAA's answer is the big card, and it left the line.
+    expect(latest().getByText("Priya Shah")).toBeInTheDocument();
+    expect(inLine().map((row) => row.textContent)).toEqual([
+      "BBB · Checking…",
+      "CCC · Waiting…",
+    ]);
   });
 
-  it("reads left to right: the name and ticket with the day chip, the answer, then the time", async () => {
+  it("shows the latest answer as one big card: the answer, who, the day, how it was read and when", async () => {
     const { send, answers } = controlledSend();
     const { scan } = renderPanel({ send });
     await scan("ESEVT1Y6D4S");
 
     await act(async () => answers[0](ok("ESEVT1Y6D4S")));
 
-    const row = within(rows()[0]);
-    // Left.
-    expect(row.getByText("Priya Shah")).toBeInTheDocument();
-    expect(row.getByText("ESEVT1Y6D4S")).toBeInTheDocument();
-    expect(row.getByText("Fri 4 Dec · Day 2 of 3")).toBeInTheDocument();
-    // Middle.
-    expect(row.getByText("Checked in")).toBeInTheDocument();
+    const card = latest();
+    expect(card.getByText("Checked in")).toBeInTheDocument();
+    expect(card.getByText("Priya Shah")).toBeInTheDocument();
+    expect(card.getByText("ESEVT1Y6D4S")).toBeInTheDocument();
+    expect(card.getByText("Fri 4 Dec · Day 2 of 3")).toBeInTheDocument();
+    expect(card.getByText("Typed")).toBeInTheDocument();
     expect(
-      row.getByText("Let them in. Next person, please."),
+      card.getByText("Let them in. Next person, please."),
     ).toBeInTheDocument();
-    // Right: the time the API gave, in the event's zone.
-    expect(row.getByText("Checked in at")).toBeInTheDocument();
-    expect(row.getByText("09:41")).toBeInTheDocument();
-    expect(row.getByText("Fri 4 Dec 2026")).toBeInTheDocument();
+    // The time the API gave, in the event's zone.
+    expect(card.getByText("Checked in at")).toBeInTheDocument();
+    expect(card.getByText("09:41")).toBeInTheDocument();
+    expect(card.getByText("Fri 4 Dec 2026")).toBeInTheDocument();
+  });
+
+  it("says there is nothing yet before the first ticket", () => {
+    renderPanel();
+
+    expect(
+      screen.getByText("Waiting for the first ticket"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Latest answer" })).toBeNull();
   });
 
   it("shows the typed code big, and no time, when the API named nobody", async () => {
@@ -168,11 +195,11 @@ describe("CheckInPanel: every code is awaited, but the door never waits", () => 
       }),
     );
 
-    const row = within(rows()[0]);
-    expect(row.getByText("Ticket code")).toBeInTheDocument();
-    expect(row.getByText("NOPE")).toBeInTheDocument();
-    expect(row.queryByText(/checked in$/i)).toBeNull();
-    expect(row.queryByText(/^\d{2}:\d{2}$/)).toBeNull();
+    const card = latest();
+    expect(card.getByText("Ticket code")).toBeInTheDocument();
+    expect(card.getByText("NOPE")).toBeInTheDocument();
+    expect(card.queryByText(/checked in$/i)).toBeNull();
+    expect(card.queryByText(/^\d{2}:\d{2}$/)).toBeNull();
   });
 
   it("names who is already checked in, since when, and for which day", async () => {
@@ -197,14 +224,14 @@ describe("CheckInPanel: every code is awaited, but the door never waits", () => 
       }),
     );
 
-    const row = within(rows()[0]);
-    expect(row.getByText("Priya Shah")).toBeInTheDocument();
+    const card = latest();
+    expect(card.getByText("Priya Shah")).toBeInTheDocument();
     expect(
-      row.getByText("Already checked in for this day"),
+      card.getByText("Already checked in for this day"),
     ).toBeInTheDocument();
-    expect(row.getByText("Fri 4 Dec · Day 2 of 3")).toBeInTheDocument();
-    expect(row.getByText("First checked in at")).toBeInTheDocument();
-    expect(row.getByText("09:41")).toBeInTheDocument();
+    expect(card.getByText("Fri 4 Dec · Day 2 of 3")).toBeInTheDocument();
+    expect(card.getByText("First checked in at")).toBeInTheDocument();
+    expect(card.getByText("09:41")).toBeInTheDocument();
   });
 
   it("does not add a code twice while it is still being checked, and says why", async () => {
@@ -214,9 +241,11 @@ describe("CheckInPanel: every code is awaited, but the door never waits", () => 
     await scan("AAA");
     await scan("aaa");
 
-    expect(rows()).toHaveLength(1);
+    expect(inLine()).toHaveLength(1);
     expect(
-      screen.getByText("AAA is already being checked. Its answer is below."),
+      screen.getByText(
+        "AAA is already being checked. Its answer is in the status panel.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -238,7 +267,7 @@ describe("CheckInPanel: every code is awaited, but the door never waits", () => 
     );
 
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    expect(send).toHaveBeenLastCalledWith("ESEVTSLOW", DAY_2);
+    expect(send).toHaveBeenLastCalledWith("ESEVTSLOW", DAY_2, "manual");
   });
 
   it("offers no Try again on a final answer (ticket not found)", async () => {
@@ -258,7 +287,7 @@ describe("CheckInPanel: every code is awaited, but the door never waits", () => 
     expect(await screen.findByText("Ticket not found")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /again/ })).toBeNull();
     // A failed row names the code it was about.
-    expect(within(rows()[0]).getByText("NOPE")).toBeInTheDocument();
+    expect(latest().getByText("NOPE")).toBeInTheDocument();
   });
 
   it("links to the event door when the session door says they did not come through it", async () => {
@@ -346,19 +375,43 @@ describe("CheckInPanel: closing answers", () => {
     ).toBeNull();
   });
 
-  it("closes a green row by itself after 6 seconds", async () => {
+  /** AAA (Priya) answered, then BBB (Ravi) answered: Ravi is the big card, Priya is "Earlier". */
+  async function twoAnswers(fakeTimers = true) {
+    const { send, answers } = controlledSend();
+    const panel = renderPanel({ send }, { fakeTimers });
+    await panel.scan("AAA");
+    await act(async () => answers[0](ok("AAA")));
+    await panel.scan("BBB");
+    await act(async () => answers[1](ok("BBB", "Ravi")));
+    return { ...panel, send, answers };
+  }
+
+  it("keeps the latest answer on screen until a newer one comes: it never closes on a timer", async () => {
     jest.useFakeTimers();
     const { send, answers } = controlledSend();
     const { scan } = renderPanel({ send }, { fakeTimers: true });
     await scan("AAA");
     await act(async () => answers[0](ok("AAA")));
-    expect(screen.getByText("Priya Shah")).toBeInTheDocument();
+
+    act(() => jest.advanceTimersByTime(60_000));
+
+    expect(latest().getByText("Priya Shah")).toBeInTheDocument();
+  });
+
+  it("moves the answer it replaces to Earlier, and closes that one by itself after 6 seconds", async () => {
+    jest.useFakeTimers();
+    await twoAnswers();
+
+    expect(latest().getByText("Ravi Shah")).toBeInTheDocument();
+    expect(within(earlier()[0]).getByText("Priya Shah")).toBeInTheDocument();
 
     act(() => jest.advanceTimersByTime(5_900));
     expect(screen.getByText("Priya Shah")).toBeInTheDocument();
 
     act(() => jest.advanceTimersByTime(200));
     expect(screen.queryByText("Priya Shah")).toBeNull();
+    // The latest one stays.
+    expect(latest().getByText("Ravi Shah")).toBeInTheDocument();
   });
 
   it("keeps a red 'do not let them in' row until it is closed", async () => {
@@ -373,38 +426,48 @@ describe("CheckInPanel: closing answers", () => {
     expect(screen.getByText("Ticket not found")).toBeInTheDocument();
   });
 
-  it("waits while the pointer is on the row, and starts again when it leaves", async () => {
+  it("waits while the pointer is on an earlier row, and starts again when it leaves", async () => {
     jest.useFakeTimers();
-    const { send, answers } = controlledSend();
-    const { scan, user } = renderPanel({ send }, { fakeTimers: true });
-    await scan("AAA");
-    await act(async () => answers[0](ok("AAA")));
+    const { user } = await twoAnswers();
 
-    await user.hover(rows()[0]);
+    await user.hover(earlier()[0]);
     act(() => jest.advanceTimersByTime(30_000));
     expect(screen.getByText("Priya Shah")).toBeInTheDocument();
 
-    await user.unhover(rows()[0]);
+    await user.unhover(earlier()[0]);
     act(() => jest.advanceTimersByTime(6_100));
     expect(screen.queryByText("Priya Shah")).toBeNull();
   });
 
   it("keeps counting while more codes are scanned (a busy door still clears)", async () => {
     jest.useFakeTimers();
-    const { send, answers } = controlledSend();
-    const { scan } = renderPanel({ send }, { fakeTimers: true });
-    await scan("AAA");
-    await act(async () => answers[0](ok("AAA")));
+    const { scan } = await twoAnswers();
 
     act(() => jest.advanceTimersByTime(4_000));
-    // AAA's answer is still up; scanning BBB re-renders every row.
-    expect(screen.getByText("AAA")).toBeInTheDocument();
-    await scan("BBB");
+    // Priya's row is still up; scanning CCC re-renders every row.
+    expect(screen.getByText("Priya Shah")).toBeInTheDocument();
+    await scan("CCC");
     act(() => jest.advanceTimersByTime(2_100));
 
-    // 6 s after AAA's answer it is gone: BBB's scan did not restart its timer.
-    expect(screen.queryByText("AAA")).toBeNull();
-    expect(screen.getByText(/BBB/)).toBeInTheDocument();
+    // 6 s after it became an earlier row it is gone: CCC's scan did not restart its timer.
+    expect(screen.queryByText("Priya Shah")).toBeNull();
+    expect(screen.getByText(/CCC/)).toBeInTheDocument();
+  });
+
+  it("keeps an earlier red row until it is closed, even after the latest answer changes", async () => {
+    jest.useFakeTimers();
+    const { send, answers } = controlledSend();
+    const { scan } = renderPanel({ send }, { fakeTimers: true });
+    await scan("NOPE");
+    await act(async () => answers[0](notFound));
+    await scan("AAA");
+    await act(async () => answers[1](ok("AAA")));
+
+    act(() => jest.advanceTimersByTime(60_000));
+
+    expect(
+      within(earlier()[0]).getByText("Ticket not found"),
+    ).toBeInTheDocument();
   });
 });
 

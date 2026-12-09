@@ -136,6 +136,7 @@ describe("EventCheckInDesk", () => {
     expect(api.checkInAtEvent).toHaveBeenCalledWith(EVENT_ID, {
       ticketCode: "ESEVT9J3W2C",
       attendanceDate: "2026-12-04",
+      method: "manual",
     });
     expect(
       await kpi("Checked in on Fri 4 Dec").findByText("214"),

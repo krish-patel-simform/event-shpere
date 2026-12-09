@@ -7,7 +7,11 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import type { CheckInContext, CheckInOutcome } from "../utils/check-in-result";
+import type {
+  CheckInContext,
+  CheckInMethod,
+  CheckInOutcome,
+} from "../utils/check-in-result";
 
 /** One scanned code and what happened to it. */
 export type CheckInEntry = {
@@ -15,6 +19,8 @@ export type CheckInEntry = {
   code: string;
   /** The door and day picked when Enter was pressed: a later day change does not move it. */
   context: CheckInContext;
+  /** Typed by hand or read from a QR: kept so "Try again" sends it the same way. */
+  method: CheckInMethod;
   state: "waiting" | "sending" | "done";
   outcome: CheckInOutcome | null;
 };
@@ -22,7 +28,14 @@ export type CheckInEntry = {
 /** What happens to a code handed to `enqueue`. */
 export type EnqueueResult = "queued" | "duplicate";
 
-type Send = (code: string, context: CheckInContext) => Promise<CheckInOutcome>;
+type Send = (
+  code: string,
+  context: CheckInContext,
+  method: CheckInMethod,
+) => Promise<CheckInOutcome>;
+
+/** The part of an entry the line needs to send it. */
+type Ticket = Pick<CheckInEntry, "id" | "code" | "context" | "method">;
 
 /** How many finished rows stay on screen; older ones drop off. */
 const KEEP_DONE = 20;
@@ -95,7 +108,7 @@ export function createCheckInLine(
   let send = initialSend;
   let nextId = 1;
   let inFlight = false;
-  const waiting: Pick<CheckInEntry, "id" | "code" | "context">[] = [];
+  const waiting: Ticket[] = [];
   const unfinished = new Set<string>();
 
   // Everything up to the first `await` runs at once, so a code goes out on the same tick it is
@@ -112,7 +125,7 @@ export function createCheckInLine(
     // A send that throws (or fails to start) is "no answer", never a stuck line.
     let outcome = NO_ANSWER;
     try {
-      outcome = await send(next.code, next.context);
+      outcome = await send(next.code, next.context, next.method);
     } catch {
       // keeps NO_ANSWER
     }
@@ -135,12 +148,16 @@ export function createCheckInLine(
       send = latest;
     },
 
-    enqueue(code: string, context: CheckInContext): EnqueueResult {
+    enqueue(
+      code: string,
+      context: CheckInContext,
+      method: CheckInMethod = "manual",
+    ): EnqueueResult {
       const key = queueKey(code, context);
       if (unfinished.has(key)) return "duplicate";
       unfinished.add(key);
 
-      const ticket = { id: nextId++, code, context };
+      const ticket: Ticket = { id: nextId++, code, context, method };
       waiting.push(ticket);
       setEntries((all) => [
         ...all,
@@ -150,13 +167,18 @@ export function createCheckInLine(
       return "queued";
     },
 
-    retry(entry: Pick<CheckInEntry, "id" | "code" | "context">) {
+    retry(entry: Ticket) {
       const key = queueKey(entry.code, entry.context);
       // The same code was scanned again meanwhile and is already in the line.
       if (unfinished.has(key)) return;
       unfinished.add(key);
 
-      waiting.push({ id: entry.id, code: entry.code, context: entry.context });
+      waiting.push({
+        id: entry.id,
+        code: entry.code,
+        context: entry.context,
+        method: entry.method,
+      });
       setEntries((all) =>
         update(all, entry.id, { state: "waiting", outcome: null }),
       );

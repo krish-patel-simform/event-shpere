@@ -11,6 +11,7 @@ import type {
 import {
   toCheckInFailure,
   type CheckInContext,
+  type CheckInMethod,
   type CheckInOutcome,
 } from "../utils/check-in-result";
 import { invalidateAttendees } from "./registration-cache";
@@ -36,7 +37,11 @@ export function useCheckInAtEvent(eventId: string) {
   });
 
   return useCallback(
-    async (code: string, context: CheckInContext): Promise<CheckInOutcome> => {
+    async (
+      code: string,
+      context: CheckInContext,
+      method: CheckInMethod,
+    ): Promise<CheckInOutcome> => {
       if (context.door !== "event") {
         throw new Error("The event door needs an event day");
       }
@@ -44,6 +49,7 @@ export function useCheckInAtEvent(eventId: string) {
         const checkIn = await mutateAsync({
           ticketCode: code,
           attendanceDate: context.date,
+          method,
         });
         return {
           ok: true,

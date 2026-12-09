@@ -2,8 +2,8 @@ import { z } from "zod";
 import { checkInMethodEnum } from "../../../db/schemas";
 
 //* POST /api/events/[eventId]/check-ins: the organizer (or admin) checks a person in at the door
-// by typing the ticket code. The event comes from the URL and who checks in from the session, so
-// the request carries the code (and, at the event door, the day): no user id, no method, no time.
+// by typing or scanning the ticket code. The event comes from the URL and who checks in from the
+// session, so the request carries the code (and, at the event door, the day): no user id, no time.
 export const checkInBodySchema = z.object({
   // Typed by hand, so spaces around it and lower case are forgiven.
   ticketCode: z
@@ -12,6 +12,9 @@ export const checkInBodySchema = z.object({
     .min(1, "Ticket code is required")
     .max(32, "Ticket code is too long")
     .transform((code) => code.toUpperCase()),
+  // How the door read the code. Only a label for the check-in log ("typed" or "camera"): it never
+  // decides who may check in. Left out = typed by hand.
+  method: z.enum(checkInMethodEnum.enumValues).default("manual"),
 });
 export type CheckInBody = z.infer<typeof checkInBodySchema>;
 

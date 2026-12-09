@@ -3,7 +3,11 @@ import { zonedParts } from "../../../core/format/format-zoned";
 import {
   alreadyCheckedInDetailsSchema,
   type AlreadyCheckedInDetails,
+  type CheckInBody,
 } from "../schemas/check-ins.schemas";
+
+/** How the door read a code: typed by hand ("manual") or scanned from the ticket's QR. */
+export type CheckInMethod = CheckInBody["method"];
 
 // What the door screen says after each ticket code. The answer decides whether the person goes
 // in, so every code gets one plain row: green = let them in, amber = they were already let in /
