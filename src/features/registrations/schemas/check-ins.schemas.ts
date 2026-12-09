@@ -44,9 +44,10 @@ export const checkInResponseSchema = z.object({
 export type CheckInDto = z.infer<typeof checkInResponseSchema>;
 
 //* POST /api/events/[eventId]/sessions/[sessionId]/check-ins: the organizer (or admin) checks a
-// booked person in at the door of ONE session by typing the ticket code. The event and the session
-// come from the URL and who checks in from the login, so the request carries ONLY the code, the
-// same body as the event check-in (`checkInBodySchema`): no user id, no method, no time.
+// booked person in at the door of ONE session by typing or scanning the ticket code. The event and
+// the session come from the URL and who checks in from the login, so the request carries only the
+// code and how it was read, the same body as the event check-in (`checkInBodySchema`): no user id,
+// no time.
 // What the door needs to see after a successful check-in: who walked in. No email and no user id.
 export const sessionCheckInResponseSchema = z.object({
   id: z.uuid(),
