@@ -132,9 +132,6 @@ const alreadyBooked = () =>
 /** What a ticket would cost this user: free, complimentary for a speaker, or paid for. */
 type TicketPrice = RegistrationPrice;
 
-// A clash of two random codes is about one in a billion; three tries is far more than enough.
-const MAX_TICKET_CODE_ATTEMPTS = 3;
-
 // The door opens this long before the event starts (people arrive early) and shuts when it ends.
 // The real value is the CHECK_IN_OPENS_HOURS_BEFORE setting (6 in production); this is the
 // default when a service is built without one.
@@ -806,32 +803,31 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         }
 
         const paid = price.reason === "paid";
-        let registration: EventRegistration | null = null;
+        let registration: EventRegistration;
         if (paid && existing?.status === "pending_payment") {
           // Their earlier hold ran out but is still on the row: hold the seat again on it.
           registration = existing;
         } else {
-          for (
-            let attempt = 0;
-            attempt < MAX_TICKET_CODE_ATTEMPTS && !registration;
-            attempt++
-          ) {
-            const result = await repo.upsertRegistration(tx, {
-              eventId,
-              userId: actor.id,
-              ticketCode: newTicketCode(),
-              at,
-              status: paid ? "pending_payment" : "registered",
-              ticketKind: complimentary ? "complimentary" : "standard",
-            });
-            if (result.kind === "saved") registration = result.registration;
-            // The event row is locked, so this does not happen today; if another code path that
-            // skips the lock ever registers the user in between, the answer is the same.
-            if (result.kind === "already_registered") throw alreadyRegistered();
+          const result = await repo.upsertRegistration(tx, {
+            eventId,
+            userId: actor.id,
+            ticketCode: newTicketCode(),
+            at,
+            status: paid ? "pending_payment" : "registered",
+            ticketKind: complimentary ? "complimentary" : "standard",
+          });
+          // The event row is locked, so this does not happen today; if another code path that
+          // skips the lock ever registers the user in between, the answer is the same.
+          if (result.kind === "already_registered") throw alreadyRegistered();
+          // Two tickets drew the same random code (about one in a trillion). The UNIQUE
+          // constraint refused it, so nothing was written; asking again draws a new code.
+          if (result.kind === "ticket_code_taken") {
+            throw new ConflictError(
+              "TICKET_CODE_TAKEN",
+              "Could not create your ticket, please try again",
+            );
           }
-        }
-        if (!registration) {
-          throw new Error("Could not generate a unique ticket code");
+          registration = result.registration;
         }
 
         if (!paid) return toRegistrationDto(registration, price);

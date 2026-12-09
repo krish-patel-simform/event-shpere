@@ -362,7 +362,7 @@ export const eventRegistrationsTable = pgTable(
     // Set when the person registers, so a speaker who is removed from the event later keeps the
     // ticket they were given (the event can then go slightly over its capacity).
     ticketKind: ticketKindEnum("ticket_kind").notNull().default("standard"),
-    // Random, unambiguous characters (no 0/O, 1/I), e.g. EVT-7K3Q9P. Inside the QR code.
+    // "ES" + 8 random, unambiguous characters (no 0/O, 1/I), e.g. ES7K3Q9PX2. Inside the QR code.
     ticketCode: varchar("ticket_code", { length: 32 }).notNull().unique(),
     // Reset to now when someone re-registers after cancelling (the same row flips back).
     registeredAt: timestamp("registered_at", { withTimezone: true })

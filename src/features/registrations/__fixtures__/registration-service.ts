@@ -337,7 +337,7 @@ export function setupRegistrationService(
     }),
   };
 
-  const newTicketCode = jest.fn().mockReturnValue("ESEVT7K3Q9P");
+  const newTicketCode = jest.fn().mockReturnValue("ES7K3Q9PX2");
 
   // Reaches the event: the real one answers 404 for somebody else's event and throws for an
   // unapproved organizer; a test makes this reject to play those cases.
