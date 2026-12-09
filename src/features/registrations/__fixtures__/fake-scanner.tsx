@@ -1,5 +1,8 @@
 import type { IScannerProps } from "@yudiel/react-qr-scanner";
 
+/** Records the decoder override the real library would apply (see CheckInScanner). */
+export const prepareZXingModule = jest.fn();
+
 /**
  * Stands in for `@yudiel/react-qr-scanner`'s Scanner in tests (jsdom has no camera). Use it as
  * `jest.mock("@yudiel/react-qr-scanner", () => jest.requireActual("../../__fixtures__/fake-scanner"))`.

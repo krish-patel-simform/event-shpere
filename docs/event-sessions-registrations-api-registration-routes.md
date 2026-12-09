@@ -115,7 +115,9 @@ after it → `REGISTRATION_CLOSED` (no closing time means the event start); capa
 ticket is `complimentary` and takes no seat, on a free event too); for a paid ticket also the organizer has no open Stripe account →
 `ORGANIZER_PAYOUT_UNAVAILABLE`, no platform fee in force → `PLATFORM_FEE_NOT_SET`, a currency other
 than INR → `CURRENCY_NOT_SUPPORTED`, three holds already open → `TOO_MANY_OPEN_HOLDS`. A **cancelled**
-registration is revived by registering again (same row, new ticket code).
+registration is revived by registering again (same row, new ticket code). If the new random ticket
+code is already used by another ticket (about one in a trillion), nothing is saved and the answer
+is 409 `TICKET_CODE_TAKEN`; asking again draws a new code.
 
 ### 2. `GET /api/events/{eventId}/registrations/me`
 
@@ -354,6 +356,7 @@ between two days belongs to the next one.
 | Code                                            | Where       | Meaning                                                                |
 | ----------------------------------------------- | ----------- | ---------------------------------------------------------------------- |
 | `ALREADY_REGISTERED`                            | 1           | already holds a live registration                                      |
+| `TICKET_CODE_TAKEN`                             | 1           | the random ticket code clashed with another one; nothing saved, retry  |
 | `EVENT_CANCELLED`                               | 1, 6, 8, 11 | the event was cancelled                                                |
 | `EVENT_ENDED`                                   | 1           | the event is over                                                      |
 | `EVENT_NOT_PUBLISHED`                           | 6, 11       | draft event                                                            |

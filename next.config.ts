@@ -15,7 +15,8 @@ const strapiOrigin = new URL(process.env.STRAPI_URL ?? "http://localhost:1337")
 // remove it, but nonces need dynamic rendering, which cacheComponents avoids.
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // 'wasm-unsafe-eval': the QR scanner compiles a WebAssembly decoder (served from /vendor/zxing).
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' blob: data: ${strapiOrigin}`,
   `connect-src 'self' ${strapiOrigin}${isDev ? " ws:" : ""}`,

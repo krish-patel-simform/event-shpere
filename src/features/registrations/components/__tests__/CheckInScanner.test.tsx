@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { prepareZXingModule } from "../../__fixtures__/fake-scanner";
 import { CheckInScanner } from "../CheckInScanner";
 
 // jsdom has no camera: a fake Scanner whose buttons act like a QR held in front of it.
@@ -28,6 +29,18 @@ describe("CheckInScanner: starting and stopping", () => {
 
     expect(screen.queryByTestId("camera")).toBeNull();
     expect(screen.getByRole("button", { name: "Start camera" })).toBeEnabled();
+  });
+
+  it("points the decoder at our own origin before the first scan (no CDN download)", async () => {
+    const { startCamera } = setup();
+
+    await startCamera();
+
+    expect(prepareZXingModule).toHaveBeenCalledTimes(1);
+    const { overrides } = prepareZXingModule.mock.calls[0][0];
+    expect(overrides.locateFile("zxing_reader.wasm", "https://cdn.test/")).toBe(
+      "/vendor/zxing/zxing_reader.wasm",
+    );
   });
 
   it("shows the camera after Start, and switches it off again with Stop", async () => {

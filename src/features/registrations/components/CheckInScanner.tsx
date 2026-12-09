@@ -15,12 +15,20 @@ import {
   type ScanBanner,
   type ScanMoment,
 } from "../utils/scan-banner";
+import { locateZxingFile } from "../utils/zxing-wasm";
 import { TONES } from "./check-in-tones";
 
 // The scanner touches the camera and `navigator`, so it is loaded in the browser only, and only
 // when the staff start the camera (its code is not part of the page's first download).
 const Scanner = dynamic(
-  () => import("@yudiel/react-qr-scanner").then((module) => module.Scanner),
+  () =>
+    import("@yudiel/react-qr-scanner").then((module) => {
+      // Before the first scan: the decoder comes from our own origin, not a public CDN.
+      module.prepareZXingModule({
+        overrides: { locateFile: locateZxingFile },
+      });
+      return module.Scanner;
+    }),
   { ssr: false, loading: () => <StartingCamera /> },
 );
 
