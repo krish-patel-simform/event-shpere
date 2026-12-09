@@ -126,6 +126,38 @@ describe("CheckInPanel: scanning a QR", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the scanned ticket's answer on the camera too, so the person holding it sees it", async () => {
+    const { answers, startCamera, show } = await setup();
+    await startCamera();
+    await show("ES7K3Q9PX2");
+    // Straight away: taken, request on its way.
+    expect(
+      within(screen.getByRole("status")).getByText("Scanned ✓"),
+    ).toBeInTheDocument();
+
+    await act(async () => answers[0](ok("ES7K3Q9PX2", "Priya")));
+
+    expect(
+      within(screen.getByRole("status")).getByText(
+        "Priya Shah. Next ticket, please.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("does not put a TYPED ticket's answer on the camera (it has its own place in the panel)", async () => {
+    const { answers, startCamera, type } = await setup();
+    await startCamera();
+
+    await type("TYPED1");
+    await act(async () => answers[0](ok("TYPED1", "Ravi")));
+
+    expect(
+      within(screen.getByRole("status")).getByText("Ready"),
+    ).toBeInTheDocument();
+    // It is in the big card instead.
+    expect(latest().getByText("Ravi Shah")).toBeInTheDocument();
+  });
+
   it("takes a typed code and a scanned one in the same line", async () => {
     const { send, answers, startCamera, show, type } = await setup();
     await startCamera();

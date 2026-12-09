@@ -2,14 +2,16 @@
 
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Badge, Button, TextField } from "@/src/core/ui";
-import { useCheckInQueue } from "../hooks/useCheckInQueue";
+import { isAnswered, useCheckInQueue } from "../hooks/useCheckInQueue";
 import {
+  checkInResult,
   normalizeTicketCode,
   TICKET_CODE_MAX_LENGTH,
   type CheckInContext,
   type CheckInMethod,
   type CheckInOutcome,
 } from "../utils/check-in-result";
+import type { ScanAnswer } from "../utils/scan-banner";
 import { CheckInScanner } from "./CheckInScanner";
 import { CheckInStatus } from "./CheckInStatus";
 
@@ -59,6 +61,26 @@ export function CheckInPanel({
 }: CheckInPanelProps) {
   const titleId = useId();
   const queue = useCheckInQueue(send);
+  // The newest SCANNED ticket that has its answer: the camera shows it to the person holding the
+  // ticket. (Typed codes have no camera to show it on; the status panel carries them.)
+  const lastScanned = queue.entries
+    .filter(isAnswered)
+    .find((entry) => entry.method === "qr_scan");
+  let scanAnswer: ScanAnswer | null = null;
+  if (lastScanned) {
+    const result = checkInResult(
+      lastScanned.outcome,
+      lastScanned.context,
+      timezone,
+    );
+    scanAnswer = {
+      id: lastScanned.id,
+      token: lastScanned.outcome,
+      tone: result.tone,
+      title: result.title,
+      name: result.person?.name ?? null,
+    };
+  }
   // After a row's × the focus goes back to the code box, ready for the next person.
   const inputRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
@@ -144,7 +166,10 @@ export function CheckInPanel({
                 </Button>
               </form>
               <div className="border-t border-line pt-5">
-                <CheckInScanner onCode={(scanned) => add(scanned, "qr_scan")} />
+                <CheckInScanner
+                  onCode={(scanned) => add(scanned, "qr_scan")}
+                  answer={scanAnswer}
+                />
               </div>
             </>
           ) : (

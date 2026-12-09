@@ -2,51 +2,22 @@
 
 import {
   CalendarDays,
-  CircleAlert,
-  CircleCheck,
   Clock,
   MapPin,
   RotateCcw,
   ScanLine,
-  TriangleAlert,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge, Button, cn, Spinner } from "@/src/core/ui";
-import type { CheckInEntry } from "../hooks/useCheckInQueue";
 import {
-  checkInResult,
-  type CheckInOutcome,
-  type CheckInResult,
-  type CheckInResultTone,
-} from "../utils/check-in-result";
-
-const TONES: Record<CheckInResultTone, { box: string; icon: LucideIcon }> = {
-  success: {
-    box: "border-success/30 bg-success-soft text-success",
-    icon: CircleCheck,
-  },
-  warning: {
-    box: "border-warning/40 bg-warning-soft text-warning",
-    icon: TriangleAlert,
-  },
-  danger: {
-    box: "border-danger/40 bg-danger-soft text-danger",
-    icon: CircleAlert,
-  },
-};
-
-/** An entry whose answer is in. */
-type AnsweredEntry = CheckInEntry & {
-  state: "done";
-  outcome: CheckInOutcome;
-};
-
-function isAnswered(entry: CheckInEntry): entry is AnsweredEntry {
-  return entry.state === "done" && entry.outcome !== null;
-}
+  isAnswered,
+  type AnsweredEntry,
+  type CheckInEntry,
+} from "../hooks/useCheckInQueue";
+import { checkInResult, type CheckInResult } from "../utils/check-in-result";
+import { TONES } from "./check-in-tones";
 
 export type CheckInStatusProps = {
   /** Every entry of the door, newest first (the queue's order). */

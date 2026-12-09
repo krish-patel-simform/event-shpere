@@ -3,9 +3,19 @@
 import type { IDetectedBarcode, IScannerError } from "@yudiel/react-qr-scanner";
 import { Camera, CameraOff } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useState } from "react";
-import { Alert, Button, Spinner } from "@/src/core/ui";
+import { useEffect, useState } from "react";
+import { Alert, Button, cn, Spinner } from "@/src/core/ui";
 import { cameraProblem, createScanGuard } from "../utils/scan-guard";
+import {
+  BANNER_MS,
+  isNewerAnswer,
+  scanBanner,
+  type BannerTone,
+  type ScanAnswer,
+  type ScanBanner,
+  type ScanMoment,
+} from "../utils/scan-banner";
+import { TONES } from "./check-in-tones";
 
 // The scanner touches the camera and `navigator`, so it is loaded in the browser only, and only
 // when the staff start the camera (its code is not part of the page's first download).
@@ -26,9 +36,22 @@ function StartingCamera() {
 /** Reads one QR per ticket; the scanner reports a reading about this often (ms). */
 const SCAN_EVERY_MS = 500;
 
+/** The banner's colours: the check-in tones, plus a neutral grey for "Ready". */
+const BANNER_BOX: Record<BannerTone, string> = {
+  success: TONES.success.box,
+  warning: TONES.warning.box,
+  danger: TONES.danger.box,
+  neutral: "border-line bg-surface text-foreground",
+};
+
 export type CheckInScannerProps = {
   /** A ticket code the camera read, trimmed and upper-cased. Not sent twice within a few seconds. */
   onCode: (code: string) => void;
+  /**
+   * The door's answer to the newest ticket that was SCANNED (not typed), once it is in. The camera
+   * shows it to the person holding the ticket. Null while there is none.
+   */
+  answer?: ScanAnswer | null;
   /** The door is shut: the camera is switched off (and starts again by itself when it reopens). */
   disabled?: boolean;
 };
@@ -39,28 +62,54 @@ export type CheckInScannerProps = {
  * `onCode`: the same line a typed code joins. The camera keeps running while earlier codes are
  * still being checked, so the next person can be scanned at once; the scan guard only holds back
  * the SAME QR, and anything that is not a ticket code is never passed on.
+ *
+ * The person holding the ticket looks at the camera, not at the status panel, so a banner on the
+ * camera says what just happened to their ticket: "Scanned" the moment it is read (they can lower
+ * it and the next person can step up), then the door's answer, then back to "Ready".
  */
 export function CheckInScanner({
   onCode,
+  answer = null,
   disabled = false,
 }: CheckInScannerProps) {
   const [wanted, setWanted] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // What the banner says now; null = "Ready". Each moment fades back to ready after BANNER_MS.
+  const [moment, setMoment] = useState<ScanMoment | null>(null);
+  // The newest answer already shown (or already there when this opened), so each is shown once.
+  const [shownAnswer, setShownAnswer] = useState<ScanAnswer | null>(
+    () => answer,
+  );
   // Made once; it remembers what the camera read lately, outside React.
   const [guard] = useState(() => createScanGuard());
   const running = wanted && !disabled;
 
+  // A new answer arrived from the door: show it. An OLDER one is not new: closing the newest
+  // answer in the status panel makes an earlier one the "latest" again. (Done while rendering,
+  // not in an effect, so the banner changes in the same render the answer arrives in.)
+  if (answer && isNewerAnswer(answer, shownAnswer)) {
+    setShownAnswer(answer);
+    setMoment({ kind: "answer", answer });
+  }
+
+  // Every moment goes back to "Ready" after a few seconds.
+  useEffect(() => {
+    if (!moment) return;
+    const timer = window.setTimeout(() => setMoment(null), BANNER_MS);
+    return () => window.clearTimeout(timer);
+  }, [moment]);
+
   function start() {
     guard.reset();
     setProblem(null);
-    setNotice(null);
+    setMoment(null);
+    setShownAnswer(answer);
     setWanted(true);
   }
 
   function stop() {
     guard.reset();
-    setNotice(null);
+    setMoment(null);
     setWanted(false);
   }
 
@@ -68,10 +117,17 @@ export function CheckInScanner({
     for (const { rawValue } of found) {
       const decision = guard.read(rawValue);
       if (decision.kind === "accept") {
-        setNotice(null);
+        // Said at once, before the server answers: the ticket can be lowered now.
+        setMoment({ kind: "scanned", code: decision.code });
         onCode(decision.code);
-      } else if (decision.kind === "not-a-ticket") {
-        setNotice("That QR is not an EventSphere ticket. Nothing was sent.");
+      } else if (decision.kind === "repeat") {
+        // The same QR is still in view. Say so, but never cover a newer message with it; while it
+        // stays in view the message stays too.
+        setMoment((current) =>
+          !current || current.kind === "repeat" ? { kind: "repeat" } : current,
+        );
+      } else {
+        setMoment({ kind: "not-ticket" });
       }
     }
   }
@@ -106,7 +162,7 @@ export function CheckInScanner({
       </div>
 
       {running && (
-        <div className="mx-auto w-full max-w-sm overflow-hidden rounded-lg border border-line bg-black">
+        <div className="relative mx-auto w-full max-w-sm overflow-hidden rounded-lg border border-line bg-black">
           <Scanner
             onScan={handleScan}
             onError={handleError}
@@ -116,9 +172,10 @@ export function CheckInScanner({
             // The same QR is reported again and again while it is in view; the guard decides.
             allowMultiple
             scanDelay={SCAN_EVERY_MS}
-            // The answer panel is the feedback; a beep on every reading would be noise.
+            // The banner is the feedback; a beep on every reading would be noise.
             sound={false}
           />
+          <CameraBanner banner={scanBanner(moment ?? { kind: "ready" })} />
         </div>
       )}
 
@@ -127,7 +184,34 @@ export function CheckInScanner({
           {problem}
         </Alert>
       )}
-      {notice && <Alert tone="warning">{notice}</Alert>}
+    </div>
+  );
+}
+
+/** The strip along the bottom of the camera that says what just happened to the ticket. */
+function CameraBanner({ banner }: { banner: ScanBanner }) {
+  const Icon =
+    banner.tone === "success" ||
+    banner.tone === "warning" ||
+    banner.tone === "danger"
+      ? TONES[banner.tone].icon
+      : null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      // Never catches a tap: the torch and the focus still reach the camera under it.
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-0 border-t px-3 py-2.5 text-center",
+        BANNER_BOX[banner.tone],
+      )}
+    >
+      <p className="flex items-center justify-center gap-1.5 text-base font-bold">
+        {Icon && <Icon aria-hidden="true" className="size-5 flex-none" />}
+        {banner.title}
+      </p>
+      <p className="text-sm text-foreground">{banner.detail}</p>
     </div>
   );
 }

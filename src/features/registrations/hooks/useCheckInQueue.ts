@@ -25,6 +25,16 @@ export type CheckInEntry = {
   outcome: CheckInOutcome | null;
 };
 
+/** An entry whose answer is in. */
+export type AnsweredEntry = CheckInEntry & {
+  state: "done";
+  outcome: CheckInOutcome;
+};
+
+export function isAnswered(entry: CheckInEntry): entry is AnsweredEntry {
+  return entry.state === "done" && entry.outcome !== null;
+}
+
 /** What happens to a code handed to `enqueue`. */
 export type EnqueueResult = "queued" | "duplicate";
 
