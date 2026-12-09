@@ -40,8 +40,8 @@ describe("scanBanner", () => {
 
   it("says the QR was taken, names the code, and asks for the next ticket, before any answer", () => {
     expect(scanBanner({ kind: "scanned", code: "ES7K3Q9PX2" })).toEqual({
-      // Green: the QR was read.
-      tone: "success",
+      // Blue: the QR was read, the door has not answered yet (green is for "let them in").
+      tone: "info",
       title: "Scanned ✓",
       detail: "ES7K3Q9PX2 is being checked. Next ticket, please.",
     });

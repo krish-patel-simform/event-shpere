@@ -1,7 +1,7 @@
 "use client";
 
 import type { IDetectedBarcode, IScannerError } from "@yudiel/react-qr-scanner";
-import { Camera, CameraOff } from "lucide-react";
+import { Camera, CameraOff, ScanLine, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Alert, Button, cn, Spinner } from "@/src/core/ui";
@@ -36,11 +36,16 @@ function StartingCamera() {
 /** Reads one QR per ticket; the scanner reports a reading about this often (ms). */
 const SCAN_EVERY_MS = 500;
 
-/** The banner's colours: the check-in tones, plus a neutral grey for "Ready". */
+/**
+ * The banner's colours: the check-in tones, a neutral grey for "Ready", and a SOLID blue for
+ * "Scanned" so it is the first thing the eye finds on the camera. (`text-surface` is the page
+ * colour: white on the dark blue in light mode, dark on the light blue in dark mode.)
+ */
 const BANNER_BOX: Record<BannerTone, string> = {
   success: TONES.success.box,
   warning: TONES.warning.box,
   danger: TONES.danger.box,
+  info: "border-info bg-info text-surface shadow-lg",
   neutral: "border-line bg-surface text-foreground",
 };
 
@@ -190,12 +195,14 @@ export function CheckInScanner({
 
 /** The strip along the bottom of the camera that says what just happened to the ticket. */
 function CameraBanner({ banner }: { banner: ScanBanner }) {
-  const Icon =
-    banner.tone === "success" ||
-    banner.tone === "warning" ||
-    banner.tone === "danger"
-      ? TONES[banner.tone].icon
-      : null;
+  const scanned = banner.tone === "info";
+  // The answer's own icon, a scan line for "Scanned", none for "Ready".
+  const Icon: LucideIcon | null =
+    banner.tone === "info"
+      ? ScanLine
+      : banner.tone === "neutral"
+        ? null
+        : TONES[banner.tone].icon;
 
   return (
     <div
@@ -203,15 +210,29 @@ function CameraBanner({ banner }: { banner: ScanBanner }) {
       aria-live="polite"
       // Never catches a tap: the torch and the focus still reach the camera under it.
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 border-t px-3 py-2.5 text-center",
+        "pointer-events-none absolute inset-x-0 bottom-0 border-t px-3 text-center",
+        // "Scanned" is the one moment the person must notice at a glance: a little taller.
+        scanned ? "py-3.5" : "py-2.5",
         BANNER_BOX[banner.tone],
       )}
     >
-      <p className="flex items-center justify-center gap-1.5 text-base font-bold">
-        {Icon && <Icon aria-hidden="true" className="size-5 flex-none" />}
+      <p
+        className={cn(
+          "flex items-center justify-center gap-1.5 font-bold",
+          scanned ? "text-xl" : "text-base",
+        )}
+      >
+        {Icon && (
+          <Icon
+            aria-hidden="true"
+            className={cn("flex-none", scanned ? "size-6" : "size-5")}
+          />
+        )}
         {banner.title}
       </p>
-      <p className="text-sm text-foreground">{banner.detail}</p>
+      <p className={cn("text-sm", !scanned && "text-foreground")}>
+        {banner.detail}
+      </p>
     </div>
   );
 }

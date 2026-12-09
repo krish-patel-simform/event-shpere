@@ -47,7 +47,7 @@ export function isNewerAnswer(
   return answer.token !== shown.token;
 }
 
-export type BannerTone = CheckInResultTone | "neutral";
+export type BannerTone = CheckInResultTone | "info" | "neutral";
 
 export type ScanBanner = { tone: BannerTone; title: string; detail: string };
 
@@ -62,8 +62,9 @@ export function scanBanner(moment: ScanMoment): ScanBanner {
       };
     case "scanned":
       return {
-        // Green: the camera did its job. The door's answer, which may be amber or red, comes next.
-        tone: "success",
+        // Blue, not green: the camera did its job, but the door has not answered yet. Green is
+        // kept for "let them in".
+        tone: "info",
         title: "Scanned ✓",
         detail: `${moment.code} is being checked. Next ticket, please.`,
       };
