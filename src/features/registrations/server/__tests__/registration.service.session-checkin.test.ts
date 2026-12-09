@@ -124,6 +124,7 @@ describe("registrationService.checkInToSession", () => {
         sessionRegistrationId: heldBooking.id,
         eventCheckInId: eventCheckInRow.id,
         checkedInBy: organizerActor.id,
+        method: "manual",
         at: AT_THE_DOOR,
       });
       expect(checkIn).toEqual({
@@ -137,6 +138,22 @@ describe("registrationService.checkInToSession", () => {
           ticketCode: "ESEVT7K3Q9P",
         },
       });
+    });
+
+    it("stores a scanned code as qr_scan", async () => {
+      const { service, repo } = setupAtDoor();
+
+      await service.checkInToSession(
+        eventId,
+        sessionId,
+        { ...body, method: "qr_scan" },
+        organizerActor,
+      );
+
+      expect(repo.insertSessionCheckIn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ method: "qr_scan" }),
+      );
     });
 
     it("finds the person by the code (upper-cased) in THIS event, then their seat in THIS session", async () => {

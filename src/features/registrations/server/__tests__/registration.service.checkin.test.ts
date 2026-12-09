@@ -30,8 +30,12 @@ const START = new Date("2026-12-12T04:00:00.000Z");
 const END = new Date("2026-12-12T12:00:00.000Z");
 const event = { ...publishedEvent, startAt: START, endAt: END };
 
-// The door sends the code and the event day it checks the person in for.
-const body = { ticketCode: "ESEVT7K3Q9P", attendanceDate: "2026-12-12" };
+// The door sends the code, the event day it checks the person in for, and how it read the code.
+const body = {
+  ticketCode: "ESEVT7K3Q9P",
+  attendanceDate: "2026-12-12",
+  method: "manual" as const,
+};
 
 /** The door at `at`: a published event that is on, and a ticket that belongs to it. */
 function setupDoor(
@@ -62,6 +66,7 @@ describe("registrationService.checkInAttendee", () => {
         registrationId: ticketHolder.registration.id,
         attendanceDate: "2026-12-12",
         checkedInBy: organizerActor.id,
+        method: "manual",
         at,
       });
     });
@@ -105,6 +110,24 @@ describe("registrationService.checkInAttendee", () => {
       expect(lock).toBeLessThan(find);
       expect(find).toBeLessThan(insert);
     });
+
+    it.each(["manual", "qr_scan"] as const)(
+      "stores how the code was read (%s)",
+      async (method) => {
+        const { service, repo } = setupDoor();
+
+        await service.checkInAttendee(
+          eventId,
+          { ...body, method },
+          organizerActor,
+        );
+
+        expect(repo.insertEventCheckIn).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ method }),
+        );
+      },
+    );
 
     it("lets an admin check people in at any event", async () => {
       const { service, repo } = setupDoor();
@@ -554,14 +577,35 @@ describe("checkInBodySchema", () => {
     ).toBe(false);
   });
 
-  it("has no user, event or method field: unknown keys are dropped", () => {
+  it("has no user or event field: unknown keys are dropped", () => {
     const parsed = checkInBodySchema.parse({
       ticketCode: "ESEVT7K3Q9P",
       userId: "someone",
-      method: "qr_scan",
       eventId: "other",
     });
-    expect(Object.keys(parsed)).toEqual(["ticketCode"]);
+    expect(Object.keys(parsed).sort()).toEqual(["method", "ticketCode"]);
+  });
+
+  it("reads a typed code when no method is sent", () => {
+    expect(checkInBodySchema.parse({ ticketCode: "ESEVT7K3Q9P" }).method).toBe(
+      "manual",
+    );
+  });
+
+  it("accepts a scanned code (method qr_scan)", () => {
+    expect(
+      checkInBodySchema.parse({ ticketCode: "ESEVT7K3Q9P", method: "qr_scan" })
+        .method,
+    ).toBe("qr_scan");
+  });
+
+  it("rejects a method it does not know", () => {
+    expect(
+      checkInBodySchema.safeParse({
+        ticketCode: "ESEVT7K3Q9P",
+        method: "telepathy",
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -572,7 +616,11 @@ describe("eventCheckInBodySchema (the event door)", () => {
         ticketCode: " esevt7k3q9p ",
         attendanceDate: "2026-12-12",
       }),
-    ).toEqual({ ticketCode: "ESEVT7K3Q9P", attendanceDate: "2026-12-12" });
+    ).toEqual({
+      ticketCode: "ESEVT7K3Q9P",
+      attendanceDate: "2026-12-12",
+      method: "manual",
+    });
   });
 
   it.each([

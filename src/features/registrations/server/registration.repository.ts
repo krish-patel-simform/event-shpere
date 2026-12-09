@@ -1239,6 +1239,8 @@ export const registrationRepository = {
       /** The event day in the event's time zone, "YYYY-MM-DD". */
       attendanceDate: string;
       checkedInBy: string;
+      /** How the door read the code: typed ("manual") or scanned ("qr_scan"). */
+      method: EventCheckIn["method"];
       at: Date;
     },
   ): Promise<EventCheckIn | null> {
@@ -1249,7 +1251,7 @@ export const registrationRepository = {
         attendanceDate: input.attendanceDate,
         checkedInAt: input.at,
         checkedInBy: input.checkedInBy,
-        method: "manual",
+        method: input.method,
       })
       .onConflictDoNothing({
         target: [
@@ -1291,6 +1293,8 @@ export const registrationRepository = {
       /** The event check-in of the same day that this one builds on. */
       eventCheckInId: string;
       checkedInBy: string;
+      /** How the door read the code: typed ("manual") or scanned ("qr_scan"). */
+      method: SessionCheckIn["method"];
       at: Date;
     },
   ): Promise<SessionCheckIn | null> {
@@ -1301,7 +1305,7 @@ export const registrationRepository = {
         eventCheckInId: input.eventCheckInId,
         checkedInAt: input.at,
         checkedInBy: input.checkedInBy,
-        method: "manual",
+        method: input.method,
       })
       .onConflictDoNothing({
         target: [sessionCheckInsTable.sessionRegistrationId],

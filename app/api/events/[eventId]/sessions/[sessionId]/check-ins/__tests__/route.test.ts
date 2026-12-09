@@ -48,13 +48,32 @@ describe("POST /api/events/[eventId]/sessions/[sessionId]/check-ins", () => {
 
     expect(res.status).toBe(201);
     expect(await body(res)).toEqual({ data: checkIn });
-    // Only the code, trimmed and upper-cased: no day at a session door.
+    // The code (trimmed and upper-cased) and how it was read: no day at a session door.
     expect(service.checkInToSession).toHaveBeenCalledWith(
       EVENT_ID,
       SESSION_ID,
-      { ticketCode: "ESEVT1Y6D4S" },
+      { ticketCode: "ESEVT1Y6D4S", method: "manual" },
       users.organizer,
     );
+  });
+
+  it("passes a scanned code on as qr_scan", async () => {
+    const res = await send({ ticketCode: "ESEVT1Y6D4S", method: "qr_scan" });
+
+    expect(res.status).toBe(201);
+    expect(service.checkInToSession).toHaveBeenCalledWith(
+      EVENT_ID,
+      SESSION_ID,
+      { ticketCode: "ESEVT1Y6D4S", method: "qr_scan" },
+      users.organizer,
+    );
+  });
+
+  it("refuses a method it does not know (400) without asking the service", async () => {
+    const res = await send({ ticketCode: "ESEVT1Y6D4S", method: "telepathy" });
+
+    expect(res.status).toBe(400);
+    expect(service.checkInToSession).not.toHaveBeenCalled();
   });
 
   it("drops a day sent by mistake: the session's own day applies", async () => {
@@ -63,7 +82,7 @@ describe("POST /api/events/[eventId]/sessions/[sessionId]/check-ins", () => {
     expect(service.checkInToSession).toHaveBeenCalledWith(
       EVENT_ID,
       SESSION_ID,
-      { ticketCode: "A1" },
+      { ticketCode: "A1", method: "manual" },
       users.organizer,
     );
   });

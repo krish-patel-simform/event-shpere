@@ -132,9 +132,6 @@ const alreadyBooked = () =>
 /** What a ticket would cost this user: free, complimentary for a speaker, or paid for. */
 type TicketPrice = RegistrationPrice;
 
-// A clash of two random codes is about one in a billion; three tries is far more than enough.
-const MAX_TICKET_CODE_ATTEMPTS = 3;
-
 // The door opens this long before the event starts (people arrive early) and shuts when it ends.
 // The real value is the CHECK_IN_OPENS_HOURS_BEFORE setting (6 in production); this is the
 // default when a service is built without one.
@@ -553,11 +550,12 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     },
 
     /**
-     * Checks a person in at the door by their ticket code (manual; a QR scan will send the same
-     * code later). Checks in this order: the role may check in (REGISTRATION_CHECKIN_EVENT for an
-     * organizer, REGISTRATION_CHECKIN_ALL for an admin), the event is reachable (an organizer's
-     * own, otherwise 404), then in ONE transaction that first locks the event row, as register and
-     * cancel do, so a check-in and a cancel of the same ticket take turns and cannot both win:
+     * Checks a person in at the door by their ticket code (typed, or read from the ticket's QR:
+     * the same code either way, only the stored `method` differs). Checks in this order: the role
+     * may check in (REGISTRATION_CHECKIN_EVENT for an organizer, REGISTRATION_CHECKIN_ALL for an
+     * admin), the event is reachable (an organizer's own, otherwise 404), then in
+     * ONE transaction that first locks the event row, as register and cancel do, so a check-in
+     * and a cancel of the same ticket take turns and cannot both win:
      * the event is published, not cancelled and inside the check-in window, the code belongs to a
      * ticket of THIS event (another event's code is a 404), the ticket is still registered, and
      * the person has not been checked in for this event day. The door sends the day
@@ -604,6 +602,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           // The day the door picked, checked above: one of the event's days, open right now.
           attendanceDate: body.attendanceDate,
           checkedInBy: actor.id,
+          method: body.method,
           at,
         });
         const person = {
@@ -629,15 +628,16 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     },
 
     /**
-     * Checks a booked person in at the door of ONE session by their ticket code (manual; a QR
-     * scan will send the same code later). The code is only how the door says WHO is standing
-     * there: it finds the registration and so the person, nothing else is trusted from it. Same
-     * who-may-check-in rules as the event check-in, then in ONE transaction that first locks the
-     * event row (so a check-in, a booking cancel and an event cancel take turns): the event is
-     * published and not cancelled, the session is in it, scheduled and inside ITS window
-     * (`sessionCheckInOpensHoursBefore` before it starts until it ends), the code belongs to a
-     * ticket of THIS event (another event's code is a 404), the person holds a seat in THIS
-     * session (a walk-in is not counted; a cancelled ticket has no seat, so it fails here too),
+     * Checks a booked person in at the door of ONE session by their ticket code (typed, or read
+     * from the ticket's QR; only the stored `method` differs). The code is only how the door says
+     * WHO is standing there: it finds the registration and so the person, nothing else is trusted
+     * from it. Same who-may-check-in rules as the event check-in, then in
+     * ONE transaction that first locks the event row (so a check-in, a booking cancel and an
+     * event cancel take turns): the event is published and not cancelled, the session is in it,
+     * scheduled and inside ITS window (`sessionCheckInOpensHoursBefore` before it starts until it
+     * ends), the code belongs to a ticket of THIS event (another event's code is a 404), the
+     * person holds a seat in THIS session (a walk-in is not counted; a cancelled ticket has no
+     * seat, so it fails here too),
      * they have already checked in to the event today (so nobody is in a session without having
      * come through the door), and this seat has not been used. "Today" is the day of this check-in
      * in the event's time zone, the same day the event check-in was written for.
@@ -714,6 +714,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           sessionRegistrationId: booking.id,
           eventCheckInId: eventCheckIn.id,
           checkedInBy: actor.id,
+          method: body.method,
           at,
         });
         const person = {
@@ -806,32 +807,31 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         }
 
         const paid = price.reason === "paid";
-        let registration: EventRegistration | null = null;
+        let registration: EventRegistration;
         if (paid && existing?.status === "pending_payment") {
           // Their earlier hold ran out but is still on the row: hold the seat again on it.
           registration = existing;
         } else {
-          for (
-            let attempt = 0;
-            attempt < MAX_TICKET_CODE_ATTEMPTS && !registration;
-            attempt++
-          ) {
-            const result = await repo.upsertRegistration(tx, {
-              eventId,
-              userId: actor.id,
-              ticketCode: newTicketCode(),
-              at,
-              status: paid ? "pending_payment" : "registered",
-              ticketKind: complimentary ? "complimentary" : "standard",
-            });
-            if (result.kind === "saved") registration = result.registration;
-            // The event row is locked, so this does not happen today; if another code path that
-            // skips the lock ever registers the user in between, the answer is the same.
-            if (result.kind === "already_registered") throw alreadyRegistered();
+          const result = await repo.upsertRegistration(tx, {
+            eventId,
+            userId: actor.id,
+            ticketCode: newTicketCode(),
+            at,
+            status: paid ? "pending_payment" : "registered",
+            ticketKind: complimentary ? "complimentary" : "standard",
+          });
+          // The event row is locked, so this does not happen today; if another code path that
+          // skips the lock ever registers the user in between, the answer is the same.
+          if (result.kind === "already_registered") throw alreadyRegistered();
+          // Two tickets drew the same random code (about one in a trillion). The UNIQUE
+          // constraint refused it, so nothing was written; asking again draws a new code.
+          if (result.kind === "ticket_code_taken") {
+            throw new ConflictError(
+              "TICKET_CODE_TAKEN",
+              "Could not create your ticket, please try again",
+            );
           }
-        }
-        if (!registration) {
-          throw new Error("Could not generate a unique ticket code");
+          registration = result.registration;
         }
 
         if (!paid) return toRegistrationDto(registration, price);

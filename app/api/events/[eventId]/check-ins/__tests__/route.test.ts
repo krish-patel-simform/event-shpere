@@ -133,9 +133,40 @@ describe("POST /api/events/[eventId]/check-ins", () => {
     // The code is trimmed and upper-cased before the service sees it.
     expect(service.checkInAttendee).toHaveBeenCalledWith(
       EVENT_ID,
-      { ticketCode: "ESEVT1Y6D4S", attendanceDate: "2026-12-04" },
+      // No method sent: the code was typed by hand.
+      {
+        ticketCode: "ESEVT1Y6D4S",
+        attendanceDate: "2026-12-04",
+        method: "manual",
+      },
       users.organizer,
     );
+  });
+
+  it("passes a scanned code on as qr_scan", async () => {
+    const res = await send({
+      ticketCode: "ESEVT1Y6D4S",
+      attendanceDate: "2026-12-04",
+      method: "qr_scan",
+    });
+
+    expect(res.status).toBe(201);
+    expect(service.checkInAttendee).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({ method: "qr_scan" }),
+      users.organizer,
+    );
+  });
+
+  it("refuses a method it does not know (400) without asking the service", async () => {
+    const res = await send({
+      ticketCode: "ESEVT1Y6D4S",
+      attendanceDate: "2026-12-04",
+      method: "telepathy",
+    });
+
+    expect(res.status).toBe(400);
+    expect(service.checkInAttendee).not.toHaveBeenCalled();
   });
 
   it("lets an admin check in too (the service decides who reaches which event)", async () => {

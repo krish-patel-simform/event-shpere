@@ -30,7 +30,7 @@ describe("registrationService.register", () => {
       expect(repo.upsertRegistration).toHaveBeenCalledWith(tx, {
         eventId,
         userId,
-        ticketCode: "ESEVT7K3Q9P",
+        ticketCode: "ES7K3Q9PX2",
         at: NOW,
         status: "registered",
         // An ordinary guest: the ticket takes a seat.
@@ -250,14 +250,14 @@ describe("registrationService.register", () => {
     it("issues a new ticket code when registering again after a cancellation", async () => {
       const { service, repo, newTicketCode } = setupRegistrationService();
       repo.findRegistration.mockResolvedValue(cancelledRegistration);
-      newTicketCode.mockReset().mockReturnValue("ESEVTNEWCODE");
+      newTicketCode.mockReset().mockReturnValue("ESNEWCODE2");
 
       await service.register(eventId, actor);
 
       expect(repo.upsertRegistration.mock.calls[0][1].ticketCode).toBe(
-        "ESEVTNEWCODE",
+        "ESNEWCODE2",
       );
-      expect("ESEVTNEWCODE").not.toBe(cancelledRegistration.ticketCode);
+      expect("ESNEWCODE2").not.toBe(cancelledRegistration.ticketCode);
     });
 
     it("answers ALREADY_REGISTERED when the insert finds the row already registered", async () => {
@@ -272,40 +272,33 @@ describe("registrationService.register", () => {
   });
 
   describe("the ticket code", () => {
-    it("tries again with a new code when the first one is already taken", async () => {
+    it("draws one code and saves it with a single insert", async () => {
       const { service, repo, newTicketCode } = setupRegistrationService();
-      newTicketCode
-        .mockReset()
-        .mockReturnValueOnce("ESEVTAAAAAA")
-        .mockReturnValueOnce("ESEVTBBBBBB");
-      repo.upsertRegistration
-        .mockResolvedValueOnce({ kind: "ticket_code_taken" })
-        .mockResolvedValueOnce({
-          kind: "saved",
-          registration: { ...heldRegistration, ticketCode: "ESEVTBBBBBB" },
-        });
+      newTicketCode.mockReset().mockReturnValue("ESAAAAAAAA");
+      repo.upsertRegistration.mockResolvedValue({
+        kind: "saved",
+        registration: { ...heldRegistration, ticketCode: "ESAAAAAAAA" },
+      });
 
       const registration = await service.register(eventId, actor);
 
-      expect(registration.ticketCode).toBe("ESEVTBBBBBB");
-      expect(repo.upsertRegistration).toHaveBeenCalledTimes(2);
-      expect(repo.upsertRegistration.mock.calls[0][1].ticketCode).toBe(
-        "ESEVTAAAAAA",
-      );
-      expect(repo.upsertRegistration.mock.calls[1][1].ticketCode).toBe(
-        "ESEVTBBBBBB",
-      );
+      expect(registration.ticketCode).toBe("ESAAAAAAAA");
+      expect(newTicketCode).toHaveBeenCalledTimes(1);
+      expect(repo.upsertRegistration).toHaveBeenCalledTimes(1);
     });
 
-    it("gives up after three taken codes with a plain error (a 500, not a 409)", async () => {
+    it("answers TICKET_CODE_TAKEN (a 409) without retrying when the code is already taken", async () => {
       const { service, repo } = setupRegistrationService();
       repo.upsertRegistration.mockResolvedValue({ kind: "ticket_code_taken" });
 
       const failure = service.register(eventId, actor);
 
-      await expect(failure).rejects.toThrow("unique ticket code");
-      await expect(failure).rejects.not.toBeInstanceOf(ConflictError);
-      expect(repo.upsertRegistration).toHaveBeenCalledTimes(3);
+      await expect(failure).rejects.toBeInstanceOf(ConflictError);
+      await expect(failure).rejects.toMatchObject({
+        status: 409,
+        code: "TICKET_CODE_TAKEN",
+      });
+      expect(repo.upsertRegistration).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -468,7 +461,7 @@ describe("registrationService.register", () => {
       expect(repo.upsertRegistration).toHaveBeenCalledWith(tx, {
         eventId,
         userId,
-        ticketCode: "ESEVT7K3Q9P",
+        ticketCode: "ES7K3Q9PX2",
         at: NOW,
         status: "pending_payment",
         ticketKind: "standard",

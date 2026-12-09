@@ -72,8 +72,8 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 | REG-2             | Cancel registration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 3    | Done        |
 | REG-3             | View registration status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 3    | Done        |
 | REG-4             | Free ticket: instant registration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 3    | Done        |
-| REG-5             | Paid ticket: Stripe Checkout (test mode), confirmed by verified webhook, idempotent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 3    | Todo        |
-| REG-6             | Payment confirmation page                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 3    | Todo        |
+| REG-5             | Paid ticket: PaymentIntent + Payment Element (test mode), confirmed by verified webhook, idempotent, refunds on cancel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 3    | Done        |
+| REG-6             | Payment confirmation page                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 3    | Done        |
 | REG-7             | Transaction history                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 3    | In progress |
 | PAY-2 **(added)** | A buyer (role `user` or `speaker`, permission `PAYMENT_CHECKOUT`) gets one Stripe Customer, made on first need and never twice, and can keep up to 5 cards on their own page `/saved-cards` without paying: Stripe Payment Element in our style (card only), list, add, remove, no default card, no autopay (`on_session`). The same card number cannot be saved twice (Stripe fingerprint; a renewed card replaces the old one). 3-D Secure works in the pop-up and on a full-page return. API, page and tests done; not yet tried by hand against Stripe test mode. Design: `docs/stripe-integration-topics.md` "Part A2"                                                                                                                                                                                         | 3    | In progress |
 | REG-8 **(added)** | Admin sets the platform fee charged on top of an event ticket: view history, set a new fee now or scheduled, cancel a scheduled one (API and `/admin/platform-fee` page done and tested; not yet tried by hand against Neon)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 3    | In progress |
@@ -83,25 +83,25 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 ## Week 4 – Agenda Builder + Drag-and-Drop
 
-| ID    | Requirement                                                                          | Week | Status      |
-| ----- | ------------------------------------------------------------------------------------ | ---- | ----------- |
-| AGD-1 | Add sessions to personal agenda (UI built on sample data 2026-12-07; API Todo)       | 4    | In progress |
-| AGD-2 | Remove sessions (UI with Undo built on sample data; API Todo)                        | 4    | In progress |
-| AGD-3 | Rearrange sessions (positions persisted atomically): UI built, API Todo              | 4    | In progress |
-| AGD-4 | Drag-and-drop for session management and schedule organization (keyboard accessible) | 4    | In progress |
-| AGD-5 | Bookmark sessions (dropped 2026-12-07: the agenda is the bookmark)                   | 4    | Dropped     |
+| ID    | Requirement                                                                                                                                            | Week | Status      |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ----------- |
+| AGD-1 | Add sessions to personal agenda (API and UI built 2026-12-07; hand check open)                                                                         | 4    | In progress |
+| AGD-2 | Remove sessions (API and UI with Undo built; Remove needs no seat)                                                                                     | 4    | In progress |
+| AGD-3 | Rearrange sessions (positions persisted atomically): API and UI built                                                                                  | 4    | In progress |
+| AGD-4 | Drag-and-drop for session management and schedule organization (keyboard accessible): agenda done; organizer schedule board has no keyboard sensor yet | 4    | In progress |
+| AGD-5 | Bookmark sessions (dropped 2026-12-07: the agenda is the bookmark)                                                                                     | 4    | Dropped     |
 
 ---
 
 ## Week 5 – Speaker Directory + CMS
 
-| ID    | Requirement                                                                                          | Week | Status |
-| ----- | ---------------------------------------------------------------------------------------------------- | ---- | ------ |
-| SPK-1 | Speaker list: photo, name, designation, company                                                      | 5    | Todo   |
-| SPK-2 | Speaker profile: biography, social links, sessions, expertise                                        | 5    | Todo   |
-| CMS-1 | All speaker data managed in the headless CMS                                                         | 5    | Todo   |
-| CMS-2 | Content types: speakers, event announcements, blog articles, session content                         | 5    | Todo   |
-| CMS-3 | No hardcoded content; revalidation without redeploy (webhook to a secret-protected revalidate route) | 5    | Todo   |
+| ID    | Requirement                                                                                                                                                          | Week | Status      |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------- |
+| SPK-1 | Speaker list: photo, name, designation, company                                                                                                                      | 5    | Todo        |
+| SPK-2 | Speaker profile: biography, social links, sessions, expertise                                                                                                        | 5    | Todo        |
+| CMS-1 | All speaker data managed in the headless CMS                                                                                                                         | 5    | Done        |
+| CMS-2 | Content types: speakers, event announcements, blog articles, session content (speakers, event pages, session details exist; announcements and blog articles missing) | 5    | In progress |
+| CMS-3 | No hardcoded content; revalidation without redeploy (webhook to a secret-protected revalidate route)                                                                 | 5    | Todo        |
 
 ---
 
@@ -208,14 +208,14 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 ## Bonus (optional – only after ALL mandatory items are Done)
 
-| ID      | Requirement                      | Status |
-| ------- | -------------------------------- | ------ |
-| BONUS-1 | QR code-based event check-in     | Todo   |
-| BONUS-2 | Dark mode                        | Todo   |
-| BONUS-3 | Export agenda to Google Calendar | Todo   |
-| BONUS-4 | Infinite scrolling               | Todo   |
-| BONUS-5 | Event sharing                    | Todo   |
-| BONUS-6 | AI-powered event recommendations | Todo   |
+| ID      | Requirement                      | Status      |
+| ------- | -------------------------------- | ----------- |
+| BONUS-1 | QR code-based event check-in     | In progress |
+| BONUS-2 | Dark mode                        | Todo        |
+| BONUS-3 | Export agenda to Google Calendar | In progress |
+| BONUS-4 | Infinite scrolling               | Todo        |
+| BONUS-5 | Event sharing                    | Todo        |
+| BONUS-6 | AI-powered event recommendations | Todo        |
 
 ---
 

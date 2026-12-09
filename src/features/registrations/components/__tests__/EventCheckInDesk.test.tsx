@@ -82,8 +82,8 @@ describe("EventCheckInDesk", () => {
     renderDesk();
 
     expect(
-      await screen.findByRole("combobox", { name: "Checking in for" }),
-    ).toHaveValue("2026-12-04");
+      await screen.findByRole("button", { name: /^Checking in for/ }),
+    ).toHaveTextContent("Fri, 4 Dec 2026");
     expect(
       screen.getByRole("textbox", { name: "Ticket code" }),
     ).toBeInTheDocument();
@@ -136,6 +136,7 @@ describe("EventCheckInDesk", () => {
     expect(api.checkInAtEvent).toHaveBeenCalledWith(EVENT_ID, {
       ticketCode: "ESEVT9J3W2C",
       attendanceDate: "2026-12-04",
+      method: "manual",
     });
     expect(
       await kpi("Checked in on Fri 4 Dec").findByText("214"),

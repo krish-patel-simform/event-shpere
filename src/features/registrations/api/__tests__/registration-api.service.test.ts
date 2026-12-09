@@ -122,28 +122,49 @@ describe("registrationApiService: check-ins", () => {
     void registrationApiService.checkInAtEvent(eventId, {
       ticketCode: " esevt7k3q9p ",
       attendanceDate: "2026-12-04",
+      method: "manual",
     });
 
     expect(request).toHaveBeenCalledWith(
       {
         method: "POST",
         url: `/events/${eventId}/check-ins`,
-        data: { ticketCode: "ESEVT7K3Q9P", attendanceDate: "2026-12-04" },
+        data: {
+          ticketCode: "ESEVT7K3Q9P",
+          attendanceDate: "2026-12-04",
+          method: "manual",
+        },
       },
       checkInResponseSchema,
     );
   });
 
-  it("checkInAtSession POSTs ONLY the code to the session's route", () => {
+  it("checkInAtEvent sends a scanned code as qr_scan", () => {
+    void registrationApiService.checkInAtEvent(eventId, {
+      ticketCode: "ESEVT7K3Q9P",
+      attendanceDate: "2026-12-04",
+      method: "qr_scan",
+    });
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ method: "qr_scan" }),
+      }),
+      checkInResponseSchema,
+    );
+  });
+
+  it("checkInAtSession POSTs ONLY the code and how it was read to the session's route", () => {
     void registrationApiService.checkInAtSession(eventId, sessionId, {
       ticketCode: "ESEVT7K3Q9P",
+      method: "qr_scan",
     });
 
     expect(request).toHaveBeenCalledWith(
       {
         method: "POST",
         url: `/events/${eventId}/sessions/${sessionId}/check-ins`,
-        data: { ticketCode: "ESEVT7K3Q9P" },
+        data: { ticketCode: "ESEVT7K3Q9P", method: "qr_scan" },
       },
       sessionCheckInResponseSchema,
     );
@@ -154,12 +175,14 @@ describe("registrationApiService: check-ins", () => {
       registrationApiService.checkInAtEvent(eventId, {
         ticketCode: "  ",
         attendanceDate: "2026-12-04",
+        method: "manual",
       }),
     ).toThrow();
     expect(() =>
       registrationApiService.checkInAtEvent(eventId, {
         ticketCode: "ESEVT7K3Q9P",
         attendanceDate: "4 Dec",
+        method: "manual",
       }),
     ).toThrow();
     expect(request).not.toHaveBeenCalled();

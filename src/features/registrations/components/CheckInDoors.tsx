@@ -1,9 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import { formatZonedDateTime } from "@/src/core/format/format-zoned";
 import { useNow } from "@/src/core/hooks/use-now";
-import { cn, Kpi } from "@/src/core/ui";
+import { DatePicker, Kpi } from "@/src/core/ui";
 import { useCheckInAtEvent } from "../hooks/useCheckInAtEvent";
 import { useCheckInAtSession } from "../hooks/useCheckInAtSession";
 import { useGetEventAttendeeCounts } from "../hooks/useGetEventAttendeeCounts";
@@ -16,20 +16,23 @@ import {
   type DoorEventStatus,
 } from "../utils/check-in-door";
 import { CheckInPanel, type CheckInPanelProps } from "./CheckInPanel";
-import { SELECT_CLASS } from "./attendee-list-parts";
 
 /** How often the door re-reads the clock, to open or close a day while the screen is open. */
 const CLOCK_TICK_MS = 30_000;
 
 const plural = (hours: number) => (hours === 1 ? "hour" : "hours");
 
-/** "opens Wed 3 Dec 2026, 03:00" / "closed" next to a day the door cannot check in for. */
-function dayOptionLabel(day: DoorDay, timezone: string): string {
-  if (day.state === "not-open") {
-    return `${day.label} (opens ${formatZonedDateTime(day.opensAt.toISOString(), timezone)})`;
-  }
-  if (day.state === "closed") return `${day.label} (closed)`;
-  return day.label;
+/**
+ * Under the day calendar: WHY most days are greyed (only a day whose check-in is open can be
+ * picked, which in production is the one running now) and when the next one opens.
+ */
+function dayPickerHint(days: readonly DoorDay[], timezone: string): string {
+  const rule =
+    "Greyed days are not open for check-in: only the day that is running can be picked.";
+  const next = days.find((day) => day.state === "not-open");
+  if (!next) return rule;
+  const opens = formatZonedDateTime(next.opensAt.toISOString(), timezone);
+  return `${rule} Next: ${next.label} opens ${opens}.`;
 }
 
 /** What the event door needs to know about the event. */
@@ -43,8 +46,9 @@ export type EventDoorEvent = {
 
 /**
  * The event door (route 6). It checks people in for ONE event day:
- * the day that is running, picked for the staff. On a multi-day event the other days are listed
- * but switched off, each saying when it opens or that it closed, so a code is never sent for a day
+ * the day that is running, picked for the staff. On a multi-day event the days are shown in a
+ * calendar from the first day to the last: only a day whose check-in is open can be picked, the
+ * others are greyed and the hint says when the next one opens, so a code is never sent for a day
  * the server would refuse. `opensHoursBefore` comes from route 5 (null while it loads).
  */
 export function EventCheckInDoor({
@@ -58,7 +62,6 @@ export function EventCheckInDoor({
   showDayCounts?: boolean;
 }) {
   const now = useNow(CLOCK_TICK_MS);
-  const dayId = useId();
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const send = useCheckInAtEvent(event.id);
 
@@ -107,31 +110,21 @@ export function EventCheckInDoor({
         (showDayPicker || (showDayCounts && door.kind === "open")) && (
           <div className="space-y-4">
             {showDayPicker && (
-              <div className="flex flex-wrap items-center gap-3">
-                <label htmlFor={dayId} className="text-sm font-semibold">
-                  Checking in for
-                </label>
-                <select
-                  id={dayId}
-                  value={door.kind === "open" ? door.day.key : ""}
-                  disabled={door.kind !== "open"}
-                  onChange={(change) => setPickedDay(change.target.value)}
-                  className={cn(SELECT_CLASS, "disabled:text-muted")}
-                >
-                  {door.kind !== "open" && (
-                    <option value="">No day open</option>
-                  )}
-                  {days.map((day) => (
-                    <option
-                      key={day.key}
-                      value={day.key}
-                      disabled={day.state !== "open"}
-                    >
-                      {dayOptionLabel(day, event.timezone)}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <DatePicker
+                label="Checking in for"
+                value={door.kind === "open" ? door.day.key : ""}
+                onChange={setPickedDay}
+                // The event's own days, first to last: nothing outside them can be reached.
+                min={days[0].key}
+                max={days[days.length - 1].key}
+                // Of those, only the days whose check-in is open now.
+                isDayDisabled={(key) =>
+                  !days.some((day) => day.key === key && day.state === "open")
+                }
+                placeholder="No day open"
+                hint={dayPickerHint(days, event.timezone)}
+                className="max-w-sm"
+              />
             )}
             {showDayCounts && door.kind === "open" && (
               <DayCounts

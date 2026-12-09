@@ -117,26 +117,66 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-const daySelect = () =>
-  screen.getByRole("combobox", { name: "Checking in for" });
-const option = (name: RegExp) => screen.getByRole("option", { name });
+/** The button that shows the day being checked in and opens the calendar. */
+const dayPicker = () =>
+  screen.getByRole("button", { name: /^Checking in for/ });
+/** A day in the open calendar, by the name the calendar gives it ("December 5th, 2026"). */
+const calendarDay = (name: RegExp) => screen.getByRole("button", { name });
 const codeBox = () => screen.getByRole("textbox", { name: "Ticket code" });
 
 describe("EventCheckInDoor: the day it checks in for", () => {
-  it("picks the running day; the others are switched off, saying when they open or that they closed", () => {
+  it("picks the running day in a calendar; the days that closed or have not opened are greyed", async () => {
     // 4 Dec 08:00 IST: day 2 is running.
+    const user = clockAt("2026-12-04T02:30:00.000Z");
+    renderWithClient(
+      <EventCheckInDoor event={EVENT} opensHoursBefore={PROD} />,
+    );
+
+    expect(dayPicker()).toHaveTextContent("Fri, 4 Dec 2026");
+    await user.click(dayPicker());
+
+    expect(calendarDay(/December 3rd, 2026/)).toBeDisabled();
+    expect(calendarDay(/December 4th, 2026/)).toBeEnabled();
+    expect(calendarDay(/December 5th, 2026/)).toBeDisabled();
+    expect(screen.getByText("Check-in open")).toBeInTheDocument();
+  });
+
+  it("explains the greyed days and says when the next one opens", () => {
     clockAt("2026-12-04T02:30:00.000Z");
     renderWithClient(
       <EventCheckInDoor event={EVENT} opensHoursBefore={PROD} />,
     );
 
-    expect(daySelect()).toHaveValue("2026-12-04");
-    expect(option(/^Thu 3 Dec \(closed\)$/)).toBeDisabled();
-    expect(option(/^Fri 4 Dec$/)).toBeEnabled();
     expect(
-      option(/^Sat 5 Dec \(opens Sat 5 Dec 2026, 03:00\)$/),
-    ).toBeDisabled();
-    expect(screen.getByText("Check-in open")).toBeInTheDocument();
+      screen.getByText(
+        "Greyed days are not open for check-in: only the day that is running can be picked. Next: Sat 5 Dec opens Sat 5 Dec 2026, 03:00.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the days of the event only: the days around them cannot be reached", async () => {
+    const user = clockAt("2026-12-04T02:30:00.000Z");
+    renderWithClient(
+      <EventCheckInDoor event={EVENT} opensHoursBefore={PROD} />,
+    );
+
+    await user.click(dayPicker());
+
+    // 2 Dec is before the event and 6 Dec after it: both are greyed.
+    expect(calendarDay(/December 2nd, 2026/)).toBeDisabled();
+    expect(calendarDay(/December 6th, 2026/)).toBeDisabled();
+  });
+
+  it("does not change the day when a greyed day is clicked", async () => {
+    const user = clockAt("2026-12-04T02:30:00.000Z");
+    renderWithClient(
+      <EventCheckInDoor event={EVENT} opensHoursBefore={PROD} />,
+    );
+    await user.click(dayPicker());
+
+    await user.click(calendarDay(/December 5th, 2026/));
+
+    expect(dayPicker()).toHaveTextContent("Fri, 4 Dec 2026");
   });
 
   it("is real now: no Static badge and no sample codes", () => {
@@ -163,6 +203,7 @@ describe("EventCheckInDoor: route 6", () => {
     expect(api.checkInAtEvent).toHaveBeenCalledWith(EVENT_ID, {
       ticketCode: "ESEVT1Y6D4S",
       attendanceDate: "2026-12-04",
+      method: "manual",
     });
     // The day is the row's chip.
     expect(screen.getByText("Fri 4 Dec · Day 2 of 3")).toBeInTheDocument();
@@ -202,7 +243,9 @@ describe("EventCheckInDoor: route 6", () => {
     const user = clockAt("2026-11-20T10:00:00.000Z");
     renderWithClient(<EventCheckInDoor event={EVENT} opensHoursBefore={DEV} />);
 
-    await user.selectOptions(daySelect(), "2026-12-05");
+    await user.click(dayPicker());
+    await user.click(calendarDay(/December 5th, 2026/));
+    expect(dayPicker()).toHaveTextContent("Sat, 5 Dec 2026");
     await user.type(codeBox(), "ESEVT1Y6D4S{Enter}");
 
     expect(
@@ -254,7 +297,7 @@ describe("EventCheckInDoor: route 6", () => {
     );
 
     expect(
-      screen.queryByRole("combobox", { name: "Checking in for" }),
+      screen.queryByRole("button", { name: /^Checking in for/ }),
     ).toBeNull();
     expect(codeBox()).toBeInTheDocument();
   });
@@ -268,8 +311,8 @@ describe("EventCheckInDoor: a shut door has no code box and says why", () => {
     expect(api.checkInAtEvent).not.toHaveBeenCalled();
   };
 
-  it("before the first day opens: when it opens", () => {
-    clockAt("2026-12-01T00:00:00.000Z");
+  it("before the first day opens: when it opens", async () => {
+    const user = clockAt("2026-12-01T00:00:00.000Z");
     renderWithClient(
       <EventCheckInDoor event={EVENT} opensHoursBefore={PROD} />,
     );
@@ -280,7 +323,12 @@ describe("EventCheckInDoor: a shut door has no code box and says why", () => {
         "It opens Thu 3 Dec 2026, 03:00, 6 hours before the day starts.",
       ),
     ).toBeInTheDocument();
-    expect(daySelect()).toBeDisabled();
+    // No day is open: the calendar still opens so the days can be looked at, but all are greyed.
+    expect(dayPicker()).toHaveTextContent("No day open");
+    await user.click(dayPicker());
+    expect(calendarDay(/December 3rd, 2026/)).toBeDisabled();
+    expect(calendarDay(/December 4th, 2026/)).toBeDisabled();
+    expect(calendarDay(/December 5th, 2026/)).toBeDisabled();
   });
 
   it("after the last day", () => {
@@ -352,10 +400,11 @@ describe("SessionCheckInDoor: route 11", () => {
     ).toBeInTheDocument();
     expect(api.checkInAtSession).toHaveBeenCalledWith(EVENT_ID, SESSION_ID, {
       ticketCode: "ESEVT1Y6D4S",
+      method: "manual",
     });
-    // The place is the row's chip.
+    // The place is the chip of the latest answer.
     expect(
-      within(screen.getByRole("list", { name: "Check-in results" })).getByText(
+      within(screen.getByRole("region", { name: "Latest answer" })).getByText(
         "Hall B",
       ),
     ).toBeInTheDocument();
@@ -381,11 +430,12 @@ describe("SessionCheckInDoor: route 11", () => {
 
     await user.type(codeBox(), "ESEVT4M2X8L{Enter}");
 
-    const row = (
-      await screen.findByText("Check them in at the event door first")
-    ).closest("li")!;
+    await screen.findByText("Check them in at the event door first");
     expect(
-      within(row).getByRole("link", { name: "Check in at the event door" }),
+      within(screen.getByRole("region", { name: "Latest answer" })).getByRole(
+        "link",
+        { name: "Check in at the event door" },
+      ),
     ).toHaveAttribute("href", HREF);
   });
 

@@ -29,6 +29,7 @@ const DAY_2: CheckInContext = {
   dayLabel: "Fri 4 Dec",
   dayOfLabel: "Day 2 of 3",
 };
+const SESSION_DOOR: CheckInContext = { door: "session", place: "Hall B" };
 const ATTENDEE = {
   firstName: "Priya",
   lastName: "Shah",
@@ -71,7 +72,9 @@ describe("useCheckInAtEvent (route 6)", () => {
       wrapper,
     });
 
-    await expect(result.current("ESEVT1Y6D4S", DAY_2)).resolves.toEqual({
+    await expect(
+      result.current("ESEVT1Y6D4S", DAY_2, "manual"),
+    ).resolves.toEqual({
       ok: true,
       attendee: ATTENDEE,
       checkedInAt: "2026-12-04T04:11:00.000Z",
@@ -79,7 +82,23 @@ describe("useCheckInAtEvent (route 6)", () => {
     expect(api.checkInAtEvent).toHaveBeenCalledWith(EVENT_ID, {
       ticketCode: "ESEVT1Y6D4S",
       attendanceDate: "2026-12-04",
+      method: "manual",
     });
+  });
+
+  it("sends a scanned code as qr_scan", async () => {
+    api.checkInAtEvent.mockResolvedValue(EVENT_CHECK_IN);
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useCheckInAtEvent(EVENT_ID), {
+      wrapper,
+    });
+
+    await result.current("ESEVT1Y6D4S", DAY_2, "qr_scan");
+
+    expect(api.checkInAtEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({ method: "qr_scan" }),
+    );
   });
 
   it("refreshes the event's attendees, WITHOUT holding the answer until the refresh ends", async () => {
@@ -91,9 +110,9 @@ describe("useCheckInAtEvent (route 6)", () => {
       wrapper,
     });
 
-    await expect(result.current("ESEVT1Y6D4S", DAY_2)).resolves.toMatchObject({
-      ok: true,
-    });
+    await expect(
+      result.current("ESEVT1Y6D4S", DAY_2, "manual"),
+    ).resolves.toMatchObject({ ok: true });
     expect(refresh).toHaveBeenCalledWith({
       queryKey: registrationQueryKeys.attendees(EVENT_ID),
     });
@@ -108,7 +127,9 @@ describe("useCheckInAtEvent (route 6)", () => {
       wrapper,
     });
 
-    await expect(result.current("ESEVT1Y6D4S", DAY_2)).resolves.toEqual({
+    await expect(
+      result.current("ESEVT1Y6D4S", DAY_2, "manual"),
+    ).resolves.toEqual({
       ok: false,
       status: 409,
       code: "ALREADY_CHECKED_IN",
@@ -125,13 +146,13 @@ describe("useCheckInAtEvent (route 6)", () => {
     api.checkInAtEvent.mockRejectedValueOnce(
       new ApiError(404, "NOT_FOUND", "Ticket not found"),
     );
-    await result.current("NOPE", DAY_2);
+    await result.current("NOPE", DAY_2, "manual");
     expect(refresh).not.toHaveBeenCalled();
 
     api.checkInAtEvent.mockRejectedValueOnce(
       new ApiError(409, "REGISTRATION_CANCELLED", "Cancelled"),
     );
-    await result.current("ESEVT6H7Q3D", DAY_2);
+    await result.current("ESEVT6H7Q3D", DAY_2, "manual");
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -144,10 +165,9 @@ describe("useCheckInAtEvent (route 6)", () => {
       wrapper,
     });
 
-    await expect(result.current("ESEVT1Y6D4S", DAY_2)).resolves.toMatchObject({
-      ok: false,
-      status: 0,
-    });
+    await expect(
+      result.current("ESEVT1Y6D4S", DAY_2, "manual"),
+    ).resolves.toMatchObject({ ok: false, status: 0 });
   });
 });
 
@@ -160,13 +180,16 @@ describe("useCheckInAtSession (route 11)", () => {
       { wrapper },
     );
 
-    await expect(result.current("ESEVT1Y6D4S")).resolves.toEqual({
+    await expect(
+      result.current("ESEVT1Y6D4S", SESSION_DOOR, "qr_scan"),
+    ).resolves.toEqual({
       ok: true,
       attendee: ATTENDEE,
       checkedInAt: "2026-12-03T04:28:00.000Z",
     });
     expect(api.checkInAtSession).toHaveBeenCalledWith(EVENT_ID, SESSION_ID, {
       ticketCode: "ESEVT1Y6D4S",
+      method: "qr_scan",
     });
     expect(refresh).toHaveBeenCalledWith({
       queryKey: registrationQueryKeys.attendees(EVENT_ID),
@@ -183,7 +206,9 @@ describe("useCheckInAtSession (route 11)", () => {
       { wrapper },
     );
 
-    await expect(result.current("ESEVT9J3W2C")).resolves.toMatchObject({
+    await expect(
+      result.current("ESEVT9J3W2C", SESSION_DOOR, "manual"),
+    ).resolves.toMatchObject({
       ok: false,
       status: 409,
       code: "SESSION_NOT_BOOKED",
