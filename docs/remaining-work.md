@@ -2,29 +2,32 @@
 
 One list of all open work. Checked against the code on 2026-12-03 (branch `feature/payment-history`);
 the polls, payout-schedule, personal agenda and next-step parts were updated on 2026-12-07
-(branch `feature/pooling`).
+(branch `feature/pooling`). Payments, auth, agenda and Google Calendar were brought up to date on
+2026-12-09 (branch `develop`).
 Tick an item when its API, UI and tests are done, then update its status in
 [requirements-catalog.md](requirements-catalog.md). It replaces the open items of
 `auth-remaining.md`, which can be removed once you agree.
 
 IDs like `DISC-3` are from the catalog. "Static" means the screen exists but shows sample data.
-Section 9 is the next step to build (personal agenda). Section 10 is parked work.
+Section 9 is the next step (try the agenda and Google Calendar by hand). Section 10 is parked work.
 
 ## 1. What is finished (verified in the code, tests passing)
 
-| Area                      | What works today                                                                                                                                                                                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Auth and admin            | sign up (user, organizer), verify email, login, logout, refresh, forgot and reset password, set password from an invite, admin users and organizers pages (approve, reject, reopen, suspend, reactivate, resend invite, send reset link), create organizer.        |
-| Speakers                  | public list and profile (Postgres + Strapi), admin or organizer adds a speaker and resends the invite, the speaker edits their own profile.                                                                                                                        |
-| Public listing            | `/events`: search by title, Date (upcoming / past), Price (free / paid), sort (soonest, latest, price, popular), server paging. Card: banner, title, date, venue, price, seats left.                                                                               |
-| Public event page         | banner, tagline, about, schedule by day, speakers, venue with map, FAQ, cancelled banner, "coming soon" when Strapi is down, Register card. Each session opens `/events/[slug]/sessions/[sessionId]` with a booking card.                                          |
-| Registration and check-in | free and paid register (paid is not yet run on real Stripe), cancel, My tickets `/my-tickets`, session booking and cancel, event and session check-in doors, attendee lists with counts and Refresh, admin view-only on organizers' events (admin keeps check-in). |
-| Organizer events          | create (stepper), edit, page content in Strapi, cover and gallery, publish, cancel, delete a draft (also removes the Strapi page, session entries and files), My events with tabs, counts, search, sort, paging.                                                   |
-| Organizer sessions        | list, add, edit, cancel, speakers, content and cover, halls, hall availability, schedule board with drag and drop and clash rules, session page with attendees.                                                                                                    |
-| Venues and halls          | admin list, create, detail, edit venue and hall, add or delete a hall, delete a never-used venue, activate or deactivate venue or halls (blocked while a session that is not over uses them), public venue browse.                                                 |
-| Payments (built)          | Stripe Checkout with a 15-minute seat hold, verified webhook, refunds on cancel, saved cards, payout accounts, payment history and receipts. Earnings and platform revenue are UI, partly on sample data, with partly built APIs.                                  |
-| Polls (built)             | draft, edit, open, close, delete, vote, remove vote, results (bar, pie, donut), live updates over SSE (Redis change counters), session Polls tab, attendee `/live-polls`. Overview pages are Static. Leftovers in section 5.                                       |
-| Payout schedule (PAY-1)   | organizer and admin can read and change their Stripe payout interval from the earnings and revenue screens (new `PLATFORM_PAYOUT_SCHEDULE_MANAGE` permission for admins; re-run `pnpm db:seed` on an existing database).                                           |
+| Area                      | What works today                                                                                                                                                                                                                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth and admin            | sign up (user, organizer), verify email with resend OTP, login, logout, refresh, forgot and reset password, set password from an invite, admin users and organizers pages (approve, reject, reopen, suspend, reactivate, resend invite, send reset link), create organizer.                                                             |
+| Speakers                  | public list and profile (Postgres + Strapi), admin or organizer adds a speaker and resends the invite, the speaker edits their own profile.                                                                                                                                                                                             |
+| Public listing            | `/events`: search by title, Date (upcoming / past), Price (free / paid), sort (soonest, latest, price, popular), server paging. Card: banner, title, date, venue, price, seats left.                                                                                                                                                    |
+| Public event page         | banner, tagline, about, schedule by day, speakers, venue with map, FAQ, cancelled banner, "coming soon" when Strapi is down, Register card. Each session opens `/events/[slug]/sessions/[sessionId]` with a booking card.                                                                                                               |
+| Registration and check-in | free and paid register (paid is not yet run on real Stripe), cancel, My tickets `/my-tickets`, session booking and cancel, event and session check-in doors, attendee lists with counts and Refresh, admin view-only on organizers' events (admin keeps check-in).                                                                      |
+| Organizer events          | create (stepper), edit, page content in Strapi, cover and gallery, publish, cancel, delete a draft (also removes the Strapi page, session entries and files), My events with tabs, counts, search, sort, paging.                                                                                                                        |
+| Organizer sessions        | list, add, edit, cancel, speakers, content and cover, halls, hall availability, schedule board with drag and drop and clash rules, session page with attendees.                                                                                                                                                                         |
+| Venues and halls          | admin list, create, detail, edit venue and hall, add or delete a hall, delete a never-used venue, activate or deactivate venue or halls (blocked while a session that is not over uses them), public venue browse.                                                                                                                      |
+| Payments (done)           | PaymentIntent + Payment Element checkout (no hosted Checkout page) with a 15-minute seat hold, verified webhook, the full refund flow (user cancel, organizer cancel, refund webhook), saved cards, payout accounts, payment history and receipts. Earnings and platform revenue are UI, partly on sample data, with partly built APIs. |
+| Agenda (done)             | `agenda_items` API, My agenda and Build your agenda wired to it, drag and drop inside a clash group with keyboard and screen-reader support (AGD-4 for the agenda), a real `.ics`.                                                                                                                                                      |
+| Google Calendar (BONUS-3) | connect, sync, remove synced events, disconnect; a Google event is deleted when a session leaves the agenda or a seat or ticket is cancelled; public `/privacy` and `/terms`. Real-Google run-through still open (section 5).                                                                                                           |
+| Polls (built)             | draft, edit, open, close, delete, vote, remove vote, results (bar, pie, donut), live updates over SSE (Redis change counters), session Polls tab, attendee `/live-polls`. Overview pages are Static. Leftovers in section 5.                                                                                                            |
+| Payout schedule (PAY-1)   | organizer and admin can read and change their Stripe payout interval from the earnings and revenue screens (new `PLATFORM_PAYOUT_SCHEDULE_MANAGE` permission for admins; re-run `pnpm db:seed` on an existing database).                                                                                                                |
 
 ## 2. Suggested order (and why)
 
@@ -35,8 +38,8 @@ Section 9 is the next step to build (personal agenda). Section 10 is parked work
    `docs/payment-refund-flow.md` ("Start here"), then its catalog status can move.
 4. **Close the discovery gaps** (section 3A): category, event type, date range, city, sold-out
    filter. They are spec items (DISC-1, DISC-3) that are only partly met.
-5. **Personal agenda and bookmarks** (AGD-1, 2, 3, 5) and keyboard drag and drop (AGD-4).
-   **Next step to build, see section 9.**
+5. **Personal agenda** (AGD-1, 2, 3, 4): built, with Google Calendar export (BONUS-3). AGD-5
+   (bookmarks) is dropped. **Next step: try both by hand, see section 9.**
 6. **Polls** (ORG-4, POLL-1 to 5): built, leftovers in section 5. Then **notifications,
    announcements and SSE** (NOTIF-1 to 7, ORG-3). They need registered attendees and produce the
    notifications.
@@ -86,15 +89,17 @@ Section 9 is the next step to build (personal agenda). Section 10 is parked work
       rating; there is no ratings table), event thumbnails (they live in Strapi), the "Log in to
       book" banner for guests, the "At a glance" card (dropped on purpose), and co-speakers on a
       session row (dropped on purpose).
-- [ ] **Session page actions**: add to my agenda and bookmark (need AGD-1 and AGD-5). Register is done.
+- [ ] **Session page actions**: mount `AddToAgendaButton` (see the agenda section; its API now
+      exists). Bookmark is dropped (AGD-5). Register is done.
 
 ### 3C. Schedule board (AGD-4)
 
-- [ ] **Keyboard drag and drop**: the board has only Mouse and Touch sensors
-      (`ScheduleBoard.tsx`, checked 2026-12-03). Add dnd-kit's `KeyboardSensor` with screen-reader
+- [x] **Keyboard drag and drop in the agenda** (AGD-4): done. `ClashGroup` and `BuildAgendaPage` use
+      dnd-kit's `KeyboardSensor` with screen-reader announcements and instructions.
+- [ ] **Keyboard drag and drop on the organizer schedule board**: still open (checked 2026-12-09).
+      `ScheduleBoard.tsx` has only Mouse and Touch sensors. Add `KeyboardSensor` with
       announcements, or a "Move to…" dialog on each block. Today the keyboard route is the Edit
-      session form, which works but is not drag and drop. The spec and the `drag-and-drop` skill ask
-      for keyboard access.
+      session form, which works but is not drag and drop. AGD-4 stays In progress until then.
 
 ### 3D. Organizer screens still static
 
@@ -155,9 +160,11 @@ Section 9 is the next step to build (personal agenda). Section 10 is parked work
       load `GET /api/me/organizer-application` (the route exists). Known gap: an attendee with a
       pending or rejected application sees the attendee home instead of the review screen until this
       is wired.
-- [ ] **Organizers page**: Resend invite and Delete organizer (only while not verified) have APIs
-      but no buttons or hooks (checked 2026-12-03). The Events and Registrations columns stay hidden
-      until the data exists.
+- [x] **Resend OTP, suspend and resend invite** are done: `POST /api/auth/resend-otp`, suspend and
+      reactivate routes with their hooks, and Resend invite on the organizer review and users pages.
+- [ ] **Organizers page**: Delete organizer (only while not verified) has an API
+      (`DELETE /api/admin/organizers/[organizerId]`) but no button or hook (checked 2026-12-09). The
+      Events and Registrations columns stay hidden until the data exists.
 - [ ] **Users page**: tab counts (one `count(*) FILTER` query), an Unverified email filter,
       `organizerStatus` per row, "Last active" (needs `users.last_login_at`, which does not exist
       yet; set it at login), and the menu actions Change role and Send password setup link.
@@ -260,8 +267,10 @@ Section 9 is the next step to build (personal agenda). Section 10 is parked work
       window fields): change the window on a published event through `PATCH`, so a mistake can be
       fixed, and show the window on the organizer's overview Details card. Events published before
       this have empty dates (open when published, close at the start).
-- [ ] **Paid registration (REG-2, 3, 5, 6; `docs/payment-refund-flow.md`)**: built and unit-tested,
-      **not yet run on real Stripe** except where noted.
+- [x] **Paid registration and refunds (REG-2, 3, 5, 6; `docs/payment-refund-flow.md`)**: done
+      (2026-12-09: the refund flow is complete; it uses PaymentIntent + Payment Element, not
+      hosted Checkout). Mark REG-5 and REG-6 Done in the catalog. Only the delivery steps below
+      are open.
   - Done: the 15-minute seat hold; the checkout page (PaymentIntent + Payment Element, saved or new
     card, 3-D Secure); the verified webhook; the "ask Stripe" sync; the daily sweep that also
     settles a payment whose webhook was lost; refunds of duplicate and stray payments; "Payment
@@ -276,11 +285,8 @@ Section 9 is the next step to build (personal agenda). Section 10 is parked work
     stays). An organizer's cancel of an event or session returns everything, and is allowed only
     before the start and while registration is open (`EVENT_STARTED`, `SESSION_STARTED`,
     `CANCELLATION_CLOSED`).
-  - **Start with the run-through in "Start here" of `docs/payment-refund-flow.md`** (`pnpm dev` +
-    `pnpm stripe:listen`). It also recovers the two payments that succeeded on Stripe but are still
-    pending here.
-  - Still to try by hand: the `charge.refunded` webhook path (with `pnpm stripe:listen` running), an
-    organizer's cancel with the full refund (price and fee), and a refused refund (`refund.failed`).
+  - Refund flow finished and checked by hand (2026-12-09): the `charge.refunded` webhook path, an
+    organizer's cancel with the full refund and the user's refund.
   - Still to do: Phase 10, a Playwright test of the payment (TEST-2; the card form is Stripe's
     iframe), and the Vercel setup (the Dashboard webhook destination with its own `whsec_`,
     `CRON_SECRET`, the daily cron).
@@ -376,26 +382,35 @@ Section 9 is the next step to build (personal agenda). Section 10 is parked work
 - Build page limits: it reads every plannable session once (max 500) and searches in the browser;
   the "an event starts later, its sessions appear from..." note was dropped (it needed events the
   API does not send).
-- [ ] **Add to Google Calendar** (BONUS-3): the button is switched off with a Static badge. Needs
-      Google OAuth, which comes after the agenda API.
+- [x] **Google Calendar export built (BONUS-3, 2026-12-09)**: connect (OAuth, encrypted refresh
+      token, public callback that takes the user from the one-time state), Sync (creates, updates
+      and deletes events from the first choices; a cancelled session is skipped), remove synced
+      events, disconnect. A Google event is also deleted when a session leaves the agenda
+      (`DELETE /api/me/agenda/[sessionId]`) and when a seat or ticket is cancelled (the agenda row
+      goes in the same transaction). Public `/privacy` and `/terms` pages exist for the consent
+      screen. Tests are fakes only.
+- [ ] **BONUS-3: try it by hand against real Google** (nothing has run against Google or the
+      Postgres SQL of `listSyncedEventsOfEvent`): connect, sync two clashing sessions, cancel the
+      first choice and sync again (the second must appear), remove from the agenda, cancel a seat,
+      cancel a ticket, disconnect. Then mark BONUS-3 Done in the catalog.
+- [ ] **BONUS-3: replace the placeholder contact email** `LEGAL_CONTACT_EMAIL`
+      (`support@eventsphere.example`) in `src/features/legal/constants.ts` before the pages go to
+      Google or to production. Also missing: `/organizer-terms` and `/support` pages.
+- [ ] **BONUS-3: auto sync (deferred)**: a toggle, a PATCH route and triggers (add, remove,
+      reorder, cancel), promoting a backup when the first choice goes, and re-creating the event
+      on Undo.
+- [ ] **BONUS-3: small hardening (optional)**: check at start-up that the encryption key is 32
+      bytes (a wrong length only shows as a failed connect); a clearer reorder error naming the
+      session without a seat; a one-time cleanup of old seatless agenda rows (the dev database is
+      hosted Neon, so only with approval).
 - [ ] **"Add to my agenda" on the real session page**: `AddToAgendaButton` is built and tested
-      but not mounted yet (it needs the API). Session links in the agenda (`AgendaSession.href`)
-      are plain text until the API returns the event slug.
-- Where it stands (checked 2026-12-07): the **UI is built from the design on sample data**; the
-  backend does not exist. Feature renamed `schedule` to `agenda` (routes `/my-agenda`,
-  `/my-agenda/build`; sidebar "My agenda"). `src/features/agenda` has: My agenda (one **date** at
-  a time across all events: date bar with dots on planned days, stats and clash banner for the
-  whole agenda, each card names its event, timeline with free-time gaps, clash groups with drag,
-  keyboard and "Make first choice", remove with 8 s Undo, export card, offline note), Build your agenda
-  (date bar with a calendar limited to today + 1 month and dots on days with sessions, search over
-  registered events, programme rows, "Your agenda" drop panel, overlap dialog, Book seat blocked
-  by an overlapping seat), and a Static "Preview" picker for the empty, loading, error, signed-out,
-  not-registered, no-events, offline, ended and organiser-changed states. Pure rules are in
-  `utils/agenda-plan.ts` and `utils/agenda-search.ts` (tested). Seats stay in
-  `session_registrations`; the agenda is a separate thing.
-- Design decision still open (from the design note): reordering only applies **inside a clash
-  group** (a session keeps its time), so the `position` column only ranks first choice and
-  backups. Confirm before the schema, or ask for free ordering too.
+      (its API exists) but is not mounted on any page yet (checked 2026-12-09). Mount it in the
+      `SessionBookingCard` area, using `inAgenda` from `GET /api/me/sessions`.
+- [x] **Agenda decisions and state (2026-12-09)**: feature `agenda` (`/my-agenda`,
+      `/my-agenda/build`). Reordering applies inside a clash group, so `position` ranks first
+      choice and backups. Seats stay in `session_registrations`. Add and reorder need a standing
+      session seat; Remove does not. A seat or ticket cancel drops the agenda row in the same
+      transaction. Session links in the agenda use the event slug from the API.
 
 ### CMS leftovers (CMS-2, CMS-3)
 
@@ -411,7 +426,9 @@ the SSE stream and `/api/me/polls`), service rules (booked session seat to vote,
 per session, cancelled session or event blocks edit, delete, open and vote), session Polls tab,
 attendee `/live-polls`, charts. The live stream now reads Redis change counters instead of
 Postgres every few seconds, and the tally is two queries for any number of polls. Catalog:
-POLL-1, 2, 5 Done; POLL-3 and ORG-4 In progress.
+POLL-1, 2, 5 Done; POLL-3 and ORG-4 In progress. Single choice is built: the service takes exactly
+one option for a single-choice poll (`poll.service.ts`) and the partial unique index
+`poll_votes_single_choice_unique` backs it in the database.
 
 What is left (from the 2026-12-07 review; the number is the review finding):
 
@@ -491,8 +508,8 @@ What is left (from the 2026-12-07 review; the number is the review finding):
       `EMAIL_TO` optional before deploying, or no user receives an email.
 - [ ] **Deliverables** (DEL-1, DOD-1): API collection, test report, technical documentation and
       README, and all review comments resolved.
-- [ ] **Bonus** (only after every mandatory item): QR check-in, dark mode, Google Calendar export,
-      infinite scroll, sharing, recommendations.
+- [ ] **Bonus** (only after every mandatory item): QR check-in, dark mode, infinite scroll,
+      sharing, recommendations. Google Calendar export (BONUS-3) is built; see "Personal agenda".
 
 ## 7. To verify by hand (needs organizer and admin logins)
 
@@ -509,8 +526,8 @@ What is left (from the 2026-12-07 review; the number is the review finding):
 
 - [ ] Review and mark Done in the catalog: AUTH-1, 2, 6, 7, 9 and BE-1 to BE-5 (built, still
       Todo).
-- [ ] **Catalog drift (checked 2026-12-03)**: REG-5 and REG-6 say Todo, but they are built (mark
-      Done only after the Stripe run-through). REG-7 says In progress, which is right. REG-1 to REG-4
+- [ ] **Catalog drift (2026-12-09)**: REG-5 and REG-6 say Todo, but they are done (mark them
+      Done). AGD-1, 2, 3 are built (mark Done after the hand check). REG-7 says In progress, which is right. REG-1 to REG-4
       are Done, which matches the code. DISC-1, DISC-3, DET-2 and AGD-4 say In progress, which
       matches the open items above.
 - [x] New IDs are in the catalog: `VEN-1` admin manages venues and halls, `VEN-2` edit a venue or
@@ -519,17 +536,17 @@ What is left (from the 2026-12-07 review; the number is the review finding):
       requirement ID (BE-3). Both paths are hidden from `git status` by `.git/info/exclude`
       (checked 2026-12-03), so remove those two lines before adding the files.
 
-## 9. Next step: personal agenda API (AGD-1, 2, 3; AGD-5 dropped)
+## 9. Next step: try the agenda and Google Calendar by hand (AGD-1 to 4; BONUS-3)
 
-**Where it is (2026-12-07):** the UI is built from the design on sample data (section 5,
-"Personal agenda"). Decided: agenda is separate from seat booking; no bookmark table; Google
-Calendar later, with OAuth.
+**Where it is (2026-12-09):** the agenda schema, API, hooks and both pages are built and wired
+(section 5, "Personal agenda"), and Google Calendar export is built on top of it. AGD-5 is
+dropped (no bookmarks). A seat cancel now drops the agenda row, and Remove works for a session
+without a seat.
 
-**Next:** design the `agenda_items` schema from the screens (user, session, position; unique on
-user + session; see the design's flow board: `GET /me/agenda`, `GET /me/sessions?from&to&q`,
-`POST /me/agenda`, `DELETE /me/agenda/:sessionId`, `PATCH /me/agenda/order`), then migration,
-repository, service, Zod, routes under `/api/me/...`, React Query hooks, wire the two pages (drop
-`agenda.sample.ts`, `agenda.preview.ts` and the Preview pickers), then a real `.ics`.
+**Next:** run `pnpm db:migrate` if it is not applied (`0022`, `0023`), walk through the "Try it by
+hand" items in section 5 and the BONUS-3 run against real Google, replace the placeholder legal
+contact email, mount `AddToAgendaButton`, then mark AGD-1, 2, 3 and BONUS-3 Done in the catalog.
+AGD-4 waits for keyboard drag and drop on the organizer schedule board.
 
 ## 10. Parked: AUTH-3 profile API (not planned yet; profile, avatar and password change wait)
 
