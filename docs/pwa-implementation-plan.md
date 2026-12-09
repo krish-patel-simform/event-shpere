@@ -16,16 +16,16 @@ need the service worker from Phase 3, so they can follow later.
 `Done` with the date, and note anything that was changed or skipped in that phase's "As built"
 list. This table is the one place to see what is finished and what is running.
 
-| Phase | Name                                 | Requirements | Status   | Date       |
-| ----- | ------------------------------------ | ------------ | -------- | ---------- |
-| 1     | Manifest and icons                   | PWA-1        | **Done** | 2026-12-09 |
-| 2     | Install experience                   | PWA-1, PWA-6 | Todo     |            |
-| 3     | Service worker foundation            | PWA-3        | Todo     |            |
-| 4     | Runtime caching rules                | PWA-3, 4, 5  | Todo     |            |
-| 5     | Offline experience                   | PWA-2, ERR-3 | Todo     |            |
-| 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo     |            |
-| 7     | Updates                              | PWA-7        | Todo     |            |
-| 8     | Test, audit, document                | all          | Todo     |            |
+| Phase | Name                                 | Requirements | Status          | Date       |
+| ----- | ------------------------------------ | ------------ | --------------- | ---------- |
+| 1     | Manifest and icons                   | PWA-1        | **Done**        | 2026-12-09 |
+| 2     | Install experience                   | PWA-1, PWA-6 | **In progress** | 2026-12-09 |
+| 3     | Service worker foundation            | PWA-3        | Todo            |            |
+| 4     | Runtime caching rules                | PWA-3, 4, 5  | Todo            |            |
+| 5     | Offline experience                   | PWA-2, ERR-3 | Todo            |            |
+| 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo            |            |
+| 7     | Updates                              | PWA-7        | Todo            |            |
+| 8     | Test, audit, document                | all          | Todo            |            |
 
 Statuses: `Todo` · `In progress` · `Done` · `Blocked` (write the reason in the phase section).
 
@@ -228,6 +228,31 @@ a menu item · `src/core/pwa/__tests__/`.
 **Pitfalls:** calling `prompt()` without a user click; showing the button after install; assuming
 iOS fires the event. **Done when:** on Chrome the button installs the app and then disappears; on
 iOS Safari the instructions show.
+
+**As built (code and tests done 2026-12-09; manual check still open)**
+
+- `src/core/pwa/install-prompt-store.ts`: plain module that starts listening when imported, because
+  Chrome fires `beforeinstallprompt` once and React may not have mounted yet. Holds the saved event,
+  `isInstalled` and `isIos`. `install()` uses the saved event once. `createInstallPromptStore(win)`
+  is a factory so tests get a fresh store; `installPromptStore` is the shared one (null on the server).
+- `src/core/pwa/use-install-prompt.ts`: `useSyncExternalStore` over the store, returns
+  `mode: "hidden" | "prompt" | "ios"` and `install()`. Hydration uses the server snapshot, so the
+  first render matches the server HTML (no button) and there is no hydration mismatch.
+- `src/core/pwa/InstallButton.tsx` (names differ from the plan's `InstallPrompt.tsx`): "Install app"
+  button, icon only on phones; on iOS it opens a `Dialog` with the Share, Add to Home Screen, Add steps.
+- Mounted in the top bar of `DashboardShell.tsx`, before the theme switch. Auth pages have no
+  install button for now.
+- Tests: store (event kept once, outcomes, installed detection, iPhone and iPad-as-Mac detection),
+  hook (modes), button (hidden / prompt / iOS dialog). 147 tests pass with the dashboard suite.
+- After a dismissed dialog the button stays hidden until Chrome offers installing again; the
+  browser's own menu still works.
+- **Manual checks still open (cannot be done from the terminal):**
+  1. Chrome or Edge on `http://localhost:3000`: DevTools, Application, Manifest, "Installability"
+     has no errors; the "Install app" button shows in the top bar; click opens the install dialog;
+     after installing, the app window has no button.
+  2. iOS Safari (real iPhone, or DevTools device mode with an iPhone user agent): the button opens
+     the steps dialog.
+  3. Firefox desktop: no button.
 
 ---
 

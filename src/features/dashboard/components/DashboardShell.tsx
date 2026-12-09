@@ -11,6 +11,7 @@ import {
   Logo,
   ThemeToggle,
 } from "@/src/core/ui";
+import { InstallButton } from "@/src/core/pwa/InstallButton";
 import { AUTH_ROUTES } from "@/src/features/auth";
 import { SidebarNav } from "./SidebarNav";
 
@@ -172,6 +173,7 @@ export function DashboardShell({
           </form>
 
           <div className="ml-auto flex items-center gap-3">
+            <InstallButton />
             <ThemeToggle />
             {user ? (
               <>
