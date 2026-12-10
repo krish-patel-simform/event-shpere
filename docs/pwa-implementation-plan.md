@@ -409,6 +409,15 @@ a saved shape changes, so old copies are not read by new code.
 clicks, which load only page data, never the page as a document; without it those pages would never
 be saved. It replaces Serwist's `cacheOnNavigation`, which saves every page (see Phase 3).
 
+**Terms and Privacy are precached (added 2026-12-10, on request).** `serwist.config.mjs` lists
+`/terms` and `/privacy` next to `/offline` (same build revision), so the worker holds 75 URLs now (73
+before). They are static, small and outside the signed-in shell (no `/api/auth/me` request), so they
+open offline even if never visited. Verified in a fresh Chrome profile: only `/events` was opened, the
+server was stopped, and both pages opened with their real content; a never-opened event still showed
+`/offline`. Trade-off: served from the precache they are not "ask the server first" like other public
+pages; a new text arrives when the next worker version is installed (Phase 7 adds the refresh
+prompt). If one precache entry fails to download, the whole worker install fails and is retried.
+
 **Verified in a real Chrome against `next start`** (scratch scripts, not in the repo; Playwright
 versions are Phase 8; the server is stopped with SIGKILL, because SIGTERM leaves open keep-alive
 connections answering):
@@ -507,12 +516,74 @@ disabled write buttons, the recently viewed list on `/offline`.
   full page load and the worker answers it); a connection drop while a page is open keeps the page
   and shows the notice in about 300 ms; on a refocus after the server returns, `/me` answers 401, the
   notice disappears and Log in returns.
-- **Not verified:** that the browser's own `online` event triggers the refetch in Chrome. In my
-  Chrome run, no `/api/auth` request followed the synthetic `online` event, although an isolated
-  React Query test shows that event does refetch a failed query (cause not found; my simulated
-  signals may differ from a real connection change). Recovery on refocus is verified. Chrome's
-  offline mode in headless did not set `navigator.onLine` to false, so the "browser knows it is
-  offline" path is covered by unit tests and a simulated flag, not by a real offline phone.
+- **First-visit fix (found by the user, reproduced 2026-12-10):** after a build, opening an event
+  as the FIRST page and then going offline showed `/offline`, and Cache Storage had no
+  `public-pages-v1`. Cause: the worker is installed while the page loads and only takes control
+  about 2 seconds later. During that window the page's "save me" message (sent once, at mount) had
+  no one to hear it, and its data requests did not pass through the worker; nothing asked again.
+  My earlier tests always reloaded once before going offline, which hid it. Fix: `OfflinePageSaver`
+  now also listens for the browser's `controllerchange` event; when control arrives it sends
+  "save me" again and runs `queryClient.refetchQueries({ type: "active" })`, so the on-screen data
+  requests pass through the worker and are saved too. For that it moved INSIDE `QueryProvider` in
+  `app/layout.tsx`. Verified in a fresh Chrome profile: `public-pages-v1` holds the event about 2.6
+  s after the first load, and with the server stopped the event opens with its content. Caveat: the
+  page requests its data only after the `/api/auth/me` answer, so going offline before that arrives
+  (about 10 s against a cold Neon database here, about 1 s warm) leaves the page saved without its data.
+- **`/offline` keeps ONE link, "Browse events", as a plain `<a>` (user decision, final).** It was
+  briefly removed and then restored at the user's request: without it an offline user cannot reach
+  the saved event list. As a `next/link` it first tried an in-app navigation (a page-data request
+  that fails offline) and only then loaded the page, because the worker shows this page at the
+  address the user asked for, so the app's router cannot "navigate" away from it softly. As a plain
+  `<a>` the first request after the click is the page itself (`DOC /events`): one clean page load,
+  nothing failing first. A test asserts it is the only link and there is no button. Checked in
+  Chrome: the offline page itself does NOT reload (one document request; the second `framenavigated`
+  is a same-document URL update).
+  Known and inherent: offline, clicking a link between two SAVED pages is also a full page load
+  (Next's fallback when the page-data request fails), because saved pages come from the document
+  cache, not from the router. Avoiding it would mean saving page-data (RSC) responses, which is
+  fragile and was not done.
+- **The browser's `online` event is NOT relied on for recovery** (found while testing). In my Chrome
+  runs no `/api/auth` request followed a synthetic `online` event, although an isolated React Query
+  test shows the event does refetch a failed query (cause never found). So recovery uses polling
+  instead (see "Offline state" below), which works whether or not the event arrives. A real phone
+  changing network was not tested. Chrome's offline mode DID set `navigator.onLine` to false when
+  switched on before the page loaded, and a saved page rendered correctly in that state.
+
+**Offline state (2026-12-10, on the user's request): "a request that cannot be served must show the
+offline message, not a skeleton that never ends".** Two causes of the endless skeleton, both seen
+in a real Chrome: the browser reports offline, so React Query PAUSES the request for ever; or the
+network is weak, so the request hangs (15 s timeout, two retries: 45 to 50 s of skeleton).
+
+- `src/core/network/use-online-status.ts`: `useOnlineStatus()` (the browser's flag and events).
+- `src/core/network/query-blockage-store.ts` + `use-query-blockage.ts`: watches React Query's cache.
+  A query counts only if it is on screen, has NO data, and is not marked `meta: { offlineOk: true }`.
+  "Offline" = paused, or failed with a network error. It also records how long a query has waited.
+- `src/core/network/OfflineState.tsx`: THE offline message, shared. The `/offline` page and the
+  in-place state render this same component (a test asserts the texts are identical); only the action
+  differs (the "Browse events" link, or "Try again").
+- `src/core/network/OfflineGuard.tsx`: wraps the page inside the shell. Offline or a network error:
+  shows the message at once. No answer after `SLOW_AFTER_MS` (10 s): "This is taking too long". The
+  page is HIDDEN, not unmounted, so it returns by itself. A page that ALREADY has its data is never
+  replaced (the banner tells the user). While the offline message shows, it asks again every
+  `AUTO_RETRY_MS` (5 s), after copying the browser's `navigator.onLine` into React Query (which only
+  learns it from events, and a missed event would keep every request paused for ever). No reload, no link.
+- `useMe`: `meta: { offlineOk: true }` (never saved on purpose, so EXPECTED to fail offline; without
+  this a saved page would be hidden) and `refetchInterval` 5 s while it fails with no answer (so the
+  "You're offline" banner clears by itself; before, it stayed until the next refocus).
+- `DashboardSession`: the banner shows when the browser says offline too, not only after `/me` fails.
+- Decision taken for the user (they did not choose): a page that already loaded STAYS on screen with
+  the banner; the message replaces only a page that cannot load. Known limit: the guard works at page
+  level, so if a filter change on a loaded page makes a NEW query that cannot load, the whole page
+  area (filters included) is replaced until it can load; the side menu stays usable.
+- Verified in a real Chrome (fresh profile, `next start`): WEAK connection (server frozen so it accepts
+  and never answers): normal loading for the first seconds, "taking too long" at about 10 s, and the
+  page appears by itself when the server answers. DEAD connection: a never-loaded page shows the
+  offline message in about 0.4 s; a loaded page stays with the banner. Recovery with no click and no
+  event: page and banner both return (17 s including a slow server restart). No page reloaded. The
+  saved pages, the first-visit flow, and the never-saved pages (`/offline`) still behave as before.
+- Tests: store (each rule), guard (offline, network error, 500, data already loaded, opt-out, slow,
+  auto retry, missed online event), shared message, hooks, shell integration; two of them were checked
+  to FAIL when the behavior they guard is removed. 580 suites, 8,697 tests pass.
 
 ---
 

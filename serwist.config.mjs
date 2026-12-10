@@ -17,6 +17,8 @@ function buildId() {
   }
 }
 
+const revision = buildId();
+
 export default await serwist({
   swSrc: "app/sw.ts",
   swDest: "public/sw.js",
@@ -33,6 +35,17 @@ export default await serwist({
     "public/icons/**/*.png",
   ],
 
-  // Not part of the build output, so added by hand: the page shown when a navigation fails offline.
-  additionalPrecacheEntries: [{ url: "/offline", revision: buildId() }],
+  // Pages are not part of the build output (those are the hashed files above), so they are added by
+  // hand. Each is downloaded when the worker installs, and replaced when the app is built again.
+  additionalPrecacheEntries: [
+    // The page shown when a navigation fails offline.
+    { url: "/offline", revision },
+    // The legal pages. Static, small, and outside the signed-in shell (no "who is logged in?"
+    // request, which cannot be answered offline), so they work offline even if the user never
+    // opened them. Event pages are NOT here: there is one per event, so they are saved when visited.
+    // Served from this precache, they are not "ask the server first" like other public pages: a
+    // new version of the text arrives when the new worker is installed.
+    { url: "/terms", revision },
+    { url: "/privacy", revision },
+  ],
 });

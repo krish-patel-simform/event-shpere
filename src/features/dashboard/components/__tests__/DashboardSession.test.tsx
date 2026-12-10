@@ -4,8 +4,9 @@ import {
   onlineManager,
   QueryClient,
   QueryClientProvider,
+  useQuery,
 } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity } from "react";
 import { ApiError } from "@/src/core/api-client/base-api.service";
@@ -270,6 +271,116 @@ describe("DashboardSession", () => {
       expect(screen.queryByText("You're offline")).not.toBeInTheDocument(),
     );
     expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
+  });
+
+  it("keeps asking who the user is while it cannot be reached, so the notice goes away BY ITSELF when it can", async () => {
+    jest.useFakeTimers();
+    try {
+      getMe.mockRejectedValue(NETWORK_ERROR);
+      renderSession();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText("You're offline")).toBeInTheDocument();
+      expect(getMe).toHaveBeenCalledTimes(1);
+
+      // The connection is back. No refocus, no browser event: only time passes.
+      getMe.mockResolvedValue(me);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5000);
+        // React Query tells the screen about the answer with a timer, frozen by the fake clock.
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      expect(getMe).toHaveBeenCalledTimes(2);
+      // Waiting (not a single check) also moves the fake clock on, which React Query's own timers need.
+      await waitFor(() =>
+        expect(screen.queryByText("You're offline")).not.toBeInTheDocument(),
+      );
+      expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("does not keep asking once the user is known: the polling is only for a failure with no answer", async () => {
+    jest.useFakeTimers();
+    try {
+      renderSession();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText("Page content")).toBeInTheDocument();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+
+      expect(getMe).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("the browser says offline: the notice shows at once, even though the user was loaded and nothing has failed", async () => {
+    renderSession();
+    await screen.findByText("Page content");
+    expect(screen.queryByText("You're offline")).not.toBeInTheDocument();
+
+    try {
+      act(() => {
+        Object.defineProperty(navigator, "onLine", {
+          configurable: true,
+          value: false,
+        });
+        window.dispatchEvent(new Event("offline"));
+      });
+
+      expect(await screen.findByText("You're offline")).toBeInTheDocument();
+      // Nothing says the user changed: the name stays, and so does a page that has its data.
+      expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
+      expect(screen.getByText("Page content")).toBeVisible();
+    } finally {
+      Reflect.deleteProperty(navigator, "onLine");
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+    }
+  });
+
+  it("a page that cannot load its data shows the offline message, not a skeleton that never ends", async () => {
+    function DataPage() {
+      const { data } = useQuery({
+        queryKey: ["page-data"],
+        queryFn: () => Promise.reject(NETWORK_ERROR),
+        retry: false,
+      });
+      return <p>{data ?? "Page skeleton"}</p>;
+    }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <DashboardSession>
+          <DataPage />
+        </DashboardSession>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("You're offline")).toBeInTheDocument();
+    // Hidden, not gone: it keeps asking, and comes back by itself.
+    expect(
+      screen.getByText("Page skeleton").closest("[hidden]"),
+    ).not.toBeNull();
+    // The shell around it stays usable: the menu is still there.
+    expect(
+      screen.getAllByRole("link", { name: "Browse events", hidden: true })
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it("a server error also shows the retryable error, not a redirect", async () => {

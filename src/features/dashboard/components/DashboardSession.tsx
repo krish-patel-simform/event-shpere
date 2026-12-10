@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, type ReactNode } from "react";
 import { isNetworkError } from "@/src/core/api-client/network-error";
+import { OfflineGuard } from "@/src/core/network/OfflineGuard";
+import { useOnlineStatus } from "@/src/core/network/use-online-status";
 import { Alert, Button } from "@/src/core/ui";
 import {
   AUTH_ROUTES,
@@ -49,7 +51,11 @@ export function DashboardSession({ children }: { children: ReactNode }) {
   const isGuest = error?.status === 401;
   // No connection: the request got no answer at all. That says nothing about the account, and the
   // page may be one the service worker saved, so it is shown (see the shell below).
-  const isOffline = isNetworkError(error);
+  const isNetworkDown = isNetworkError(error);
+  // Also offline when the browser says so, even if the user was loaded earlier and nothing has
+  // failed yet: the notice must not wait for the next failed request.
+  const isOnline = useOnlineStatus();
+  const isOffline = isNetworkDown || !isOnline;
 
   // Leaving this layout hides it (React <Activity>) instead of unmounting it, so a finished logout
   // would stay "done" here, and the layout would show "Signing out" for ever the next time it is
@@ -71,7 +77,7 @@ export function DashboardSession({ children }: { children: ReactNode }) {
 
   // A 401 is not a failure: it is a guest, shown below. Neither is having no connection: the page
   // is shown below with an offline notice. Any other failure (a server error) offers a retry.
-  if (error && !isGuest && !isOffline) {
+  if (error && !isGuest && !isNetworkDown) {
     return (
       <div className="grid min-h-dvh place-items-center bg-canvas p-4">
         <Alert
@@ -117,7 +123,9 @@ export function DashboardSession({ children }: { children: ReactNode }) {
         isLoggingOut={logout.isPending}
         logoutFailed={logout.isError}
       >
-        {children}
+        {/* Instead of a skeleton that never ends, a page that cannot load its data shows the offline
+            message (no reload). A page that already loaded is left alone. */}
+        <OfflineGuard>{children}</OfflineGuard>
       </DashboardShell>
     </PermissionProvider>
   );
