@@ -9,11 +9,23 @@
 /// <reference lib="webworker" />
 
 import {
+  CacheableResponsePlugin,
+  CacheFirst,
+  ExpirationPlugin,
+  NetworkFirst,
   NetworkOnly,
   Serwist,
   type PrecacheEntry,
+  type RouteMatchCallbackOptions,
   type SerwistGlobalConfig,
 } from "serwist";
+// A relative path on purpose: the worker is bundled apart from the app, so it does not rely on
+// the "@/" alias. The rules themselves (what may be saved, and why) are in sw-routes.ts.
+import {
+  CACHE_NAMES,
+  getCachePolicy,
+  type CachePolicy,
+} from "../src/core/pwa/sw-routes";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -23,6 +35,71 @@ declare global {
 }
 
 declare const self: ServiceWorkerGlobalScope;
+
+const DAY = 24 * 60 * 60;
+
+/** Only a successful answer (200) is saved: a 404 or a server error must never replace good data. */
+const saveOnlyOk = () => new CacheableResponsePlugin({ statuses: [200] });
+
+// "Ask the server first, use the last saved copy if it does not answer within 3 seconds or there
+// is no connection." Used for event data and for public pages, so that online you always see
+// current prices and seats left, and offline you see what you last saw.
+// Pages are NOT "show the saved copy first": after a new deploy the saved page would point at
+// old build files that no longer exist, and would break once.
+const publicPages = new NetworkFirst({
+  cacheName: CACHE_NAMES.publicPages,
+  networkTimeoutSeconds: 3,
+  plugins: [
+    saveOnlyOk(),
+    // At most 30 pages, none older than a week. Each strategy needs its own ExpirationPlugin.
+    new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: 7 * DAY }),
+  ],
+});
+
+const publicData = new NetworkFirst({
+  cacheName: CACHE_NAMES.publicData,
+  networkTimeoutSeconds: 3,
+  plugins: [
+    saveOnlyOk(),
+    new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 7 * DAY }),
+  ],
+});
+
+// "Look in the saved copies first." For files that do not change: the app's build files have a
+// hash in their name (these are the ones the precache did not already hold), and images.
+const staticAssets = new CacheFirst({
+  cacheName: CACHE_NAMES.staticAssets,
+  plugins: [
+    saveOnlyOk(),
+    new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 30 * DAY }),
+  ],
+});
+
+const images = new CacheFirst({
+  cacheName: CACHE_NAMES.images,
+  plugins: [
+    saveOnlyOk(),
+    new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 30 * DAY }),
+  ],
+});
+
+/** Asks the rule list (sw-routes.ts) what is allowed for this request. */
+function policyOf({
+  request,
+  url,
+  sameOrigin,
+}: RouteMatchCallbackOptions): CachePolicy {
+  return getCachePolicy({
+    url,
+    method: request.method,
+    isSameOrigin: sameOrigin,
+    destination: request.destination,
+    hasRscHeader: request.headers.has("RSC"),
+  });
+}
+
+const when = (policy: CachePolicy) => (options: RouteMatchCallbackOptions) =>
+  policyOf(options) === policy;
 
 const serwist = new Serwist({
   // The app's build files, stored while the worker installs, so the app shell opens offline.
@@ -37,18 +114,26 @@ const serwist = new Serwist({
   // The browser starts the network request for a page while this worker is still waking up.
   navigationPreload: true,
 
-  // Phase 3 has one rule: page navigations go to the network. The point is the failure: with
-  // no connection the request fails, and that failure is what triggers the fallback below.
-  // Phase 4 replaces it with the real per-route caching rules (NetworkOnly routes stay first).
+  // Each request is decided by getCachePolicy (deny by default). A request that matches no rule
+  // below is not touched by the worker: the browser sends it to the network as usual. That covers
+  // the API (auth, me, admin, organizer, polls, payments...), every write, and page-data requests.
   runtimeCaching: [
+    { matcher: when("public-pages"), handler: publicPages },
+    { matcher: when("public-data"), handler: publicData },
+    { matcher: when("static-assets"), handler: staticAssets },
+    { matcher: when("images"), handler: images },
+
+    // Last: every OTHER page navigation (signed-in pages, checkout...) goes to the network and is
+    // never saved. The rule exists for its failure: offline, the request fails, and that failure
+    // is what triggers the /offline fallback below.
     {
       matcher: ({ request }) => request.mode === "navigate",
       handler: new NetworkOnly(),
     },
   ],
 
-  // A navigation that fails shows the precached /offline page instead of the browser's error.
-  // It only applies to routes in `runtimeCaching`, which is why the rule above exists.
+  // A page that cannot be loaded, and has no saved copy, shows the precached /offline page.
+  // It only applies to routes in `runtimeCaching`.
   fallbacks: {
     entries: [
       {

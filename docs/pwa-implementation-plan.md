@@ -21,7 +21,7 @@ list. This table is the one place to see what is finished and what is running.
 | 1     | Manifest and icons                   | PWA-1        | **Done**        | 2026-12-09 |
 | 2     | Install experience                   | PWA-1, PWA-6 | **In progress** | 2026-12-09 |
 | 3     | Service worker foundation            | PWA-3        | **Done**        | 2026-12-10 |
-| 4     | Runtime caching rules                | PWA-3, 4, 5  | Todo            |            |
+| 4     | Runtime caching rules                | PWA-3, 4, 5  | **In progress** | 2026-12-10 |
 | 5     | Offline experience                   | PWA-2, ERR-3 | Todo            |            |
 | 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo            |            |
 | 7     | Updates                              | PWA-7        | Todo            |            |
@@ -57,22 +57,21 @@ changes server state = no.**
 
 ### 2.1 Works offline (what we will build)
 
-| Feature                                                     | Condition                            | Req          | How                                               |
-| ----------------------------------------------------------- | ------------------------------------ | ------------ | ------------------------------------------------- |
-| Install the app (home screen / desktop window)              | Production build over HTTPS          | PWA-1        | Manifest + icons                                  |
-| App shell: layout, CSS, JS, fonts, icons                    | After the first online visit         | PWA-3        | Precache + CacheFirst                             |
-| Event pages the user already opened (`/events/[slug]`)      | Opened at least once                 | PWA-5        | StaleWhileRevalidate                              |
-| Event list, filtered lists they browsed                     | Viewed at least once                 | PWA-5        | NetworkFirst, short timeout                       |
-| Event schedule / sessions (`/api/events/[id]/sessions`)     | Viewed at least once                 | PWA-4        | NetworkFirst with cache fallback                  |
-| Session detail, speakers list and speaker profile, venues   | Viewed at least once                 | PWA-5        | StaleWhileRevalidate                              |
-| Event images (cover, gallery), speaker photos               | Viewed at least once                 | PWA-3        | CacheFirst with expiry                            |
-| **My agenda** (read-only)                                   | Signed-in user, viewed before        | PWA-4        | Per-user storage, cleared on logout (decision D1) |
-| **My tickets + QR code** (show at the door)                 | Signed-in user, ticket viewed before | PWA-2        | Same; `qrcode.react` draws the QR with no network |
-| Privacy and Terms pages                                     | Viewed at least once                 | PWA-5        | StaleWhileRevalidate                              |
-| "You're offline" banner, offline page, recently viewed list | Always                               | PWA-2, ERR-3 | `useOnlineStatus`, `OfflineBanner`, `/offline`    |
-| Buttons that need the server are disabled with a reason     | Always                               | ERR-3        | Same hook                                         |
-| Automatic refresh when the connection returns               | Always                               | ERR-3        | React Query `refetchOnReconnect`                  |
-| "Update available" prompt                                   | After a new deploy                   | PWA-7        | Service worker update flow                        |
+| Feature                                                         | Condition                            | Req          | How                                               |
+| --------------------------------------------------------------- | ------------------------------------ | ------------ | ------------------------------------------------- |
+| Install the app (home screen / desktop window)                  | Production build over HTTPS          | PWA-1        | Manifest + icons                                  |
+| App shell: layout, CSS, JS, fonts, icons                        | After the first online visit         | PWA-3        | Precache + CacheFirst                             |
+| Event pages the user already opened (`/events/[slug]`)          | Opened at least once                 | PWA-5        | StaleWhileRevalidate                              |
+| Event list, filtered lists they browsed                         | Viewed at least once                 | PWA-5        | NetworkFirst, short timeout                       |
+| Event schedule (inside the public event data) and session pages | Viewed at least once                 | PWA-4, PWA-5 | NetworkFirst with cache fallback                  |
+| Images from our own origin (CMS images: see Phase 4)            | Viewed at least once                 | PWA-3        | CacheFirst with expiry                            |
+| **My agenda** (read-only)                                       | Signed-in user, viewed before        | PWA-4        | Per-user storage, cleared on logout (decision D1) |
+| **My tickets + QR code** (show at the door)                     | Signed-in user, ticket viewed before | PWA-2        | Same; `qrcode.react` draws the QR with no network |
+| Privacy and Terms pages                                         | Viewed at least once                 | PWA-5        | StaleWhileRevalidate                              |
+| "You're offline" banner, offline page, recently viewed list     | Always                               | PWA-2, ERR-3 | `useOnlineStatus`, `OfflineBanner`, `/offline`    |
+| Buttons that need the server are disabled with a reason         | Always                               | ERR-3        | Same hook                                         |
+| Automatic refresh when the connection returns                   | Always                               | ERR-3        | React Query `refetchOnReconnect`                  |
+| "Update available" prompt                                       | After a new deploy                   | PWA-7        | Service worker update flow                        |
 
 A page the user **never opened** is not available offline. It shows the offline page instead of a
 browser error. This is the honest limit of "previously viewed" (PWA-5).
@@ -107,6 +106,15 @@ browser error. This is the honest limit of "previously viewed" (PWA-5).
 - **Stale after deploy**: a cached page may expect an older API shape. Zod will reject it, and the
   client treats that as "refresh needed" (see Phase 7).
 - **Shared devices**: personal caches are cleared on logout (Phase 6). Public data may stay.
+- **Speakers and venues are NOT available offline** (decided in Phase 4). The same URL returns more
+  rows to an admin (inactive venues and halls), so a saved copy could show an admin's list to the
+  next person on that browser. A backend change (one neutral response, admin data apart) would make
+  them safe to save.
+- **Event and speaker images come from the CMS host, a different origin.** The browser hides the
+  status of such responses, so a failed image could be saved as a success and kept for weeks, and
+  each one counts as very large against the storage quota. They are not saved; an offline event page
+  shows no banner image. Fix, if wanted: serve images through our own origin, or send CORS headers
+  from the CMS and set `crossOrigin` on the `<img>` tags.
 
 ---
 
@@ -344,7 +352,7 @@ learning guide Topic 3.
 **Files:** `src/core/pwa/sw-routes.ts` (pure matchers + the strategy for each URL, unit-testable
 without a browser) · `app/sw.ts` (uses it) · `src/core/pwa/__tests__/sw-routes.test.ts`.
 
-**The rule table (order matters, NetworkOnly first):**
+**The rule table as first planned. SUPERSEDED by "As built" below, which corrects rows 5 to 8:**
 
 | #   | Match                                                                                                     | Strategy                           |
 | --- | --------------------------------------------------------------------------------------------------------- | ---------------------------------- |
@@ -367,6 +375,65 @@ the quota; no expiry, so the cache grows forever.
 
 **Done when:** visit an event, its schedule, a speaker; go **Offline**; they all reopen. Login and
 a vote attempt fail normally. Cache Storage never contains `/api/auth`, `/api/me` or `/api/polls`.
+
+**As built (cache layer done 2026-12-10; the visible offline result is OPEN, see the last list)**
+
+The rules live in `src/core/pwa/sw-routes.ts` (`getCachePolicy`, plain code, one tested row per
+URL) and `app/sw.ts` turns each policy into a Serwist strategy. **Deny by default**: a request is
+saved only if it is on an allow-list; a request that matches no rule is not touched by the worker.
+
+| Policy          | What                                                                                                                                                                                                                   | Strategy                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `network-only`  | Any non-GET; any other site; every `/api/*` not listed below; page-data requests (`RSC` header or `_rsc=`); every page not listed below (dashboard, my-tickets, payment history, organizer, admin, checkout, login...) | no rule (browser default), navigations use NetworkOnly so `/offline` shows |
+| `static-assets` | `/_next/static/*` (hash in the name; the precache already holds most)                                                                                                                                                  | CacheFirst, 100 entries, 30 days                                           |
+| `images`        | Images from our own origin                                                                                                                                                                                             | CacheFirst, 60 entries, 30 days                                            |
+| `public-data`   | `GET /api/events`, `/api/events/slug/[slug]` (includes the schedule), `/api/events/slug/[slug]/sessions/[id]`, `/api/states`                                                                                           | NetworkFirst, 3 s timeout, 60 entries, 7 days                              |
+| `public-pages`  | `/events`, `/events/[slug]`, `/events/[slug]/sessions/[id]`, `/privacy`, `/terms`                                                                                                                                      | NetworkFirst, 3 s timeout, 30 entries, 7 days                              |
+
+All strategies save only status 200. Cache names carry a version (`public-data-v1`...): bump it when
+a saved shape changes, so old copies are not read by new code.
+
+**Corrections to the first plan (found by reading the real routes):**
+
+1. The schedule is not at `GET /api/events/[id]/sessions`: that needs `SESSION_MANAGE` (organizer).
+   The public schedule is the `sessions` array inside `GET /api/events/slug/[slug]`. The organizer
+   endpoint stays network-only.
+2. Speakers and venues are not saved: same URL, more rows for an admin (`canManage`).
+3. Pages use NetworkFirst, not StaleWhileRevalidate: after a deploy a saved page would point at old
+   build files and break once.
+4. CMS images are not saved (different origin: hidden status, quota). See section 2.3.
+
+**New piece, not in the first plan:** `OfflinePageSaver` (mounted in the root layout, inside
+`Suspense`) calls `savePageForOffline`, which asks the worker to save the current page, **only** if
+`isOfflinePagePath` says it is a public page. Needed because most visits here are in-app link
+clicks, which load only page data, never the page as a document; without it those pages would never
+be saved. It replaces Serwist's `cacheOnNavigation`, which saves every page (see Phase 3).
+
+**Verified in a real Chrome against `next start`** (scratch scripts, not in the repo; Playwright
+versions are Phase 8; the server is stopped with SIGKILL, because SIGTERM leaves open keep-alive
+connections answering):
+
+- A page reached by an in-app click (no reload) and a page loaded as a document are both saved,
+  together with their data; the events list and its data too.
+- Nothing forbidden is saved: no `/api/auth`, `/api/me`, `/api/speakers`, `/api/venues`,
+  `/api/admin`, `/api/organizer`, `/api/polls`, no `_rsc` URL, no signed-in page.
+- Server down: saved event data is answered by the worker (200, real title); never-seen data, login
+  state, speakers, venues, personal data and a POST all fail. A never-opened event, `/dashboard` and
+  `/my-tickets` show the `/offline` page. A saved page is answered by the worker.
+- Tests: 56 rows for the rule list, plus the page-saving piece; 570 suites, 8,621 tests pass.
+
+**OPEN (why the tracker still says In progress):** a saved page opened offline does not show its
+content. The signed-in shell (`DashboardSession`) asks `/api/auth/me`, which is never saved, and a
+network failure there replaces the whole page with "We couldn't load your account" (a deliberate,
+tested rule, `DashboardSession.test.tsx`). With a real offline connection React Query would also
+pause that query and the shell would stay on its loading skeleton. So "they all reopen" is not met
+from the user's point of view, although the saved copies and the worker are correct. Needs a
+decision (proposed for the start of Phase 5, together with the offline banner): when `/me` fails
+because there is no network, show the page as if the user were unknown, with an offline notice, and
+make `/me` fail fast instead of pausing. Also still untested for that reason: an in-app link click
+while offline (Next should retry as a full page load, which the worker answers).
+Also noticed, not caused by this phase: `pnpm build` prints `cookies()` prerender errors for
+existing API routes (`/api/google/status`, `/api/me/*`, `/api/health`...); the build still exits 0.
 
 ---
 

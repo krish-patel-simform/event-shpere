@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Suspense } from "react";
 import { QueryProvider } from "@/src/core/api-client/QueryProvider";
+import { OfflinePageSaver } from "@/src/core/pwa/OfflinePageSaver";
 import { PWA_BAR_COLORS } from "@/src/core/pwa/pwa-colors";
 import { ServiceWorkerProvider } from "@/src/core/pwa/ServiceWorkerProvider";
 import { THEME_INIT_SCRIPT } from "@/src/core/theme/theme";
@@ -61,6 +63,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col">
         <ServiceWorkerProvider>
+          {/* Suspense: with Cache Components, reading the current path must not block the page. */}
+          <Suspense fallback={null}>
+            <OfflinePageSaver />
+          </Suspense>
           <StoreProvider>
             <QueryProvider>{children}</QueryProvider>
           </StoreProvider>
