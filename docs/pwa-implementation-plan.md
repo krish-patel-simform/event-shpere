@@ -20,7 +20,7 @@ list. This table is the one place to see what is finished and what is running.
 | ----- | ------------------------------------ | ------------ | --------------- | ---------- |
 | 1     | Manifest and icons                   | PWA-1        | **Done**        | 2026-12-09 |
 | 2     | Install experience                   | PWA-1, PWA-6 | **In progress** | 2026-12-09 |
-| 3     | Service worker foundation            | PWA-3        | Todo            |            |
+| 3     | Service worker foundation            | PWA-3        | **Done**        | 2026-12-10 |
 | 4     | Runtime caching rules                | PWA-3, 4, 5  | Todo            |            |
 | 5     | Offline experience                   | PWA-2, ERR-3 | Todo            |            |
 | 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo            |            |
@@ -115,7 +115,7 @@ browser error. This is the honest limit of "previously viewed" (PWA-5).
 | #      | Decision                                                        | Recommendation                                                                                                                                                                                                                                                            |
 | ------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **D1** | Where do **user-specific** offline data (agenda, tickets) live? | **React Query persistence in IndexedDB**, keyed by user id and cleared on logout. The service worker cannot read the httpOnly cookie, so it cannot know which user owns a cached response; the page can. The service worker then handles only **public** data and assets. |
-| **D2** | Serwist package for Next 16 (Turbopack)                         | Decide in Phase 3 after reading the current Serwist docs (`@serwist/next` is webpack-based; check `@serwist/turbopack`). We do not guess the config.                                                                                                                      |
+| **D2** | Serwist package for Next 16 (Turbopack)                         | **Decided in Phase 3: configurator mode** (`@serwist/next` + `serwist build` after `next build`). `@serwist/turbopack` conflicts with `cacheComponents`. See Phase 3 "As built".                                                                                          |
 | **D3** | Offline fallback route name                                     | `/offline` (plain route in `app/offline/page.tsx`). The learning guide suggested `/~offline`; verify the App Router accepts it, otherwise use `/offline`.                                                                                                                 |
 | **D4** | Icon source                                                     | We need one square logo (SVG or 1024px PNG). Phase 1 generates 192, 512, maskable and apple-touch icons from it. If there is no logo yet, we make a simple placeholder.                                                                                                   |
 | **D5** | Is `PWA-6` / `PWA-7` added to the catalog?                      | Yes (install prompt, update prompt). They are small and the spec grades "installable" and "offline" quality.                                                                                                                                                              |
@@ -284,6 +284,52 @@ so we inspect in DevTools what the worker sees for a client navigation versus a 
 
 **Done when:** `pnpm build && pnpm start`, DevTools, Application, Service Workers shows it
 activated; Cache Storage has the precache; with **Offline** ticked the app shell loads.
+
+**As built (done 2026-12-10)**
+
+- **D2 decided: configurator mode** (`@serwist/next` + `@serwist/cli` + `serwist` + `esbuild`, all
+  dev dependencies). `@serwist/turbopack` was rejected: its route handler exports `dynamic`,
+  `dynamicParams` and `revalidate`, which Next 16 removed when `cacheComponents` is on. Webpack was
+  rejected: it would drop Turbopack for production.
+- `serwist.config.mjs` (`.mjs`, because `package.json` has no `"type": "module"`): build step input.
+  `precachePrerendered: false` and explicit `globPatterns` (the defaults precache every prerendered
+  page, including signed-in ones, and all of `public/`, which would add the 946 KB QR decoder for
+  every visitor; they also miss `woff2` fonts). Adds `/offline` with the Next build id as revision.
+- `app/sw.ts`: `skipWaiting: false` (a new version waits; Serwist already listens for a
+  `SKIP_WAITING` message, which is what the Phase 7 "Refresh" button will send), `clientsClaim: true`,
+  `navigationPreload: true`, ONE runtime rule (navigations use `NetworkOnly`) and the `/offline`
+  fallback. The rule is required: `fallbacks` only fires when a runtime rule fails, so with an empty
+  rule list an offline navigation would show the browser's error page.
+- `tsconfig.sw.json` type-checks the worker with `webworker` types, apart from the app's `dom`
+  types; `pnpm typecheck` runs both. `app/sw.ts` is excluded from `tsconfig.json`.
+- `package.json`: `build` is now `next build && serwist build serwist.config.mjs`.
+  `public/sw.js(.map)` is gitignored and ignored by ESLint (generated, minified).
+- `src/core/pwa/ServiceWorkerProvider.tsx` wraps Serwist's `SerwistProvider` instead of the planned
+  `register-sw.tsx`, because the provider also gives `useSerwist()` for Phase 7. Three non-default
+  settings, each covered by a test: `disable` outside production; `reloadOnOnline: false` (the
+  default calls `location.reload()`, against the no-full-page-reload rule); `cacheOnNavigation:
+false` (the default makes the worker cache every page visited, signed-in ones too).
+- `next.config.ts`: `/sw.js` is served with `Cache-Control: no-cache`. No CSP change: `worker-src`
+  falls back to `script-src`, which already allows `'self'`.
+- `app/offline/page.tsx`: static page, outside the `(app)` group (no `/api/auth/me` call).
+- **Measured:** the build precaches 73 URLs, 3.32 MB (47 JS/CSS chunks, fonts, the two icons,
+  `/offline`). None is an `/api` URL, a signed-in page or the WASM decoder. The size includes the
+  admin and organizer chunks, because every route's chunks are in `.next/static`. Revisit in Phase 4
+  if 3.3 MB on first visit is too much (option: precache only what `/offline` needs and cache the
+  rest on demand).
+- **Verified in a real Chrome against `next start`** (script kept out of the repo; the Playwright
+  version is Phase 8): the worker registers at `/sw.js` with scope `/` and controls the page without
+  a reload; 73 entries are cached; with the server stopped, both a visited page (`/events`) and a
+  never-visited page (`/speakers`) show the styled `/offline` page with no failed static request; on
+  `next dev` there is no registration and no cache.
+- **Until Phase 4, every page shows `/offline` when offline, including pages already visited.**
+  Showing visited pages from cache is Phase 4 (PWA-5).
+- **Still open:**
+  1. On Vercel, check that `public/sw.js`, written after `next build`, is deployed and served
+     (deploy checklist). Not testable locally.
+  2. Run `pnpm build` once on CI: the build now has two steps.
+  3. After a RSC client navigation (a `<Link>` click, no document request) the worker does not see a
+     `navigate` request; how that behaves offline is for Phase 4 to observe and decide.
 
 ---
 

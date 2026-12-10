@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { QueryProvider } from "@/src/core/api-client/QueryProvider";
 import { PWA_BAR_COLORS } from "@/src/core/pwa/pwa-colors";
+import { ServiceWorkerProvider } from "@/src/core/pwa/ServiceWorkerProvider";
 import { THEME_INIT_SCRIPT } from "@/src/core/theme/theme";
 import { StoreProvider } from "@/src/redux/StoreProvider";
 import "./globals.css";
@@ -59,9 +60,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
-        <StoreProvider>
-          <QueryProvider>{children}</QueryProvider>
-        </StoreProvider>
+        <ServiceWorkerProvider>
+          <StoreProvider>
+            <QueryProvider>{children}</QueryProvider>
+          </StoreProvider>
+        </ServiceWorkerProvider>
         <SpeedInsights />
       </body>
     </html>

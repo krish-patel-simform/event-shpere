@@ -1,0 +1,16 @@
+{
+  // Type-checks only the service worker. It needs the "webworker" types (ServiceWorkerGlobalScope,
+  // FetchEvent), which clash with the "dom" types the rest of the app uses, so it is kept apart.
+  // Run by `pnpm typecheck`. esbuild does the real bundling (serwist.config.mjs); this only checks.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["webworker", "esnext"],
+    // No Node or Jest globals: a worker has none of them.
+    "types": [],
+    "plugins": [],
+    "incremental": false,
+    "noEmit": true
+  },
+  "include": ["app/sw.ts"],
+  "exclude": ["node_modules"]
+}
