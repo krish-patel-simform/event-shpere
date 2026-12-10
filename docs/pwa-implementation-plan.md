@@ -21,8 +21,8 @@ list. This table is the one place to see what is finished and what is running.
 | 1     | Manifest and icons                   | PWA-1        | **Done**        | 2026-12-09 |
 | 2     | Install experience                   | PWA-1, PWA-6 | **In progress** | 2026-12-09 |
 | 3     | Service worker foundation            | PWA-3        | **Done**        | 2026-12-10 |
-| 4     | Runtime caching rules                | PWA-3, 4, 5  | **In progress** | 2026-12-10 |
-| 5     | Offline experience                   | PWA-2, ERR-3 | Todo            |            |
+| 4     | Runtime caching rules                | PWA-3, 4, 5  | **Done**        | 2026-12-10 |
+| 5     | Offline experience                   | PWA-2, ERR-3 | **In progress** | 2026-12-10 |
 | 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo            |            |
 | 7     | Updates                              | PWA-7        | Todo            |            |
 | 8     | Test, audit, document                | all          | Todo            |            |
@@ -422,7 +422,8 @@ connections answering):
   `/my-tickets` show the `/offline` page. A saved page is answered by the worker.
 - Tests: 56 rows for the rule list, plus the page-saving piece; 570 suites, 8,621 tests pass.
 
-**OPEN (why the tracker still says In progress):** a saved page opened offline does not show its
+**RESOLVED 2026-12-10 by the offline shell fix (see Phase 5 "As built so far"; the Phase 4 status
+is `Done`). What was open:** a saved page opened offline does not show its
 content. The signed-in shell (`DashboardSession`) asks `/api/auth/me`, which is never saved, and a
 network failure there replaces the whole page with "We couldn't load your account" (a deliberate,
 tested rule, `DashboardSession.test.tsx`). With a real offline connection React Query would also
@@ -465,6 +466,53 @@ showing cached data with no "last updated" hint; treating "no network" the same 
 
 **Done when:** offline shows the banner, viewed events open, writes are disabled with a reason, an
 unseen page shows `/offline` with the recently viewed list, and going back online refetches.
+
+**As built so far (2026-12-10): the offline shell fix.** Done first because without it Phase 4's
+saved pages could not be seen. Not done yet: `useOnlineStatus`, the app-wide `OfflineBanner`,
+disabled write buttons, the recently viewed list on `/offline`.
+
+- **The problem:** the signed-in shell (`DashboardSession`) asks `/api/auth/me` before it shows any
+  page. That answer is never saved (personal), so offline the request fails, and the shell replaced
+  the whole page with "We couldn't load your account" (an old tested rule). Offline with
+  `navigator.onLine` false, React Query would also have paused the request, leaving the skeleton for
+  ever. The same flaw hit a signed-in user whose connection dropped while the page was open.
+- `src/core/api-client/network-error.ts`: `isNetworkError` (no answer at all, `code` NETWORK_ERROR)
+  and `isOfflineFailure` (a network error while the browser says it is offline).
+- `src/core/api-client/retry-policy.ts`: the default retry rule, moved out of `QueryProvider` and
+  extended: a network failure is not retried while offline (it cannot pass), still retried when the
+  browser thinks it is online (a server that is down may come back).
+- `useMe`: `networkMode: "always"`, so `/me` is sent even when offline and fails at once (measured:
+  the offline notice appears about 300 ms after the drop) instead of being paused.
+- Public data hooks (`useGetPublicEvent`, `useGetPublicEventList`, `useGetPublicSession`,
+  `useGetStateList`): `networkMode: "offlineFirst"`, so the request is sent once and the worker's
+  saved copy can answer; with no answer an error shows at once.
+- `PermissionProvider`: new `isSessionUnknown` (`/me` failed without a 401 and no user is cached).
+  Distinct from `isGuest`, which only a 401 means. No permissions, not shown as signed in.
+- `SidebarNav`: the one "signed-in" link (Dashboard) is hidden when the user is unknown.
+- `DashboardSession`: a network failure no longer blocks the page. With no cached user the shell
+  shows the page as an unknown user; with a cached user (a refetch failed) it keeps that user. Any
+  other failure (a 500) keeps the retryable error screen.
+- `DashboardShell`: new `isOffline` prop: an "You're offline" notice in the main area, and no Log in
+  / Sign up in the top bar or side menu (they would only fail). The notice is temporary, to be
+  replaced by the app-wide banner.
+- Tests: `DashboardSession.test.tsx` rewritten for the new rule (offline page shown, nobody shown as
+  signed in, no permissions, `/me` asked while offline, cached user kept on a failed refetch, notice
+  cleared when the connection returns, a 500 still blocks); unit tests for the two helpers and the
+  retry rule; one test per public-data hook that the request is sent when the browser says offline.
+  The `/me` test was checked to FAIL when `networkMode` is removed. 575 suites, 8,651 tests pass.
+- **Verified in a real Chrome against `next start`** (server killed with SIGKILL):
+  saved event pages show their content offline with the notice, no account error, no Log in, no
+  Dashboard or signed-in-only links; the never-opened event, `/dashboard`, `/my-tickets` and
+  `/payment-history` show `/offline`; an in-app link click while offline works (Next retries it as a
+  full page load and the worker answers it); a connection drop while a page is open keeps the page
+  and shows the notice in about 300 ms; on a refocus after the server returns, `/me` answers 401, the
+  notice disappears and Log in returns.
+- **Not verified:** that the browser's own `online` event triggers the refetch in Chrome. In my
+  Chrome run, no `/api/auth` request followed the synthetic `online` event, although an isolated
+  React Query test shows that event does refetch a failed query (cause not found; my simulated
+  signals may differ from a real connection change). Recovery on refocus is verified. Chrome's
+  offline mode in headless did not set `navigator.onLine` to false, so the "browser knows it is
+  offline" path is covered by unit tests and a simulated flag, not by a real offline phone.
 
 ---
 

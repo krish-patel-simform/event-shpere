@@ -11,12 +11,10 @@ describe("/offline page (shown by the service worker when a navigation fails)", 
     expect(screen.getByText(/isn't saved on your device/)).toBeInTheDocument();
   });
 
-  it("offers a way back to the event list", () => {
+  it("offers nothing to click: a link or button here could only load a page again", () => {
     render(<OfflinePage />);
 
-    expect(screen.getByRole("link", { name: "Browse events" })).toHaveAttribute(
-      "href",
-      "/events",
-    );
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 });

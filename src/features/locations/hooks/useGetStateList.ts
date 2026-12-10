@@ -12,5 +12,7 @@ export function useGetStateList() {
     queryKey: ["states", "list"] as const,
     queryFn: () => stateApiService.list(),
     staleTime: Infinity,
+    // The service worker may answer this from its saved copy while offline (see useGetPublicEvent).
+    networkMode: "offlineFirst",
   });
 }

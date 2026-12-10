@@ -63,12 +63,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col">
         <ServiceWorkerProvider>
-          {/* Suspense: with Cache Components, reading the current path must not block the page. */}
-          <Suspense fallback={null}>
-            <OfflinePageSaver />
-          </Suspense>
           <StoreProvider>
-            <QueryProvider>{children}</QueryProvider>
+            <QueryProvider>
+              {children}
+              {/* Inside QueryProvider: it re-requests the page's data when the worker takes control.
+                  Suspense: with Cache Components, reading the current path must not block the page. */}
+              <Suspense fallback={null}>
+                <OfflinePageSaver />
+              </Suspense>
+            </QueryProvider>
           </StoreProvider>
         </ServiceWorkerProvider>
         <SpeedInsights />

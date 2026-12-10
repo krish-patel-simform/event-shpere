@@ -23,6 +23,10 @@ export function useMe({
   return useQuery<MeDto, ApiError>({
     queryKey: authQueryKeys.me,
     queryFn: authApiService.getMe,
+    // Offline, React Query would PAUSE this query ("online" is the default), and the shell, which
+    // waits for it, would show its loading skeleton for ever. "always" sends the request anyway: it
+    // fails at once with a network error, and the shell shows the page as an unknown user.
+    networkMode: "always",
     enabled,
     refetchOnMount,
     // refetchOnMount only covers cached data; a cached error (guest: 401) is retried on mount

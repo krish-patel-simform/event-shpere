@@ -1,6 +1,10 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity } from "react";
@@ -33,6 +37,13 @@ const me: MeDto = {
   role: "organizer",
   permissions: ["EVENT_CREATE"],
 };
+
+// The request got no answer at all (offline, or the server is down): what base-api.service makes of it.
+const NETWORK_ERROR = new ApiError(
+  0,
+  "NETWORK_ERROR",
+  "Could not reach the server.",
+);
 
 function renderSession() {
   const client = new QueryClient({
@@ -155,17 +166,110 @@ describe("DashboardSession", () => {
     ).toBeInTheDocument();
   });
 
-  it("a network failure shows an error with 'Try again' and no page content", async () => {
-    getMe.mockRejectedValue(
-      new ApiError(0, "NETWORK_ERROR", "Could not reach the server."),
-    );
+  it("offline from the start: shows the page as an unknown user, with an offline notice and no error screen", async () => {
+    getMe.mockRejectedValue(NETWORK_ERROR);
     renderSession();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "We couldn't load your account",
-    );
-    expect(screen.queryByText("Page content")).not.toBeInTheDocument();
+    // The page may be one the service worker saved, so it must be shown.
+    expect(await screen.findByText("Page content")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("You're offline");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("offline from the start: nobody is shown as signed in, and Log in / Sign up are not offered", async () => {
+    getMe.mockRejectedValue(NETWORK_ERROR);
+    renderSession();
+    await screen.findByText("Page content");
+
+    // No name, and no link that only a signed-in user sees. The public links stay.
+    expect(screen.queryByText("Ananya Rao")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Dashboard", hidden: true }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole("link", { name: "Browse events", hidden: true })
+        .length,
+    ).toBeGreaterThan(0);
+    // They would only fail without a connection.
+    expect(
+      screen.queryByRole("link", { name: "Log in", hidden: true }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Sign up", hidden: true }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offline from the start: the page sees no permissions, and is neither a guest nor signed in", async () => {
+    getMe.mockRejectedValue(NETWORK_ERROR);
+    function Probe() {
+      const { isGuest, isSessionUnknown } = usePermissions();
+      const canCreate = useHasPermission("EVENT_CREATE");
+      return (
+        <p>
+          guest:{String(isGuest)} unknown:{String(isSessionUnknown)} create:
+          {String(canCreate)}
+        </p>
+      );
+    }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <DashboardSession>
+          <Probe />
+        </DashboardSession>
+      </QueryClientProvider>,
+    );
+
+    // Unknown is not "guest": a guest was told by the server that nobody is signed in.
+    expect(
+      await screen.findByText("guest:false unknown:true create:false"),
+    ).toBeInTheDocument();
+  });
+
+  it("asks who the user is even when the browser says it is offline, and does not wait for ever", async () => {
+    // By default React Query PAUSES a query while offline, so the skeleton would never go away.
+    onlineManager.setOnline(false);
+    try {
+      getMe.mockRejectedValue(NETWORK_ERROR);
+      renderSession();
+
+      expect(await screen.findByText("Page content")).toBeInTheDocument();
+      expect(getMe).toHaveBeenCalledTimes(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("a refetch that fails for lack of network keeps the user already loaded, instead of an error screen", async () => {
+    const client = renderSession();
+    await screen.findByText("Page content");
+    expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
+
+    getMe.mockRejectedValue(NETWORK_ERROR);
+    await client.refetchQueries({ queryKey: authQueryKeys.me });
+
+    // Nothing says the user changed: the name stays, the page stays, a notice explains.
+    expect(await screen.findByText("You're offline")).toBeInTheDocument();
+    expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
+    expect(screen.getByText("Page content")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("when the connection returns, the user appears and the notice goes away", async () => {
+    getMe.mockRejectedValue(NETWORK_ERROR);
+    const client = renderSession();
+    await screen.findByText("You're offline");
+
+    getMe.mockResolvedValue(me);
+    await client.refetchQueries({ queryKey: authQueryKeys.me });
+
+    await waitFor(() =>
+      expect(screen.queryByText("You're offline")).not.toBeInTheDocument(),
+    );
+    expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
   });
 
   it("a server error also shows the retryable error, not a redirect", async () => {
@@ -181,7 +285,7 @@ describe("DashboardSession", () => {
 
   it("'Try again' loads the user again and then shows the page", async () => {
     getMe.mockRejectedValueOnce(
-      new ApiError(0, "NETWORK_ERROR", "Could not reach the server."),
+      new ApiError(500, "INTERNAL_ERROR", "Something went wrong"),
     );
     renderSession();
     await userEvent.click(

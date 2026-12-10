@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, type ReactNode } from "react";
+import { isNetworkError } from "@/src/core/api-client/network-error";
 import { Alert, Button } from "@/src/core/ui";
 import {
   AUTH_ROUTES,
@@ -46,6 +47,9 @@ export function DashboardSession({ children }: { children: ReactNode }) {
     isRefetching,
   } = useMe({ enabled: !logout.isSuccess });
   const isGuest = error?.status === 401;
+  // No connection: the request got no answer at all. That says nothing about the account, and the
+  // page may be one the service worker saved, so it is shown (see the shell below).
+  const isOffline = isNetworkError(error);
 
   // Leaving this layout hides it (React <Activity>) instead of unmounting it, so a finished logout
   // would stay "done" here, and the layout would show "Signing out" for ever the next time it is
@@ -65,8 +69,9 @@ export function DashboardSession({ children }: { children: ReactNode }) {
     return <SessionLoading label="Signing out" />;
   }
 
-  // A 401 is not a failure: it is a guest, shown below.
-  if (error && !isGuest) {
+  // A 401 is not a failure: it is a guest, shown below. Neither is having no connection: the page
+  // is shown below with an offline notice. Any other failure (a server error) offers a retry.
+  if (error && !isGuest && !isOffline) {
     return (
       <div className="grid min-h-dvh place-items-center bg-canvas p-4">
         <Alert
@@ -92,10 +97,14 @@ export function DashboardSession({ children }: { children: ReactNode }) {
 
   // Only here, once /me has answered (user or guest): the provider reuses this cache entry (no
   // second request), and it unmounts on the screens above, so it never fetches /me after logout.
-  // A 401 after a refetch keeps the old `me` in the cache: a guest must not show it.
+  // A 401 after a refetch keeps the old `me` in the cache: a guest must not show it. A refetch that
+  // fails for lack of network keeps it too, and that one is right to show: nothing says the user
+  // changed. With no user at all (offline from the start) the user stays unknown: no name, no
+  // permissions, no Log in.
   return (
     <PermissionProvider>
       <DashboardShell
+        isOffline={isOffline}
         user={
           me && !isGuest
             ? {
