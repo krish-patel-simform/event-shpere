@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import type { PermissionCode } from "@/src/core/auth/permission-catalog";
@@ -756,4 +756,122 @@ describe("EventRegistrationCard: paying for a ticket", () => {
       expect(mockPush).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("EventRegistrationCard: offline", () => {
+  const NETWORK_DOWN = new ApiError(0, "NETWORK_ERROR", "Offline");
+
+  function goOffline() {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+  }
+  afterEach(() => Reflect.deleteProperty(navigator, "onLine"));
+
+  /** Asks every query again and waits until React has drawn the result (React Query tells
+   *  components in a `setTimeout(0)`, which `act` does not wait for). */
+  async function refreshEverything(client: QueryClient) {
+    await act(async () => {
+      await client.refetchQueries();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+
+  it("switches 'Register' off with the reason under it, and sends nothing", async () => {
+    goOffline();
+    renderCard();
+
+    const button = await screen.findByRole("button", {
+      name: "Register for free",
+    });
+
+    expect(button).toBeDisabled();
+    expect(
+      screen.getByText("You're offline. Reconnect to register."),
+    ).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(api.register).not.toHaveBeenCalled();
+  });
+
+  it("switches 'Cancel registration' off with the reason, and keeps the ticket visible", async () => {
+    api.getMine.mockResolvedValue(REGISTERED_WITH_TWO_SEATS);
+    goOffline();
+    renderCard();
+
+    expect(await screen.findByText("ESEVT7K3Q9P")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cancel registration" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("You're offline. Reconnect to cancel."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View ticket" })).toBeEnabled();
+  });
+
+  it("shows no account error when the account could not be loaded for lack of a connection", async () => {
+    getMe.mockRejectedValue(NETWORK_DOWN);
+    goOffline();
+    renderCard();
+
+    expect(
+      await screen.findByText("Registration needs a connection"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't check your account")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Register for free" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Reconnect to register.")).toBeInTheDocument();
+  });
+
+  it("keeps a user already known when a later refresh of the account gets no answer", async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <PermissionProvider>
+          <EventRegistrationCard event={event()} eventTitle="Summit" />
+        </PermissionProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Register for free" });
+
+    getMe.mockRejectedValue(NETWORK_DOWN);
+    await refreshEverything(client);
+    expect(getMe).toHaveBeenCalledTimes(2);
+
+    expect(
+      screen.getByRole("button", { name: "Register for free" }),
+    ).toBeEnabled();
+    expect(screen.queryByText("We couldn't check your account")).toBeNull();
+  });
+
+  it("keeps showing the registration it already has when refreshing it fails for lack of a connection", async () => {
+    api.getMine.mockResolvedValue(REGISTERED_WITH_TWO_SEATS);
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <PermissionProvider>
+          <EventRegistrationCard event={event()} eventTitle="Summit" />
+        </PermissionProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("ESEVT7K3Q9P");
+
+    api.getMine.mockRejectedValue(NETWORK_DOWN);
+    await refreshEverything(client);
+    expect(api.getMine).toHaveBeenCalledTimes(2);
+
+    expect(screen.getByText("ESEVT7K3Q9P")).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load your registration")).toBeNull();
+  });
 });

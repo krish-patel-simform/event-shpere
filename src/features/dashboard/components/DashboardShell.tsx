@@ -11,6 +11,7 @@ import {
   Logo,
   ThemeToggle,
 } from "@/src/core/ui";
+import { OfflineBanner } from "@/src/core/network/OfflineBanner";
 import { InstallButton } from "@/src/core/pwa/InstallButton";
 import { AUTH_ROUTES } from "@/src/features/auth";
 import { SidebarNav } from "./SidebarNav";
@@ -209,17 +210,9 @@ export function DashboardShell({
         </header>
 
         <main className="flex-1 bg-canvas px-4 py-6 sm:px-8 sm:py-8">
-          {/* TODO(PWA-2, ERR-3): replaced by the app-wide offline banner (it also shows when the user is known). */}
-          {isOffline && (
-            <Alert
-              tone="info"
-              title="You're offline"
-              className="mx-auto mb-5 max-w-4xl"
-            >
-              Showing the pages you have already opened. Anything else needs a
-              connection.
-            </Alert>
-          )}
+          {/* The shell's own `isOffline` prop is used for the menus; the banner reads the shared
+              fact (DashboardSession provides it), which is the same one. */}
+          <OfflineBanner className="mx-auto mb-5 max-w-4xl" />
           {logoutFailed && (
             <Alert
               tone="error"

@@ -631,6 +631,66 @@ describe("SessionBookingCard: cancelling a seat (route 9)", () => {
   });
 });
 
+describe("SessionBookingCard: offline", () => {
+  const NETWORK_DOWN = new ApiError(0, "NETWORK_ERROR", "Offline");
+
+  function goOffline() {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+  }
+  afterEach(() => Reflect.deleteProperty(navigator, "onLine"));
+
+  it("switches 'Book session' off with the reason under it, and sends nothing", async () => {
+    goOffline();
+    renderCard();
+
+    const button = await screen.findByRole("button", { name: "Book session" });
+
+    expect(button).toBeDisabled();
+    expect(
+      screen.getByText("You're offline. Reconnect to book."),
+    ).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(api.bookSession).not.toHaveBeenCalled();
+  });
+
+  it("switches 'Cancel seat' off with the reason, and keeps the booked state visible", async () => {
+    api.getMine.mockResolvedValue(BOOKED);
+    goOffline();
+    renderCard();
+
+    expect(await screen.findByText("Your seat is booked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel seat" })).toBeDisabled();
+    expect(
+      screen.getByText("You're offline. Reconnect to cancel."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no account error when the account could not be loaded for lack of a connection", async () => {
+    getMe.mockRejectedValue(NETWORK_DOWN);
+    goOffline();
+    renderCard();
+
+    expect(
+      await screen.findByText("Booking needs a connection"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't check your account")).toBeNull();
+    expect(screen.getByRole("button", { name: "Book session" })).toBeDisabled();
+    expect(screen.getByText("Reconnect to book.")).toBeInTheDocument();
+  });
+
+  it("still shows the account error for a server failure that is not a lost connection", async () => {
+    getMe.mockRejectedValue(new ApiError(500, "INTERNAL", "boom"));
+    renderCard();
+
+    expect(
+      await screen.findByText("We couldn't check your account"),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("the event card and the booking card share one standing", () => {
   it("booking a seat updates '0 sessions booked' to '1' on the event card, with no second request", async () => {
     api.bookSession.mockResolvedValue(booking("registered"));

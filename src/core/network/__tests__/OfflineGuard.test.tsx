@@ -128,6 +128,56 @@ describe("OfflineGuard", () => {
       expect(screen.queryByText("You're offline")).not.toBeInTheDocument();
     });
 
+    it("keeps the offline message on screen while its own retry runs, instead of flashing the skeleton", async () => {
+      // Asking again puts a query that never had data back to "pending". Without care the message
+      // would vanish for the length of every retry and come back when it fails (seen in Chrome:
+      // the message and the skeleton took turns every few seconds).
+      jest.useFakeTimers();
+      const queryFn = jest
+        .fn<Promise<string>, []>()
+        .mockRejectedValueOnce(NETWORK)
+        .mockReturnValue(new Promise(() => {}));
+      renderGuarded(<Page queryFn={queryFn} />);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText("You're offline")).toBeVisible();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(AUTO_RETRY_MS);
+        // React Query tells the screen with a timer, one hop per layer: let them all run.
+        await jest.advanceTimersByTimeAsync(100);
+      });
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("You're offline")).toBeVisible();
+      expect(isHidden("skeleton")).toBe(true);
+    });
+
+    it("shows 'Try again' as working while the retry runs, and not again until it has finished", async () => {
+      jest.useFakeTimers();
+      const queryFn = jest
+        .fn<Promise<string>, []>()
+        .mockRejectedValueOnce(NETWORK)
+        .mockReturnValue(new Promise(() => {}));
+      renderGuarded(<Page queryFn={queryFn} />);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(AUTO_RETRY_MS);
+        await jest.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+
+      // A hanging retry is not stacked with another one every interval.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(AUTO_RETRY_MS * 3);
+      });
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
+
     it("recovers even if React Query MISSED the browser coming back online (it trusts the browser's own flag)", async () => {
       jest.useFakeTimers();
       // React Query believes it is offline (it heard "offline" and never heard "online"), while

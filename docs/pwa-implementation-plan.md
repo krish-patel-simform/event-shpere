@@ -22,7 +22,7 @@ list. This table is the one place to see what is finished and what is running.
 | 2     | Install experience                   | PWA-1, PWA-6 | **In progress** | 2026-12-09 |
 | 3     | Service worker foundation            | PWA-3        | **Done**        | 2026-12-10 |
 | 4     | Runtime caching rules                | PWA-3, 4, 5  | **Done**        | 2026-12-10 |
-| 5     | Offline experience                   | PWA-2, ERR-3 | **In progress** | 2026-12-10 |
+| 5     | Offline experience                   | PWA-2, ERR-3 | **Done**        | 2026-12-10 |
 | 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo            |            |
 | 7     | Updates                              | PWA-7        | Todo            |            |
 | 8     | Test, audit, document                | all          | Todo            |            |
@@ -477,8 +477,12 @@ showing cached data with no "last updated" hint; treating "no network" the same 
 unseen page shows `/offline` with the recently viewed list, and going back online refetches.
 
 **As built so far (2026-12-10): the offline shell fix.** Done first because without it Phase 4's
-saved pages could not be seen. Not done yet: `useOnlineStatus`, the app-wide `OfflineBanner`,
-disabled write buttons, the recently viewed list on `/offline`.
+saved pages could not be seen. Done since: `useOnlineStatus`, the in-place offline state, and the
+disabled write buttons, the offline banner and the recently viewed list (see the sections below).
+**Phase 5 closed 2026-12-10 by the user's decision.** Two items of the original list were
+deliberately NOT built: the "last updated" hint on saved data, and a dedicated check that going back
+online refetches the data on screen (the guard already retries by itself every 5 s, and the
+`/me` probe recovers the shell). Revisit them in Phase 8 if the audit asks for them.
 
 - **The problem:** the signed-in shell (`DashboardSession`) asks `/api/auth/me` before it shows any
   page. That answer is never saved (personal), so offline the request fails, and the shell replaced
@@ -568,8 +572,8 @@ network is weak, so the request hangs (15 s timeout, two retries: 45 to 50 s of 
   `AUTO_RETRY_MS` (5 s), after copying the browser's `navigator.onLine` into React Query (which only
   learns it from events, and a missed event would keep every request paused for ever). No reload, no link.
 - `useMe`: `meta: { offlineOk: true }` (never saved on purpose, so EXPECTED to fail offline; without
-  this a saved page would be hidden) and `refetchInterval` 5 s while it fails with no answer (so the
-  "You're offline" banner clears by itself; before, it stayed until the next refocus).
+  this a saved page would be hidden). The "is the server back?" polling is NOT in `useMe` (see the
+  flicker fix below): it is `useRetryMeWhileUnreachable`, used once in `DashboardSession`.
 - `DashboardSession`: the banner shows when the browser says offline too, not only after `/me` fails.
 - Decision taken for the user (they did not choose): a page that already loaded STAYS on screen with
   the banner; the message replaces only a page that cannot load. Known limit: the guard works at page
@@ -584,6 +588,127 @@ network is weak, so the request hangs (15 s timeout, two retries: 45 to 50 s of 
 - Tests: store (each rule), guard (offline, network error, 500, data already loaded, opt-out, slow,
   auto retry, missed online event), shared message, hooks, shell integration; two of them were checked
   to FAIL when the behavior they guard is removed. 580 suites, 8,697 tests pass.
+
+**Flicker fix (2026-12-10, found while checking the disabled buttons in Chrome).** With a dead server
+and a browser that still says "online", the screen blanked every 8 seconds. Cause: React Query puts a
+query that NEVER had data back to `pending` each time it is fetched again. Two things fetched again
+every 5 s: the `/api/auth/me` polling (the whole shell shows its loading skeleton while that query is
+pending; seen in Chrome as a blank page; by the code, the cards under it would also fall back to
+"Checking your registration…"), and the guard's own retry (the
+offline message vanished while the page's query was pending, then came back). Unit tests could not see
+it at first, because React Query tells React with a `setTimeout`, one hop per layer.
+
+- `useRetryMeWhileUnreachable` (auth feature): checks with a plain `getMe()` call and does NOT touch
+  the query while nothing answers. The user answers: written straight into the cache. Any other
+  answer (a 401 for a guest): the query asks again, so its error state is real. One check at a time;
+  stops when the server is reachable again or the shell goes away; ignores an answer that arrives
+  after it was told to stop. Replaces `useMe`'s `refetchInterval`.
+- `OfflineGuard`: keeps the message (`heldReason`) from the moment a retry starts until it ends; the
+  "Try again" button shows as working meanwhile; retries never stack.
+- Verified in Chrome: sampling every 2 s for 24 s, the message stays steady after the first 8 s (before,
+  it alternated with a blank page every 4 s). Weak, dead and recovery scenarios re-run: same results as
+  before, recovery with no click (11.7 s), no page reload.
+- Known and left alone: with the browser "online" but the server dead, a saved page needs about 3 s to
+  show (the retry of `/me`: 1 s + 2 s). A page saved WITHOUT its data (the first visit hit a cold
+  database before the data was saved) shows the offline message after about 7 s, then stays steady.
+
+**Disabled write buttons (2026-12-10, on the user's request: "disabled buttons with a reason").**
+The rule: a button that changes something on the server is disabled while offline, with the reason
+written under it. Not hidden.
+
+- `src/core/network/use-is-offline.tsx`: `useIsOffline()` = the browser says offline OR the shell found
+  the server unreachable (`ServerUnreachableProvider`, set by `DashboardSession` from the same fact as
+  the "You're offline" notice, so a button is never enabled under that notice).
+- `src/core/network/NeedsConnectionNote.tsx`: the reason text, "You're offline. Reconnect to {action}.";
+  renders nothing while online, so a caller always renders it. `Button` itself was NOT changed (it also
+  renders in server components, and a hook there would break).
+- Applied to: Register (event card), Cancel registration, Book session, Cancel seat (session card),
+  Submit vote, Remove my vote, Pay (checkout). Other writes (organizer and admin forms) are not
+  disabled one by one: they fail at once with the normal error (next point).
+- `QueryProvider`: mutations use `networkMode: "always"`. Before, a mutation clicked offline was PAUSED
+  by React Query and sent when the connection returned: a seat booked or a ticket cancelled minutes
+  later, with nobody watching. That is a queued write, which section 2.2 says we do not do. Now it is
+  sent at once and fails at once with a network error the page already knows how to show.
+- Cards offline: when the account or the registration could not be loaded for lack of a connection,
+  the card says "Registration needs a connection" / "Booking needs a connection" with the button off,
+  not the red "We couldn't check your account" (kept for real server errors). A user already loaded
+  stays known (`useRegistrationViewer`) and a registration already loaded stays shown when a refresh
+  fails for lack of a connection (only a network failure; a 500 still shows the error).
+- An ended event (and a started session) is reported as such even when the account is unknown, as it
+  already was for guests and staff.
+- Tests: hook and note, the mutation default, both cards (disabled with reason, no request sent, no
+  account error, known user kept, saved registration kept, a 500 still an error), checkout, vote form,
+  shell sharing the fact, the two state functions. The guards were checked to FAIL when removed
+  (mutation default, shell sharing, known user kept, saved registration kept, register disabled, the
+  guard's held message, the polling). 587 suites, 8,789 tests pass.
+- Verified in Chrome (`next start`, server killed, page opened from the saved copy): the event card shows
+  no account error; for an event that has ended it says "This event has ended". Not verified in a real
+  browser: a signed-in attendee with an open registration (needs a login), so the disabled Register /
+  Book buttons are covered by unit tests only.
+
+**Offline banner and recently viewed list (2026-12-10).**
+
+- `src/core/network/OfflineBanner.tsx` (the plan said `core/ui`; it sits next to the hook it reads):
+  THE one "You're offline" notice (an info `Alert`, role status). It reads `useIsOffline()`, so it says
+  the same as the disabled buttons. It never replaces a page (that is `OfflineGuard`, only for a page
+  with no data). Mounted once per layout: `DashboardShell` (replaces the old one-off notice; it shows
+  for a known user too) and `AuthShell` (login, sign up, reset: "Logging in, signing up and resetting a
+  password all need a connection." Without it a failed log in looks like a wrong password).
+- `DashboardSession` now wraps the WHOLE shell in `ServerUnreachableProvider` (before, only the page
+  was inside it), because the banner is in the shell. Moving it back makes six session tests fail.
+- The existing `OfflineBanner` in `features/agenda` is the Phase 6 mock (sample data, "saved at"); it is
+  a different thing and is wired in Phase 6.
+- `src/core/pwa/recently-viewed.ts`: a list of up to 8 events (`slug`, `title`, `viewedAt`) in
+  `localStorage`, newest first, no duplicates, parsed with Zod (a damaged value is an empty list, a
+  full or blocked storage never throws). Public facts only, so it is not cleared on logout.
+  `onlySavedEvents` keeps only events whose page is really in the service worker's `public-pages`
+  copies: a link to a page that was never saved would just show `/offline` again.
+- `src/features/events/hooks/useRecordRecentEvent.ts`, called by `PublicEventDetail`: records an event
+  only once it has loaded (not while loading, not for a 404 or a network failure).
+- `src/core/pwa/RecentlyViewedEvents.tsx`, on `app/offline/page.tsx` under the message: "Recently
+  viewed, available offline", plain `<a>` links (same reason as "Browse events"). Renders nothing when
+  there is nothing to list, so the page is unchanged for a new visitor. The page stays static; the list
+  is read in the browser after the first render.
+- Tests: banner (offline, back, server unreachable, own text, status role), auth shell, recently-viewed
+  logic, the list component (saved only, order, damaged value), the `/offline` page, the event page
+  recording. Each guard was checked to FAIL when removed. 591 suites, 8,827 tests pass.
+- Verified in Chrome (`next start`, worker in control, server killed): login shows the banner when the
+  browser goes offline and loses it when back, form still there; `/offline` lists the two events opened
+  (newest first) and hides one whose page was never saved; clicking a listed event opens it from the
+  saved copy. Not verified in a real browser: the banner over a signed-in known user (needs a login;
+  unit tested).
+
+**Speakers and venues lists, saved while the worker installs (2026-12-10, user request).** Only the
+TOP-LEVEL pages `/events`, `/venues`, `/speakers` (not one speaker or one venue), with their first
+data. No API or schema change (the user ruled that out).
+
+- `src/core/pwa/sw-routes.ts`: `/speakers` and `/venues` added to the public page list;
+  `/api/speakers` and `/api/venues` (the lists only) added to the public data list, same rule as
+  events: ask the server first (3 s), saved copy as backup. `WARM_UP_PAGES` and `WARM_UP_DATA` hold the
+  three pages and the exact first-view address of each list's data.
+- `src/core/pwa/warm-up.ts` + `app/sw.ts` (`install` listener with `waitUntil`): fetches those six
+  addresses and saves them in the same copies the rules use. `cache: "reload"` so it always asks the
+  SERVER, never the browser's HTTP cache (the data saved is the newest at install time). Only a 200
+  is saved; one failing address does not stop the others; nothing throws. It runs again for every new
+  version of the worker. Time limit 30 s per request: measured 25 s for the first events answer after a
+  cold start, and a shorter limit saved nothing. Only the worker's "installed" step waits; the page does not.
+- Hooks `useGetVenueList` and `useGetSpeakerList`: `networkMode: "offlineFirst"` (like the event hooks),
+  otherwise React Query pauses the request while the browser says offline and the worker is never asked.
+- The saved address must equal what the page asks for. `warm-up-urls.test.tsx` renders the real three
+  pages and compares, so a changed first request fails there.
+- **Known limit (written in `sw-routes.ts`):** the routes answer an admin with more from the same URL
+  and the worker cannot see who is signed in. A copy saved from an admin's answer could be shown,
+  OFFLINE only, to another person on the same browser. Closed by Phase 6 (clear this copy when the
+  session ends) or by a public-only variant of the routes (rejected for now: no API change).
+- The runtime rule is NetworkFirst, not cache-first: online you always get the server's newest answer;
+  the saved copy is only the backup. Lists not opened for a while keep the install-time copy until the
+  next visit or the next worker version (copies expire after 7 days).
+- Tests: rules (sw-routes), warm-up (right copies, only 200, failures, time limit, HTTP cache bypass,
+  replaces the old copy), the three first-view addresses, the two hooks offline. Each guard was checked to
+  FAIL when removed. 595 suites, 8,858 tests pass.
+- Verified in Chrome (`next start`, fresh profile, only `/privacy` visited, server killed): the three
+  pages and three data addresses are saved; saved venues data equals the live answer; `/venues`,
+  `/speakers` and `/events` open offline with their lists; a single speaker page shows the offline page.
 
 ---
 

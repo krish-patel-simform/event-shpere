@@ -31,6 +31,11 @@ describe("getCachePolicy: what the service worker may save", () => {
       "/api/events/slug/summer-fest",
       "/api/events/slug/summer-fest/sessions/3f2a-uuid",
       "/api/states",
+      // The top-level lists of venues and speakers (their first page, search and paging too)
+      "/api/venues",
+      "/api/venues?page=1&pageSize=12&status=active&sort=name",
+      "/api/speakers",
+      "/api/speakers?page=1&pageSize=12&search=ana",
     ])("%s", (path) => {
       expect(policyOf(path)).toBe("public-data");
     });
@@ -42,6 +47,9 @@ describe("getCachePolicy: what the service worker may save", () => {
       "/events/summer-fest",
       "/events/summer-fest/",
       "/events/summer-fest/sessions/3f2a-uuid",
+      "/speakers",
+      "/venues",
+      "/venues/",
       "/privacy",
       "/terms",
     ])("%s", (path) => {
@@ -58,11 +66,12 @@ describe("getCachePolicy: what the service worker may save", () => {
       "/api/me/agenda",
       "/api/me/registrations",
       "/api/me/payments/abc",
-      // Role-dependent: an admin gets more from the same URL
-      "/api/speakers",
+      // Only the TOP-LEVEL speaker and venue lists are supported offline, not one speaker or venue
       "/api/speakers/jane-doe",
-      "/api/venues",
+      "/api/speakers/jane-doe/sessions",
+      "/api/venues/abc",
       "/api/venues/abc/halls",
+      "/api/venues/abc/halls/availability",
       // The organizer's session list is NOT the public schedule
       "/api/events/3f2a-uuid/sessions",
       "/api/events/3f2a-uuid",
@@ -79,6 +88,12 @@ describe("getCachePolicy: what the service worker may save", () => {
       "/api/google/status",
       // Something we have never heard of under /api: still denied
       "/api/brand-new-endpoint",
+      // One speaker or one venue: only the top-level lists are supported offline
+      "/speakers/jane-doe",
+      "/venues/abc",
+      // The admin's own lists of the same things
+      "/admin/venues",
+      "/admin/venues/abc",
       // Signed-in pages
       "/dashboard",
       "/my-tickets",

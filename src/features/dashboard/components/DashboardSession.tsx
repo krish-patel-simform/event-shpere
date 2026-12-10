@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useLayoutEffect, type ReactNode } from "react";
 import { isNetworkError } from "@/src/core/api-client/network-error";
 import { OfflineGuard } from "@/src/core/network/OfflineGuard";
+import { ServerUnreachableProvider } from "@/src/core/network/use-is-offline";
 import { useOnlineStatus } from "@/src/core/network/use-online-status";
 import { Alert, Button } from "@/src/core/ui";
 import {
@@ -11,6 +12,7 @@ import {
   PermissionProvider,
   useLogout,
   useMe,
+  useRetryMeWhileUnreachable,
 } from "@/src/features/auth";
 import { roleLabel } from "@/src/core/auth/role-label";
 import { DashboardShell } from "./DashboardShell";
@@ -56,6 +58,9 @@ export function DashboardSession({ children }: { children: ReactNode }) {
   // failed yet: the notice must not wait for the next failed request.
   const isOnline = useOnlineStatus();
   const isOffline = isNetworkDown || !isOnline;
+  // While nothing answers, ask again every few seconds (without disturbing the page), so the notice
+  // goes away by itself when the server is back. Not after a logout: the user is gone on purpose.
+  useRetryMeWhileUnreachable(isNetworkDown && !logout.isSuccess);
 
   // Leaving this layout hides it (React <Activity>) instead of unmounting it, so a finished logout
   // would stay "done" here, and the layout would show "Signing out" for ever the next time it is
@@ -109,24 +114,28 @@ export function DashboardSession({ children }: { children: ReactNode }) {
   // permissions, no Log in.
   return (
     <PermissionProvider>
-      <DashboardShell
-        isOffline={isOffline}
-        user={
-          me && !isGuest
-            ? {
-                name: `${me.firstName} ${me.lastName}`,
-                roleLabel: roleLabel(me.role),
-              }
-            : null
-        }
-        onLogout={handleLogout}
-        isLoggingOut={logout.isPending}
-        logoutFailed={logout.isError}
-      >
-        {/* Instead of a skeleton that never ends, a page that cannot load its data shows the offline
-            message (no reload). A page that already loaded is left alone. */}
-        <OfflineGuard>{children}</OfflineGuard>
-      </DashboardShell>
+      {/* Around the whole shell: the offline banner in it, and the buttons in the page, read the
+          same fact ("the server cannot be reached"), so they always agree. */}
+      <ServerUnreachableProvider unreachable={isNetworkDown}>
+        <DashboardShell
+          isOffline={isOffline}
+          user={
+            me && !isGuest
+              ? {
+                  name: `${me.firstName} ${me.lastName}`,
+                  roleLabel: roleLabel(me.role),
+                }
+              : null
+          }
+          onLogout={handleLogout}
+          isLoggingOut={logout.isPending}
+          logoutFailed={logout.isError}
+        >
+          {/* Instead of a skeleton that never ends, a page that cannot load its data shows the
+              offline message (no reload). A page that already loaded is left alone. */}
+          <OfflineGuard>{children}</OfflineGuard>
+        </DashboardShell>
+      </ServerUnreachableProvider>
     </PermissionProvider>
   );
 }

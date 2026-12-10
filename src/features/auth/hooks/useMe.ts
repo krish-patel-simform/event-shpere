@@ -2,12 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { ApiError } from "../../../core/api-client/base-api.service";
-import { isNetworkError } from "../../../core/api-client/network-error";
 import { authApiService } from "../api/auth-api.service";
 import type { MeDto } from "../schemas/auth.schemas";
-
-/** How often "who is logged in" is asked again while it cannot be reached. */
-const NETWORK_RETRY_MS = 5_000;
 
 /** One place for the key, so login/logout can later refresh or clear the signed-in user. */
 export const authQueryKeys = { me: ["auth", "me"] } as const;
@@ -34,12 +30,10 @@ export function useMe({
     // "Who is logged in" is never saved by the service worker, on purpose, so it is EXPECTED to fail
     // offline. OfflineGuard must not treat that as "this page cannot load": a saved page still can.
     meta: { offlineOk: true },
-    // After a failure with no answer (offline, a dead server), ask again every few seconds until it
-    // answers. Without this the "You're offline" notice, which follows this request, would stay on
-    // screen after the connection is back, until the next refocus: nothing else re-asks, and the
-    // browser's "online" event is not a reliable trigger (a weak connection never fires it).
-    refetchInterval: (query) =>
-      isNetworkError(query.state.error) ? NETWORK_RETRY_MS : false,
+    // No polling here, on purpose: this hook is read by many components, and a refetch of a query
+    // that never had data resets it to "pending" (the shell would flash its loading skeleton). The
+    // shell asks again with useRetryMeWhileUnreachable, which leaves this query alone until an
+    // answer arrives.
     enabled,
     refetchOnMount,
     // refetchOnMount only covers cached data; a cached error (guest: 401) is retried on mount

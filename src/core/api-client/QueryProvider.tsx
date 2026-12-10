@@ -12,8 +12,14 @@ function makeQueryClient() {
         // Which failures are retried: see shouldRetryQuery.
         retry: shouldRetryQuery,
       },
-      // A mutation (login, set password) must never be silently sent twice.
-      mutations: { retry: false },
+      mutations: {
+        // A mutation (login, set password) must never be silently sent twice.
+        retry: false,
+        // Never queued: by default a mutation clicked offline is PAUSED and sent when the
+        // connection returns, so a seat could be booked or a ticket cancelled minutes later, with
+        // nobody watching. Sent at once, it fails at once with a network error the page shows.
+        networkMode: "always",
+      },
     },
   });
 }

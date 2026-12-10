@@ -27,6 +27,10 @@ export function useGetVenueList(
       : venueQueryKeys.list(params),
     queryFn: () => venueApiService.list(params),
     enabled,
+    // The list may be answered by the service worker's saved copy even when the browser says it is
+    // offline. "online" (the default) would not even send the request; "offlineFirst" sends it
+    // once, so the worker can answer, and shows an error at once if nothing does.
+    networkMode: "offlineFirst",
     ...(alwaysFresh ? ALWAYS_FRESH : {}),
   });
 }

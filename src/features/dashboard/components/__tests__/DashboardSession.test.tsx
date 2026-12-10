@@ -10,6 +10,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity } from "react";
 import { ApiError } from "@/src/core/api-client/base-api.service";
+import { NeedsConnectionNote } from "@/src/core/network/NeedsConnectionNote";
 import { authApiService } from "@/src/features/auth/api/auth-api.service";
 import {
   authQueryKeys,
@@ -303,6 +304,37 @@ describe("DashboardSession", () => {
     }
   });
 
+  it("keeps the page and the notice on screen while it asks again, instead of flashing the loading skeleton", async () => {
+    // A query that never had data goes back to "pending" when it is fetched again. If the check
+    // "is the server back?" used the query itself, the whole shell would be replaced by its loading
+    // skeleton for the length of every check (seen in Chrome: a blank screen every few seconds).
+    jest.useFakeTimers();
+    try {
+      getMe.mockRejectedValue(NETWORK_ERROR);
+      renderSession();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText("You're offline")).toBeInTheDocument();
+
+      // The next check is on its way and does not answer for a while (a weak connection).
+      getMe.mockReturnValue(new Promise(() => {}));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5000);
+        // React Query tells the screen with a timer, one hop per layer: let them all run.
+        await jest.advanceTimersByTimeAsync(100);
+      });
+
+      expect(getMe).toHaveBeenCalledTimes(2);
+      expect(
+        screen.queryByRole("status", { name: "Loading" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText("You're offline")).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("does not keep asking once the user is known: the polling is only for a failure with no answer", async () => {
     jest.useFakeTimers();
     try {
@@ -381,6 +413,44 @@ describe("DashboardSession", () => {
       screen.getAllByRole("link", { name: "Browse events", hidden: true })
         .length,
     ).toBeGreaterThan(0);
+  });
+
+  it("tells the buttons below that the server cannot be reached, when the browser still says online", async () => {
+    // The same fact as the "You're offline" notice: a dead or weak connection leaves the browser's
+    // own flag on, so a write button would otherwise stay enabled under that notice.
+    getMe.mockRejectedValue(NETWORK_ERROR);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <DashboardSession>
+          <NeedsConnectionNote action="register" />
+        </DashboardSession>
+      </QueryClientProvider>,
+    );
+
+    expect(navigator.onLine).toBe(true);
+    expect(
+      await screen.findByText("You're offline. Reconnect to register."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no 'needs a connection' reason while the server answers", async () => {
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <DashboardSession>
+          <NeedsConnectionNote action="register" />
+        </DashboardSession>
+      </QueryClientProvider>,
+    );
+
+    await screen.findAllByText("Ananya Rao");
+    expect(screen.queryByText(/Reconnect to register/)).toBeNull();
   });
 
   it("a server error also shows the retryable error, not a redirect", async () => {

@@ -1,7 +1,13 @@
 "use client";
 
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useHasElapsed } from "../hooks/use-has-elapsed";
 import { Button } from "../ui";
 import { OfflineState } from "./OfflineState";
@@ -13,6 +19,8 @@ import { useQueryBlockage } from "./use-query-blockage";
  * minute or so a weak connection would otherwise take to give up (15 s timeout, two retries).
  */
 export const SLOW_AFTER_MS = 10_000;
+
+type Reason = "offline" | "slow";
 
 /** While the offline message is shown, the missing data is asked for again this often. */
 export const AUTO_RETRY_MS = 5_000;
@@ -33,25 +41,45 @@ export function OfflineGuard({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { isOffline, waitingSince } = useQueryBlockage();
   const isSlow = useHasElapsed(waitingSince, SLOW_AFTER_MS);
-  const reason = isOffline ? "offline" : isSlow ? "slow" : null;
+  const blocked = isOffline ? "offline" : isSlow ? "slow" : null;
 
-  const retry = useCallback(() => {
-    // React Query keeps its OWN idea of "online", changed only by the browser's online/offline
-    // events. If the event that said "back online" is missed, it would keep every request paused
-    // for ever, whatever the network does. The browser's flag is the truth: copy it first.
-    onlineManager.setOnline(navigator.onLine);
-    // Asks again only for what is missing. "Who is logged in" is not asked: it opted out.
-    void queryClient.refetchQueries({
-      type: "active",
-      predicate: (query) =>
-        query.state.data === undefined && query.meta?.offlineOk !== true,
-    });
-  }, [queryClient]);
+  // What was on screen when a retry began, kept until that retry is over. Asking again puts a query
+  // that never had data back to "pending", which on its own would remove the message for the length
+  // of every retry (the message and the skeleton would take turns every few seconds). While the
+  // retry runs the message stays; it goes away only when the data arrives.
+  const [heldReason, setHeldReason] = useState<Reason | null>(null);
+  const isRetrying = useRef(false);
+  const reason = blocked ?? heldReason;
+
+  const retry = useCallback(
+    async (current: Reason) => {
+      // One at a time: a retry that hangs on a weak connection must not be stacked with another.
+      if (isRetrying.current) return;
+      isRetrying.current = true;
+      setHeldReason(current);
+      // React Query keeps its OWN idea of "online", changed only by the browser's online/offline
+      // events. If the event that said "back online" is missed, it would keep every request paused
+      // for ever, whatever the network does. The browser's flag is the truth: copy it first.
+      onlineManager.setOnline(navigator.onLine);
+      try {
+        // Asks again only for what is missing. "Who is logged in" is not asked: it opted out.
+        await queryClient.refetchQueries({
+          type: "active",
+          predicate: (query) =>
+            query.state.data === undefined && query.meta?.offlineOk !== true,
+        });
+      } finally {
+        isRetrying.current = false;
+        setHeldReason(null);
+      }
+    },
+    [queryClient],
+  );
 
   // Only for "offline": for "slow" the requests are still running, and asking again would restart them.
   useEffect(() => {
     if (reason !== "offline") return;
-    const timer = setInterval(retry, AUTO_RETRY_MS);
+    const timer = setInterval(() => void retry("offline"), AUTO_RETRY_MS);
     return () => clearInterval(timer);
   }, [reason, retry]);
 
@@ -62,7 +90,11 @@ export function OfflineGuard({ children }: { children: ReactNode }) {
           reason={reason}
           // No reload and no link: it only asks again for the data the page is missing.
           action={
-            <Button variant="secondary" onClick={retry}>
+            <Button
+              variant="secondary"
+              isPending={heldReason !== null}
+              onClick={() => void retry(reason)}
+            >
               Try again
             </Button>
           }

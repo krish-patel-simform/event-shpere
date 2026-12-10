@@ -26,6 +26,7 @@ import {
   getCachePolicy,
   type CachePolicy,
 } from "../src/core/pwa/sw-routes";
+import { warmUpPublicLists } from "../src/core/pwa/warm-up";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -145,3 +146,11 @@ const serwist = new Serwist({
 });
 
 serwist.addEventListeners();
+
+// While the worker installs (the first visit, and every new version), also save the three public
+// list pages (events, venues, speakers) and their first data, so they open offline even if the
+// user never visited them. `waitUntil` keeps the install open until this is done; it never fails
+// and gives up on a slow server (see warm-up.ts).
+self.addEventListener("install", (event) => {
+  event.waitUntil(warmUpPublicLists());
+});

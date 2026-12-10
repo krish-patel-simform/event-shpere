@@ -4,7 +4,10 @@ import { CircleCheck, Lock } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { isNetworkError } from "@/src/core/api-client/network-error";
 import { formatZonedDateTime } from "@/src/core/format/format-zoned";
+import { NeedsConnectionNote } from "@/src/core/network/NeedsConnectionNote";
+import { useIsOffline } from "@/src/core/network/use-is-offline";
 import { Alert, Button, buttonStyles, Spinner } from "@/src/core/ui";
 import { AUTH_ROUTES } from "@/src/features/auth";
 import {
@@ -79,13 +82,17 @@ export function SessionBookingCard({
   const book = useBookSession(event.id, session.id);
   const cancel = useCancelSessionBooking(event.id, session.id);
   const [confirming, setConfirming] = useState(false);
+  // Booking and cancelling change the server: disabled offline, with the reason under them.
+  const offline = useIsOffline();
 
   const state = sessionBookingState({
     session,
     event,
     viewer,
     standing: standing.data,
-    standingFailed: standing.isError,
+    // A refresh that failed for lack of network keeps the booking we already have.
+    standingFailed:
+      standing.isError && !(standing.data && isNetworkError(standing.error)),
     bookError: book.error,
     cancelError: cancel.error,
     now: new Date(),
@@ -117,6 +124,16 @@ export function SessionBookingCard({
     });
   }
 
+  /** No connection and nothing to show from the server: say so, with booking switched off. */
+  const offlineBody = (
+    <>
+      <CardStatus title="Booking needs a connection">
+        Your booking cannot be checked while you are offline.
+      </CardStatus>
+      <DisabledBook note="Reconnect to book." />
+    </>
+  );
+
   function body(current: SessionBookingState): ReactNode {
     switch (current.kind) {
       case "loading":
@@ -127,6 +144,7 @@ export function SessionBookingCard({
           </p>
         );
       case "account_error":
+        if (offline) return offlineBody;
         return (
           <Alert tone="error" title="We couldn't check your account">
             <Button variant="secondary" className="mt-2" onClick={retryAccount}>
@@ -135,6 +153,7 @@ export function SessionBookingCard({
           </Alert>
         );
       case "standing_error":
+        if (offline) return offlineBody;
         return (
           <Alert tone="error" title="We couldn't load your booking">
             {standing.error?.message}
@@ -206,6 +225,7 @@ export function SessionBookingCard({
                 <Button
                   variant="secondary"
                   fullWidth
+                  disabled={offline}
                   onClick={() => {
                     cancel.reset();
                     setConfirming(true);
@@ -213,6 +233,7 @@ export function SessionBookingCard({
                 >
                   Cancel seat
                 </Button>
+                <NeedsConnectionNote action="cancel" />
                 <p className="text-xs text-muted">
                   You can cancel until registration for the event closes on{" "}
                   {at(current.cancelUntil)}.
@@ -329,7 +350,12 @@ export function SessionBookingCard({
       case "open":
         return (
           <>
-            <Button fullWidth onClick={startBooking} isPending={book.isPending}>
+            <Button
+              fullWidth
+              onClick={startBooking}
+              isPending={book.isPending}
+              disabled={offline}
+            >
               {book.isPending
                 ? current.paid
                   ? "Holding your seat…"
@@ -338,6 +364,7 @@ export function SessionBookingCard({
                   ? "Book and pay"
                   : "Book session"}
             </Button>
+            <NeedsConnectionNote action="book" />
             {current.paid && (
               <p className="text-sm text-muted">
                 {formatMoney(current.price)} plus a platform fee, shown at

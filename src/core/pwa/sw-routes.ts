@@ -29,27 +29,58 @@ export const CACHE_NAMES = {
   publicPages: "public-pages-v1",
 } as const;
 
-// GET routes that use `auth: "public"` and return the same data for everyone (checked in the
-// route handlers). NOT on this list, on purpose:
+// GET routes that use `auth: "public"` (checked in the route handlers). NOT on this list, on
+// purpose:
 // - /api/events/[eventId]/sessions: the organizer's list (needs SESSION_MANAGE). The public
 //   schedule is inside GET /api/events/slug/[slug] (its `sessions` array), so that is saved.
-// - /api/speakers and /api/venues: an admin gets more rows (inactive venues and halls) from the
-//   same URL, so a saved copy could show an admin's list to the next person on that browser.
+// - One speaker (/api/speakers/[slug]) and one venue with its halls (/api/venues/[id], .../halls):
+//   only the TOP-LEVEL lists below are supported offline for these two areas.
+//
+// KNOWN LIMIT of the speaker and venue lists: the route answers an admin with more from the same
+// URL (inactive venues, hall counts that include inactive halls, each speaker's account state), and
+// the worker cannot see who is signed in. If an admin opens the page, the copy saved from THEIR
+// answer can later be shown, offline only, to someone else on the same browser. The worker prefers
+// the network, so this only matters with no connection. Closing it needs the logout step of
+// Phase 6 (clear this cache when the session ends) or a public-only variant of the routes.
 const PUBLIC_DATA_PATHS: readonly RegExp[] = [
   /^\/api\/events$/, // the list (its filters are in the query string)
   /^\/api\/events\/slug\/[^/]+$/, // one event, with its scheduled sessions
   /^\/api\/events\/slug\/[^/]+\/sessions\/[^/]+$/, // one session
   /^\/api\/states$/,
+  /^\/api\/speakers$/, // the list only (see the known limit above)
+  /^\/api\/venues$/, // the list only (see the known limit above)
 ];
 
 // Pages anyone can open. NOT on this list: everything for signed-in users (dashboard, my
-// tickets, payment history, organizer, admin...) and the checkout page.
+// tickets, payment history, organizer, admin...) and the checkout page. Speakers and venues:
+// the top-level list pages only, not a single speaker or venue.
 const PUBLIC_PAGE_PATHS: readonly RegExp[] = [
   /^\/events$/,
   /^\/events\/[^/]+$/,
   /^\/events\/[^/]+\/sessions\/[^/]+$/,
+  /^\/speakers$/,
+  /^\/venues$/,
   /^\/privacy$/,
   /^\/terms$/,
+];
+
+/**
+ * The top-level public pages and the data each one asks for on its FIRST view. The worker saves
+ * them while it installs (see app/sw.ts), so they open offline even if the user never visited them.
+ * The data address must be EXACTLY what the page asks for (the saved copy is found by the full
+ * address, query string included): a test (warm-up-urls.test.ts) builds the real request with the
+ * real api services and compares, so a change to a page's first request fails there.
+ */
+export const WARM_UP_PAGES: readonly string[] = [
+  "/events",
+  "/venues",
+  "/speakers",
+];
+
+export const WARM_UP_DATA: readonly string[] = [
+  "/api/events?page=1&pageSize=12&when=upcoming&sort=soonest",
+  "/api/venues?page=1&pageSize=12&status=active&sort=name",
+  "/api/speakers?page=1&pageSize=12",
 ];
 
 function withoutTrailingSlash(pathname: string): string {

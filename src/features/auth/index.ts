@@ -33,6 +33,7 @@ export {
 export { AUTH_ROUTES } from "./routes";
 // A "use client" module, so importing this barrel from a route handler never evaluates it.
 export { authQueryKeys, useMe } from "./hooks/useMe";
+export { useRetryMeWhileUnreachable } from "./hooks/useRetryMeWhileUnreachable";
 export { useLogout } from "./hooks/useLogout";
 export {
   PermissionProvider,
