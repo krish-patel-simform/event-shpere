@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../../core/api-client/base-api.service";
 import { renderWithQuery } from "../../../../core/testing/query-client";
@@ -62,11 +62,13 @@ beforeEach(() => {
   jest.resetAllMocks();
   server = sampleSessionPolls(SESSION_ID);
   api.listForSession.mockImplementation(async () => server);
-  api.open.mockImplementation(async (id) =>
+  api.open.mockImplementation(async (id, closedAt) =>
     withPoll(id, (poll) => ({
       ...poll,
       status: "open",
       openedAt: AT,
+      // On an open poll `closedAt` is the planned closing time.
+      closedAt: closedAt ?? null,
       results: {
         voters: 0,
         options: poll.options.map((option) => ({
@@ -312,13 +314,13 @@ describe("SessionPollsPanel: a poll's detail", () => {
 });
 
 describe("SessionPollsPanel: open, close and delete", () => {
-  it("keeps Open poll off while another poll is open, and says why", async () => {
+  it("lets a draft be opened while another poll is open: a session may have several", async () => {
     const user = await setup();
 
     await openDetail(user, DRAFT);
 
-    expect(screen.getByRole("button", { name: "Open poll" })).toBeDisabled();
-    expect(screen.getByText(/Close the open poll first/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open poll" })).toBeEnabled();
+    expect(screen.queryByText(/Close the open poll first/)).toBeNull();
   });
 
   it("keeps Open poll off while the event is a draft, and says to publish it", async () => {
@@ -378,34 +380,142 @@ describe("SessionPollsPanel: open, close and delete", () => {
     expect(api.close).not.toHaveBeenCalled();
   });
 
-  it("opens a draft once nothing is open", async () => {
-    server = server.filter((poll) => poll.status !== "open");
+  /** Clicks "Open poll" on a draft's page and returns the dialog that asks how it closes. */
+  async function askToOpen(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Open poll" }));
+    return screen.getByRole("dialog", { name: "Open this poll?" });
+  }
+
+  it("opens a draft from its page, by default with no automatic closing, and the other poll stays open", async () => {
     const user = await setup();
     await openDetail(user, DRAFT);
 
-    await user.click(screen.getByRole("button", { name: "Open poll" }));
+    const dialog = await askToOpen(user);
+    expect(within(dialog).getByLabelText("Close automatically")).toHaveValue(
+      "never",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Open poll" }));
 
     expect(
       await screen.findByText("The poll is open. Attendees can vote now."),
     ).toBeInTheDocument();
-    expect(api.open).toHaveBeenCalledWith("sp-codebase");
+    expect(api.open).toHaveBeenCalledWith("sp-codebase", null);
     expect(await screen.findByText("No votes yet")).toBeInTheDocument();
+
+    // Two polls of the session are open now.
+    await user.click(screen.getByRole("button", { name: "All polls" }));
+    expect(within(row(OPEN)).getByText("Open")).toBeInTheDocument();
+    expect(within(row(DRAFT)).getByText("Open")).toBeInTheDocument();
+  });
+
+  it("opens a draft that closes by itself a few minutes later", async () => {
+    const user = await setup();
+    await openDetail(user, DRAFT);
+    const dialog = await askToOpen(user);
+
+    await user.selectOptions(
+      within(dialog).getByLabelText("Close automatically"),
+      "After 10 minutes",
+    );
+    const before = Date.now();
+    await user.click(within(dialog).getByRole("button", { name: "Open poll" }));
+
+    expect(
+      await screen.findByText(
+        "The poll is open. It closes by itself at the time you chose.",
+      ),
+    ).toBeInTheDocument();
+    const closedAt = Date.parse(String(api.open.mock.calls[0][1]));
+    expect(closedAt).toBeGreaterThanOrEqual(before + 10 * 60_000);
+    expect(closedAt).toBeLessThanOrEqual(Date.now() + 10 * 60_000);
+  });
+
+  it("refuses a closing time in the past in the dialog, and sends nothing", async () => {
+    const user = await setup();
+    await openDetail(user, DRAFT);
+    const dialog = await askToOpen(user);
+
+    await user.selectOptions(
+      within(dialog).getByLabelText("Close automatically"),
+      "At a set time",
+    );
+    // The picker's own minimum is the next minute; a typed or pasted value can still be older.
+    fireEvent.change(within(dialog).getByLabelText("Closes at"), {
+      target: { value: "2020-01-01T10:00" },
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Open poll" }));
+
+    expect(
+      within(dialog).getByText("Choose a time after now"),
+    ).toBeInTheDocument();
+    expect(api.open).not.toHaveBeenCalled();
+  });
+
+  it("asks for a time when 'At a set time' is chosen and left empty", async () => {
+    const user = await setup();
+    await openDetail(user, DRAFT);
+    const dialog = await askToOpen(user);
+
+    await user.selectOptions(
+      within(dialog).getByLabelText("Close automatically"),
+      "At a set time",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Open poll" }));
+
+    expect(
+      within(dialog).getByText("Choose when the poll closes"),
+    ).toBeInTheDocument();
+    expect(api.open).not.toHaveBeenCalled();
+  });
+
+  it("opens at a set time in the future, read on the session's clock", async () => {
+    const user = await setup();
+    await openDetail(user, DRAFT);
+    const dialog = await askToOpen(user);
+
+    await user.selectOptions(
+      within(dialog).getByLabelText("Close automatically"),
+      "At a set time",
+    );
+    fireEvent.change(within(dialog).getByLabelText("Closes at"), {
+      target: { value: "2099-06-01T15:30" },
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Open poll" }));
+
+    // 15:30 in India is 10:00 UTC.
+    await waitFor(() =>
+      expect(api.open).toHaveBeenCalledWith(
+        "sp-codebase",
+        "2099-06-01T10:00:00.000Z",
+      ),
+    );
+  });
+
+  it("changes nothing when the person cancels the dialog", async () => {
+    const user = await setup();
+    await openDetail(user, DRAFT);
+    const dialog = await askToOpen(user);
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(api.open).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("dialog", { name: "Open this poll?" }),
+    ).toBeNull();
   });
 
   it("shows the API's refusal in words when the poll cannot be opened any more", async () => {
-    server = server.filter((poll) => poll.status !== "open");
     api.open.mockRejectedValueOnce(
-      new ApiError(409, "POLL_ALREADY_OPEN", "Another poll is open"),
+      new ApiError(409, "SESSION_CANCELLED", "Cancelled"),
     );
     const user = await setup();
     await openDetail(user, DRAFT);
+    const dialog = await askToOpen(user);
 
-    await user.click(screen.getByRole("button", { name: "Open poll" }));
+    await user.click(within(dialog).getByRole("button", { name: "Open poll" }));
 
     expect(await screen.findByText("That did not work")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Another poll of this session is open/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/This session was cancelled/)).toBeInTheDocument();
     // Still on the draft's page, with the button back.
     expect(screen.getByRole("heading", { name: DRAFT })).toBeInTheDocument();
   });
@@ -506,8 +616,7 @@ describe("SessionPollsPanel: create poll", () => {
     ).toBeInTheDocument();
   });
 
-  it("creates and opens it with Open now when nothing else is open", async () => {
-    server = server.filter((poll) => poll.status !== "open");
+  it("creates and opens it with Open now, with no automatic closing by default", async () => {
     const user = await openForm();
     await fillValidPoll(user);
 
@@ -517,7 +626,62 @@ describe("SessionPollsPanel: create poll", () => {
       await screen.findByText("The poll is open. Attendees can vote now."),
     ).toBeInTheDocument();
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(api.open).toHaveBeenCalledWith("new-poll");
+    expect(api.open).toHaveBeenCalledWith("new-poll", null);
+  });
+
+  it("creates it and opens it so that it closes by itself after the chosen minutes", async () => {
+    const user = await openForm();
+    await fillValidPoll(user);
+    await user.selectOptions(
+      screen.getByLabelText("Close automatically"),
+      "After 5 minutes",
+    );
+
+    const before = Date.now();
+    await user.click(screen.getByRole("button", { name: "Open now" }));
+
+    expect(
+      await screen.findByText(
+        "The poll is open. It closes by itself at the time you chose.",
+      ),
+    ).toBeInTheDocument();
+    const closedAt = Date.parse(String(api.open.mock.calls[0][1]));
+    expect(closedAt).toBeGreaterThanOrEqual(before + 5 * 60_000);
+    expect(closedAt).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+  });
+
+  it("does not create anything while the closing time is in the past", async () => {
+    const user = await openForm();
+    await fillValidPoll(user);
+    await user.selectOptions(
+      screen.getByLabelText("Close automatically"),
+      "At a set time",
+    );
+    fireEvent.change(screen.getByLabelText("Closes at"), {
+      target: { value: "2020-01-01T10:00" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Open now" }));
+
+    expect(screen.getByText("Choose a time after now")).toBeInTheDocument();
+    expect(api.create).not.toHaveBeenCalled();
+    expect(api.open).not.toHaveBeenCalled();
+  });
+
+  it("ignores the closing time when the poll is only saved as a draft", async () => {
+    const user = await openForm();
+    await fillValidPoll(user);
+    await user.selectOptions(
+      screen.getByLabelText("Close automatically"),
+      "At a set time",
+    );
+    // Empty and invalid, but a draft does not use it.
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+
+    expect(
+      await screen.findByText("The poll is saved as a draft."),
+    ).toBeInTheDocument();
+    expect(api.open).not.toHaveBeenCalled();
   });
 
   it("says it is saved as a draft when only opening it failed", async () => {
@@ -557,18 +721,20 @@ describe("SessionPollsPanel: create poll", () => {
     );
   });
 
-  it("keeps Open now off while another poll is open", async () => {
+  it("keeps Open now on while another poll is open: a session may have several", async () => {
     await openForm();
 
-    expect(screen.getByRole("button", { name: "Open now" })).toBeDisabled();
-    expect(screen.getByText(/Close the open poll first/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open now" })).toBeEnabled();
+    expect(screen.queryByText(/Close the open poll first/)).toBeNull();
   });
 
-  it("labels the settings the API has no field for as Static and keeps them off", async () => {
+  it("has a working Close automatically choice, and keeps only the settings the API lacks off", async () => {
     await openForm();
 
+    expect(screen.getByLabelText("Close automatically")).toBeEnabled();
+    expect(screen.getByLabelText("Close automatically")).toHaveValue("never");
+    expect(screen.queryByLabelText("Closes at")).toBeNull();
     expect(screen.getByLabelText("Chart shown by default")).toBeDisabled();
-    expect(screen.getByLabelText("Close automatically")).toBeDisabled();
     expect(screen.getAllByText("Static").length).toBeGreaterThan(1);
   });
 });

@@ -167,6 +167,25 @@ describe("GET /api/sessions/[sessionId]/polls/stream", () => {
     expect(stream.chunks).toContain(POLLS_MESSAGE([changed]));
   });
 
+  it("reads the polls when an open poll's planned closing time passes, though no counter moved", async () => {
+    const planned = {
+      ...poll,
+      closedAt: new Date(Date.now() + 5000).toISOString(),
+    };
+    const closed = { ...planned, status: "closed" as const };
+    service.listPolls.mockResolvedValue([planned]);
+    const stream = await openStream();
+    await jest.advanceTimersByTimeAsync(3000); // before the time: quiet, counters stay "1"
+    const before = service.listPolls.mock.calls.length;
+
+    service.listPolls.mockResolvedValue([closed]); // listPolls closes it and answers closed
+    await jest.advanceTimersByTimeAsync(4000); // now past the planned time
+    await stream.stop();
+
+    expect(service.listPolls.mock.calls.length).toBeGreaterThan(before);
+    expect(stream.chunks).toContain(POLLS_MESSAGE([closed]));
+  });
+
   it("reads the polls again every 20 seconds even when no counter moved", async () => {
     const stream = await openStream();
     await jest.advanceTimersByTimeAsync(25_000);

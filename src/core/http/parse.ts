@@ -53,7 +53,28 @@ export async function parseBody<S extends z.ZodType>(
   req: Request,
   schema: S,
 ): Promise<z.infer<S>> {
+  return parseJsonText(await readBodyText(req, JSON_BODY_MAX_BYTES), schema);
+}
+
+/**
+ * Like `parseBody`, for a route whose body is optional: no body at all (or only spaces) is read
+ * as `{}`, so the schema's defaults and optional fields apply. A body that is there is still
+ * checked the same way (malformed JSON is a 400, an oversized body a 413).
+ */
+export async function parseOptionalBody<S extends z.ZodType>(
+  req: Request,
+  schema: S,
+): Promise<z.infer<S>> {
   const text = await readBodyText(req, JSON_BODY_MAX_BYTES);
+  return text.trim() === ""
+    ? parseInput(schema, {})
+    : parseJsonText(text, schema);
+}
+
+function parseJsonText<S extends z.ZodType>(
+  text: string,
+  schema: S,
+): z.infer<S> {
   let body: unknown;
   try {
     body = JSON.parse(text);

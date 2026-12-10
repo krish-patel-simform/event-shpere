@@ -142,6 +142,10 @@ export function AttendeePollDetail({ pollId }: { pollId: string }) {
               {poll.openedAt &&
                 open &&
                 ` · Opened ${formatTime(poll.openedAt)}`}
+              {/* On an open poll `closedAt` is the planned closing time. */}
+              {poll.closedAt &&
+                open &&
+                ` · Closes ${formatTime(poll.closedAt)}`}
               {poll.closedAt &&
                 !open &&
                 ` · Closed ${formatTime(poll.closedAt)}`}

@@ -168,7 +168,7 @@ describe("useGetMyPolls", () => {
     const open = renderHook(() => useOpenPoll(), { wrapper });
 
     await act(async () => {
-      await open.result.current.mutateAsync("p-1");
+      await open.result.current.mutateAsync({ pollId: "p-1" });
     });
 
     await waitFor(() => expect(api.listMine).toHaveBeenCalledTimes(2));
@@ -337,20 +337,42 @@ describe("the poll mutations", () => {
     expect(api.update).toHaveBeenCalledWith("p-1", { showResults: true });
   });
 
-  it.each([
-    ["useOpenPoll", useOpenPoll, "open"],
-    ["useClosePoll", useClosePoll, "close"],
-  ] as const)("%s takes the poll's id", async (_name, useHook, method) => {
-    api[method].mockResolvedValue(polls[0]);
+  it("useClosePoll takes the poll's id", async () => {
+    api.close.mockResolvedValue(polls[0]);
     const { queryClient, wrapper } = setup();
-    const { result } = renderHook(() => useHook(), { wrapper });
+    const { result } = renderHook(() => useClosePoll(), { wrapper });
 
     await expectInvalidates(
       () => result.current.mutateAsync("p-1"),
       queryClient,
     );
 
-    expect(api[method]).toHaveBeenCalledWith("p-1");
+    expect(api.close).toHaveBeenCalledWith("p-1");
+  });
+
+  it("useOpenPoll takes the poll's id and, optionally, when it closes by itself", async () => {
+    api.open.mockResolvedValue(polls[0]);
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useOpenPoll(), { wrapper });
+
+    await expectInvalidates(
+      () => result.current.mutateAsync({ pollId: "p-1" }),
+      queryClient,
+    );
+    expect(api.open).toHaveBeenLastCalledWith("p-1", undefined);
+
+    await expectInvalidates(
+      () =>
+        result.current.mutateAsync({
+          pollId: "p-2",
+          closedAt: "2026-12-10T10:00:00.000Z",
+        }),
+      queryClient,
+    );
+    expect(api.open).toHaveBeenLastCalledWith(
+      "p-2",
+      "2026-12-10T10:00:00.000Z",
+    );
   });
 
   it("useDeletePoll takes the poll's id", async () => {
@@ -367,15 +389,17 @@ describe("the poll mutations", () => {
   });
 
   it("leaves the cache alone when the request fails", async () => {
-    api.open.mockRejectedValue(new ApiError(409, "POLL_ALREADY_OPEN", "open"));
+    api.open.mockRejectedValue(
+      new ApiError(409, "SESSION_CANCELLED", "cancelled"),
+    );
     const { queryClient, wrapper } = setup();
     queryClient.setQueryData(pollQueryKeys.list(sessionId), polls);
     const { result } = renderHook(() => useOpenPoll(), { wrapper });
 
     await act(async () => {
-      await expect(result.current.mutateAsync("p-1")).rejects.toBeInstanceOf(
-        ApiError,
-      );
+      await expect(
+        result.current.mutateAsync({ pollId: "p-1" }),
+      ).rejects.toBeInstanceOf(ApiError);
     });
 
     expect(

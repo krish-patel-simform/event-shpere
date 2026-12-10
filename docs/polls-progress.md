@@ -33,7 +33,7 @@ Started: 2026-12-03. Mode: **Build** (schema, repository, service, routes, tests
 ## 2. Schema and migration
 
 - [x] `src/db/schemas/polls.schema.ts` (enums, `polls`, `poll_options`, `poll_votes`, relations, record types), exported from the schema index.
-- [x] Constraints: status/time check, one open poll per session (partial unique), `(session_id, status)` index, unique `(poll_id, lower(label))` and `(id, poll_id)`, composite FKs on votes, single-choice partial unique index.
+- [x] Constraints: status/time check (an open poll may carry its planned `closed_at`; several open polls per session since migration 0024), `(session_id, status)` index, unique `(poll_id, lower(label))` and `(id, poll_id)`, composite FKs on votes, single-choice partial unique index.
 - [x] Migration `drizzle/0021_polls.sql` generated and read.
 - [ ] **`pnpm db:migrate` not run yet** (waiting for your OK; check which database `POSTGRESS_DB_URL` points to).
 - [ ] Try the constraints by hand once migrated (second open poll, second single-choice vote, option from another poll).
@@ -54,7 +54,7 @@ Started: 2026-12-03. Mode: **Build** (schema, repository, service, routes, tests
 | 9   | `GET /api/sessions/[sessionId]/polls/stream` live (SSE) | same as 2; results only when allowed             | [x]    |
 
 - [x] Repository, service, DTOs (no raw rows, no creator id, no other person's vote), Zod request and response schemas.
-- [x] Errors: 404 foreign session or poll, 403 wrong role / `REGISTRATION_REQUIRED`, 409 `POLL_NOT_OPEN`, `POLL_NOT_DRAFT`, `POLL_ALREADY_OPEN`, `ALREADY_VOTED`, `NO_VOTE`, `SESSION_CANCELLED`.
+- [x] Errors: 404 foreign session or poll, 403 wrong role / `REGISTRATION_REQUIRED`, 409 `POLL_NOT_OPEN`, `POLL_NOT_DRAFT`, `ALREADY_VOTED`, `NO_VOTE`, `SESSION_CANCELLED`.
 - [x] Service unit tests (`poll.service.test.ts`) and votes route test.
 - [ ] Route tests for the other routes (create, list, get, patch, delete, open, close): 401 / 403 / 400 / happy path.
 - [ ] Repository integration tests against a test database (needs the migration applied).
@@ -96,7 +96,7 @@ Differences between the design and the backend (decide before wiring):
 - Design says votes "cannot be changed"; the backend lets a person **remove their vote while the poll is open** (your decision). UI follows the backend.
 - Design allows **2 to 8 options**; backend and UI keep **2 to 6** (decided 2026-12-04: do not raise it).
 - Design lets the speaker **fix the wording of an open poll**; the backend only lets an open poll change `show_results`. UI follows the backend: question, options and type are locked once open.
-- Design has **"up to N" choices**, **default chart** (bar / pie / donut), **auto close** and the results option **"Only organizers and speakers"**: none exist in the schema. Shown off with a **Static** badge until columns are added (`max_choices`, `default_chart`, `auto_close_at`, a third results mode).
+- Design has **"up to N" choices**, **default chart** (bar / pie / donut), and the results option **"Only organizers and speakers"**: none exist in the schema. Shown off with a **Static** badge until columns are added (`max_choices`, `default_chart`, a third results mode). **Auto close is built** (2026-12-10): the planned time is `closed_at` of an open poll.
 - Design has "added by you / by the organizer", "open for 02:14" and "Download CSV" / "Duplicate": not built (the DTO has no creator, no live timer, no export route).
 - Design says pie and donut are for **single choice only**; multiple choice uses bars.
 - Design says unique `(poll_id, user_id, option_id)`: already what the schema does (plus the single-choice partial index).

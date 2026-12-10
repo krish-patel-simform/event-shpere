@@ -126,9 +126,28 @@ describe("pollApiService", () => {
       pollDtoSchema,
     );
 
+    pollApiService.open(pollId, null);
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      { method: "POST", url: `/polls/${pollId}/open` },
+      pollDtoSchema,
+    );
+
     pollApiService.close(pollId);
     expect(apiRequest).toHaveBeenLastCalledWith(
       { method: "POST", url: `/polls/${pollId}/close` },
+      pollDtoSchema,
+    );
+  });
+
+  it("open sends the time the poll closes by itself when it is given one", () => {
+    pollApiService.open(pollId, "2026-12-10T10:00:00.000Z");
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      {
+        method: "POST",
+        url: `/polls/${pollId}/open`,
+        data: { closedAt: "2026-12-10T10:00:00.000Z" },
+      },
       pollDtoSchema,
     );
   });

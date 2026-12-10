@@ -48,7 +48,7 @@ export function SessionPollDetail({
 }: {
   poll: PollDto;
   context: SessionPollContext;
-  /** Why a draft cannot be opened right now (another poll is open), or null. */
+  /** Why a draft cannot be opened right now (cancelled session, unpublished event...), or null. */
   openBlockedReason: string | null;
   /** True while a request runs: every action is off so none can be sent twice. */
   isPending?: boolean;
@@ -174,10 +174,11 @@ export function SessionPollDetail({
                       },
                     ]
                   : []),
+                // On an open poll `closedAt` is the planned closing time.
                 ...(poll.closedAt
                   ? [
                       {
-                        label: "Closed",
+                        label: poll.status === "open" ? "Closes" : "Closed",
                         value: formatZonedDateTime(
                           poll.closedAt,
                           context.timeZone,

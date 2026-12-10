@@ -66,6 +66,17 @@ export const updatePollBodySchema = z
 export type UpdatePollBody = z.infer<typeof updatePollBodySchema>;
 export type UpdatePollRequest = z.input<typeof updatePollBodySchema>;
 
+/**
+ * What opening a poll may carry (the body can be left out entirely): `closedAt`, the moment the
+ * poll closes by itself. Empty = it stays open until someone closes it. The format is checked
+ * here; that it is after "now" is the service's rule (it owns the clock).
+ */
+export const openPollBodySchema = z.strictObject({
+  closedAt: z.iso.datetime("Choose a valid closing time").optional(),
+});
+export type OpenPollBody = z.infer<typeof openPollBodySchema>;
+export type OpenPollRequest = z.input<typeof openPollBodySchema>;
+
 export const castVoteBodySchema = z.strictObject({
   optionIds: z
     .array(z.uuid("Option id must be a valid id"))
@@ -107,6 +118,10 @@ export const pollDtoSchema = z.object({
   status: pollStatusSchema,
   showResults: z.boolean(),
   openedAt: z.iso.datetime().nullable(),
+  /**
+   * Depends on `status`: an open poll's planned closing time (null = closed by hand), a closed
+   * poll's real closing time, null for a draft.
+   */
   closedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   options: z.array(pollOptionDtoSchema),

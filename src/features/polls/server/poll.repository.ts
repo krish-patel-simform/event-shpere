@@ -1,5 +1,16 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "../../../db/dbClient";
 import {
   eventsTable,
@@ -66,6 +77,18 @@ export type MyPollEventRow = {
 };
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Whether a poll takes votes at `now`: it is open AND its planned closing time (if any) has not
+ * come. Between that time and the moment `closeDue` runs, the row still says "open", but nobody
+ * can vote.
+ */
+const isOpenAt = (
+  poll: { status: PollRecord["status"]; closedAt: Date | null },
+  now: Date,
+) =>
+  poll.status === "open" &&
+  (poll.closedAt === null || poll.closedAt.getTime() > now.getTime());
 
 const optionRows = (pollId: string, options: OptionInput[]) =>
   options.map((option, index) => ({
@@ -511,24 +534,64 @@ export const pollRepository = {
     return rows.length > 0;
   },
 
-  /** draft → open. Throws a 23505 (POLL_ONE_OPEN_CONSTRAINT) when the session already has an open poll. */
-  async open(pollId: string, at: Date): Promise<boolean> {
+  /**
+   * draft → open. `closedAt` is the planned closing time (the service has checked it is after
+   * `at`); null = it stays open until someone closes it. A session may have several open polls.
+   */
+  async open(
+    pollId: string,
+    at: Date,
+    closedAt: Date | null,
+  ): Promise<boolean> {
     const rows = await db
       .update(pollsTable)
-      .set({ status: "open", openedAt: at, updatedAt: at })
+      .set({ status: "open", openedAt: at, closedAt, updatedAt: at })
       .where(and(eq(pollsTable.id, pollId), eq(pollsTable.status, "draft")))
       .returning({ id: pollsTable.id });
     return rows.length > 0;
   },
 
-  /** open → closed. */
+  /**
+   * open → closed by hand: `closed_at` becomes `at`, which replaces a planned time that has not
+   * come yet. A poll whose planned time is already past is NOT closed here (the guard in the
+   * statement): it is closed with that planned time by `closeDue`, never overwritten with "now".
+   */
   async close(pollId: string, at: Date): Promise<boolean> {
     const rows = await db
       .update(pollsTable)
       .set({ status: "closed", closedAt: at, updatedAt: at })
-      .where(and(eq(pollsTable.id, pollId), eq(pollsTable.status, "open")))
+      .where(
+        and(
+          eq(pollsTable.id, pollId),
+          eq(pollsTable.status, "open"),
+          or(isNull(pollsTable.closedAt), gt(pollsTable.closedAt, at)),
+        ),
+      )
       .returning({ id: pollsTable.id });
     return rows.length > 0;
+  },
+
+  /**
+   * Closes the open polls whose planned closing time has come (`closed_at <= now`), keeping that
+   * time as the real one. One session, or every session when `sessionId` is left out. Idempotent:
+   * a poll already closed is not matched. Answers which polls it closed, so the caller can tell
+   * the live stream.
+   */
+  async closeDue(
+    now: Date,
+    sessionId?: string,
+  ): Promise<{ id: string; sessionId: string }[]> {
+    return db
+      .update(pollsTable)
+      .set({ status: "closed", updatedAt: now })
+      .where(
+        and(
+          eq(pollsTable.status, "open"),
+          lte(pollsTable.closedAt, now),
+          sessionId ? eq(pollsTable.sessionId, sessionId) : undefined,
+        ),
+      )
+      .returning({ id: pollsTable.id, sessionId: pollsTable.sessionId });
   },
 
   /** Deletes a DRAFT (its options go with it). A poll that is open or closed is never deleted. */
@@ -550,15 +613,21 @@ export const pollRepository = {
     pollId: string;
     userId: string;
     optionIds: string[];
+    /** The moment of the vote: a poll whose planned closing time is not after it is closed. */
+    now: Date;
   }): Promise<"voted" | "not_open" | "already_voted"> {
     return db.transaction(async (tx) => {
       await lockPersonInPoll(tx, params.pollId, params.userId);
       const [poll] = await tx
-        .select({ status: pollsTable.status, type: pollsTable.type })
+        .select({
+          status: pollsTable.status,
+          type: pollsTable.type,
+          closedAt: pollsTable.closedAt,
+        })
         .from(pollsTable)
         .where(eq(pollsTable.id, params.pollId))
         .for("share");
-      if (!poll || poll.status !== "open") return "not_open";
+      if (!poll || !isOpenAt(poll, params.now)) return "not_open";
 
       const existing = await tx
         .select({ optionId: pollVotesTable.optionId })
@@ -588,15 +657,17 @@ export const pollRepository = {
   async removeVotes(params: {
     pollId: string;
     userId: string;
+    /** The moment of the request: a poll whose planned closing time is not after it is closed. */
+    now: Date;
   }): Promise<"removed" | "not_open" | "no_vote"> {
     return db.transaction(async (tx) => {
       await lockPersonInPoll(tx, params.pollId, params.userId);
       const [poll] = await tx
-        .select({ status: pollsTable.status })
+        .select({ status: pollsTable.status, closedAt: pollsTable.closedAt })
         .from(pollsTable)
         .where(eq(pollsTable.id, params.pollId))
         .for("share");
-      if (!poll || poll.status !== "open") return "not_open";
+      if (!poll || !isOpenAt(poll, params.now)) return "not_open";
 
       const rows = await tx
         .delete(pollVotesTable)

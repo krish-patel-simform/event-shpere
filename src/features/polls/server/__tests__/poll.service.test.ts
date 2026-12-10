@@ -111,6 +111,7 @@ function setup(current: PollWithOptions | null = poll()) {
     updateShowResults: jest.fn().mockResolvedValue(true),
     open: jest.fn().mockResolvedValue(true),
     close: jest.fn().mockResolvedValue(true),
+    closeDue: jest.fn().mockResolvedValue([]),
     deleteDraft: jest.fn().mockResolvedValue(true),
     castVotes: jest.fn().mockResolvedValue("voted"),
     removeVotes: jest.fn().mockResolvedValue("removed"),
@@ -391,6 +392,55 @@ describe("listPolls / getPoll", () => {
     await service.listPolls(SESSION_ID, admin);
     expect(repository.listBySession).toHaveBeenLastCalledWith(SESSION_ID, true);
   });
+
+  it("writes nothing when no open poll is due (this runs for every live stream)", async () => {
+    const { service, repository } = setup(
+      poll({ closedAt: new Date("2026-12-03T12:30:00Z") }), // planned, still ahead
+    );
+
+    await service.listPolls(SESSION_ID, attendee);
+
+    expect(repository.closeDue).not.toHaveBeenCalled();
+    expect(repository.listBySession).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the polls whose planned time has come, then lists them as closed", async () => {
+    const planned = new Date("2026-12-03T11:50:00Z");
+    const { service, repository, changeSignal } = setup(
+      poll({ closedAt: planned }),
+    );
+    repository.listBySession
+      .mockResolvedValueOnce([poll({ closedAt: planned })])
+      .mockResolvedValue([poll({ status: "closed", closedAt: planned })]);
+    repository.closeDue.mockResolvedValue([
+      { id: POLL_ID, sessionId: SESSION_ID },
+    ]);
+
+    const [listed] = await service.listPolls(SESSION_ID, attendee);
+
+    expect(repository.closeDue).toHaveBeenCalledWith(
+      new Date("2026-12-03T12:00:00Z"),
+      SESSION_ID,
+    );
+    expect(listed).toMatchObject({
+      status: "closed",
+      closedAt: "2026-12-03T11:50:00.000Z",
+    });
+    expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+  });
+
+  it("shows an open poll's planned closing time as closedAt", async () => {
+    const { service } = setup(
+      poll({ closedAt: new Date("2026-12-03T12:30:00Z") }),
+    );
+
+    const [listed] = await service.listPolls(SESSION_ID, attendee);
+
+    expect(listed).toMatchObject({
+      status: "open",
+      closedAt: "2026-12-03T12:30:00.000Z",
+    });
+  });
 });
 
 describe("listMyPolls", () => {
@@ -421,6 +471,20 @@ describe("listMyPolls", () => {
     speakers: ["Ananya Rao"],
     roomSize: 40,
     polls,
+  });
+
+  it("closes the polls that are due before it filters by status, for every session", async () => {
+    const { service, repository } = setup();
+
+    await service.listMyPolls(query, attendee);
+
+    expect(repository.closeDue).toHaveBeenCalledWith(
+      new Date("2026-12-03T12:00:00Z"),
+      undefined,
+    );
+    expect(repository.closeDue.mock.invocationCallOrder[0]).toBeLessThan(
+      repository.listMyPollEvents.mock.invocationCallOrder[0],
+    );
   });
 
   it("turns the page into limit and offset, and asks for the caller's own polls", async () => {
@@ -597,13 +661,58 @@ describe("updatePoll", () => {
 describe("openPoll / closePoll / deletePoll", () => {
   const draft = () => poll({ status: "draft", openedAt: null });
 
-  it("opens a draft and stamps the time", async () => {
+  it("opens a draft and stamps the time, with no closing time when none is given", async () => {
     const { service, repository } = setup(draft());
-    await service.openPoll(POLL_ID, speaker);
+    await service.openPoll(POLL_ID, {}, speaker);
     expect(repository.open).toHaveBeenCalledWith(
       POLL_ID,
       new Date("2026-12-03T12:00:00Z"),
+      null,
     );
+  });
+
+  it("opens a draft with a closing time after now", async () => {
+    const { service, repository } = setup(draft());
+    await service.openPoll(
+      POLL_ID,
+      { closedAt: "2026-12-03T12:10:00.000Z" },
+      speaker,
+    );
+    expect(repository.open).toHaveBeenCalledWith(
+      POLL_ID,
+      new Date("2026-12-03T12:00:00Z"),
+      new Date("2026-12-03T12:10:00.000Z"),
+    );
+  });
+
+  it("refuses a closing time that is now or in the past (400) and opens nothing", async () => {
+    for (const closedAt of [
+      "2026-12-03T12:00:00.000Z", // equal to now
+      "2026-12-03T11:59:59.000Z", // a second ago
+      "2026-12-01T09:00:00.000Z", // days ago
+    ]) {
+      const { service, repository, changeSignal } = setup(draft());
+
+      await expect(
+        service.openPoll(POLL_ID, { closedAt }, speaker),
+      ).rejects.toBeInstanceOf(ValidationError);
+
+      expect(repository.open).not.toHaveBeenCalled();
+      expect(changeSignal.bumpPoll).not.toHaveBeenCalled();
+    }
+  });
+
+  it("checks who may manage the poll before it looks at the closing time", async () => {
+    const { service, repository } = setup(draft());
+    repository.isSpeakerOfSession.mockResolvedValue(false);
+
+    await expect(
+      service.openPoll(
+        POLL_ID,
+        { closedAt: "2020-01-01T00:00:00.000Z" },
+        speaker,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("refuses to open a poll while the event is not published (409 EVENT_NOT_PUBLISHED)", async () => {
@@ -613,7 +722,7 @@ describe("openPoll / closePoll / deletePoll", () => {
       eventStatus: "draft",
     });
 
-    await expect(service.openPoll(POLL_ID, speaker)).rejects.toMatchObject({
+    await expect(service.openPoll(POLL_ID, {}, speaker)).rejects.toMatchObject({
       code: "EVENT_NOT_PUBLISHED",
     });
     expect(repository.open).not.toHaveBeenCalled();
@@ -626,7 +735,7 @@ describe("openPoll / closePoll / deletePoll", () => {
       sessionStatus: "draft",
     });
 
-    await expect(service.openPoll(POLL_ID, speaker)).rejects.toMatchObject({
+    await expect(service.openPoll(POLL_ID, {}, speaker)).rejects.toMatchObject({
       code: "SESSION_NOT_SCHEDULED",
     });
     expect(repository.open).not.toHaveBeenCalled();
@@ -639,7 +748,7 @@ describe("openPoll / closePoll / deletePoll", () => {
       sessionStatus: "cancelled",
     });
     await expect(
-      session.service.openPoll(POLL_ID, speaker),
+      session.service.openPoll(POLL_ID, {}, speaker),
     ).rejects.toMatchObject({ code: "SESSION_CANCELLED" });
 
     const event = setup(draft());
@@ -648,7 +757,7 @@ describe("openPoll / closePoll / deletePoll", () => {
       eventStatus: "cancelled",
     });
     await expect(
-      event.service.openPoll(POLL_ID, speaker),
+      event.service.openPoll(POLL_ID, {}, speaker),
     ).rejects.toMatchObject({ code: "SESSION_CANCELLED" });
   });
 
@@ -706,20 +815,18 @@ describe("openPoll / closePoll / deletePoll", () => {
     expect(repository.createDraft).toHaveBeenCalled();
   });
 
-  it("answers 409 POLL_ALREADY_OPEN when the session has another open poll", async () => {
+  it("lets a session have several open polls: opening never looks at the others", async () => {
     const { service, repository } = setup(draft());
-    repository.open.mockRejectedValue({
-      code: "23505",
-      constraint: "polls_one_open_per_session",
-    });
-    await expect(service.openPoll(POLL_ID, speaker)).rejects.toMatchObject({
-      code: "POLL_ALREADY_OPEN",
-    });
+
+    await expect(service.openPoll(POLL_ID, {}, speaker)).resolves.toBeDefined();
+
+    expect(repository.open).toHaveBeenCalledTimes(1);
+    expect(repository.listBySession).not.toHaveBeenCalled();
   });
 
   it("does not open a poll twice", async () => {
     const { service } = setup();
-    await expect(service.openPoll(POLL_ID, speaker)).rejects.toBeInstanceOf(
+    await expect(service.openPoll(POLL_ID, {}, speaker)).rejects.toBeInstanceOf(
       ConflictError,
     );
   });
@@ -733,6 +840,58 @@ describe("openPoll / closePoll / deletePoll", () => {
     await expect(
       notOpen.service.closePoll(POLL_ID, speaker),
     ).rejects.toMatchObject({ code: "POLL_NOT_OPEN" });
+  });
+
+  it("closes by hand with the time of now, replacing a planned closing time that has not come", async () => {
+    const planned = new Date("2026-12-03T12:30:00Z"); // after the service's "now"
+    const { service, repository } = setup(poll({ closedAt: planned }));
+
+    await service.closePoll(POLL_ID, speaker);
+
+    expect(repository.closeDue).not.toHaveBeenCalled();
+    expect(repository.close).toHaveBeenCalledWith(
+      POLL_ID,
+      new Date("2026-12-03T12:00:00Z"),
+    );
+  });
+
+  it("answers 409 POLL_NOT_OPEN for a poll that is already closed, and writes nothing", async () => {
+    const { service, repository, changeSignal } = setup(
+      poll({ status: "closed", closedAt: new Date("2026-12-03T11:00:00Z") }),
+    );
+
+    await expect(service.closePoll(POLL_ID, speaker)).rejects.toMatchObject({
+      code: "POLL_NOT_OPEN",
+    });
+
+    expect(repository.close).not.toHaveBeenCalled();
+    expect(changeSignal.bumpPoll).not.toHaveBeenCalled();
+  });
+
+  it("closes a poll whose planned time has passed with that time, and a hand-close then answers 409", async () => {
+    const planned = new Date("2026-12-03T11:45:00Z"); // before the service's "now"
+    const overdue = poll({ closedAt: planned });
+    const settled = poll({ status: "closed", closedAt: planned });
+    const { service, repository, changeSignal } = setup(overdue);
+    repository.findPollById
+      .mockResolvedValueOnce(overdue) // first read: still "open" in the row
+      .mockResolvedValue(settled); // after closeDue
+    repository.closeDue.mockResolvedValue([
+      { id: POLL_ID, sessionId: SESSION_ID },
+    ]);
+
+    await expect(service.closePoll(POLL_ID, speaker)).rejects.toMatchObject({
+      code: "POLL_NOT_OPEN",
+    });
+
+    expect(repository.closeDue).toHaveBeenCalledWith(
+      new Date("2026-12-03T12:00:00Z"),
+      SESSION_ID,
+    );
+    // The planned time was kept, never overwritten with "now".
+    expect(repository.close).not.toHaveBeenCalled();
+    // The live stream is told the poll closed.
+    expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
   });
 
   it("deletes only a draft", async () => {
@@ -764,7 +923,40 @@ describe("castVote", () => {
       pollId: POLL_ID,
       userId: attendee.id,
       optionIds: [OPT_A],
+      // The moment of the vote: the repository refuses it for a poll whose planned time has come.
+      now: new Date("2026-12-03T12:00:00Z"),
     });
+  });
+
+  it("refuses a vote once the planned closing time has passed (409), and closes the poll", async () => {
+    const planned = new Date("2026-12-03T11:59:00Z"); // a minute before the service's "now"
+    const overdue = poll({ closedAt: planned });
+    const { service, repository, changeSignal } = setup(overdue);
+    repository.findPollById
+      .mockResolvedValueOnce(overdue)
+      .mockResolvedValue(poll({ status: "closed", closedAt: planned }));
+    repository.closeDue.mockResolvedValue([
+      { id: POLL_ID, sessionId: SESSION_ID },
+    ]);
+
+    await expect(
+      service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toMatchObject({ code: "POLL_NOT_OPEN" });
+
+    expect(repository.castVotes).not.toHaveBeenCalled();
+    expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+  });
+
+  it("answers 409 when the deadline passes between the check and the vote", async () => {
+    // The row looked open to the service; the repository, under its lock, sees the time has come.
+    const { service, repository } = setup(
+      poll({ closedAt: new Date("2026-12-03T12:00:05Z") }),
+    );
+    repository.castVotes.mockResolvedValue("not_open");
+
+    await expect(
+      service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toMatchObject({ code: "POLL_NOT_OPEN" });
   });
 
   it("refuses a user with no seat in the session (403)", async () => {
@@ -840,6 +1032,7 @@ describe("removeVote", () => {
     expect(repository.removeVotes).toHaveBeenCalledWith({
       pollId: POLL_ID,
       userId: attendee.id,
+      now: new Date("2026-12-03T12:00:00Z"),
     });
   });
 
@@ -888,7 +1081,7 @@ describe("change signal for the live stream", () => {
 
   it("bumps both counters when a poll opens: it appears for attendees and its state changes", async () => {
     const { service, changeSignal } = setup(draft());
-    await service.openPoll(POLL_ID, speaker);
+    await service.openPoll(POLL_ID, {}, speaker);
     expect(changeSignal.bumpSession).toHaveBeenCalledWith(SESSION_ID);
     expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
   });
@@ -925,7 +1118,7 @@ describe("change signal for the live stream", () => {
     const notOpen = setup(draft());
     notOpen.repository.open.mockResolvedValue(false);
     await expect(
-      notOpen.service.openPoll(POLL_ID, speaker),
+      notOpen.service.openPoll(POLL_ID, {}, speaker),
     ).rejects.toMatchObject({ code: "POLL_NOT_DRAFT" });
 
     for (const { changeSignal } of [already, notOpen]) {

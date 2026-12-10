@@ -2,8 +2,6 @@ import { ApiError } from "../../../core/api-client/base-api.service";
 
 /** What the polls API's 409 and 403 codes mean to the person, in the words of the screen. */
 const MESSAGES: Record<string, string> = {
-  POLL_ALREADY_OPEN:
-    "Another poll of this session is open. Close it first: a session has one open poll at a time.",
   POLL_NOT_DRAFT:
     "This poll can't be changed any more. A draft can be edited or deleted, and an open poll only changes who sees its results.",
   POLL_NOT_OPEN: "This poll is not open.",
@@ -25,6 +23,9 @@ export function pollErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return "Something went wrong. Try again.";
   const known = MESSAGES[error.code];
   if (known) return known;
+  // The closing time was refused (it passed while the form was open): say which field.
+  const closingTime = error.fieldErrors.closedAt?.[0];
+  if (closingTime) return `${closingTime}.`;
   if (error.status === 403) return "You can't do this in this session.";
   if (error.status === 404) return "We couldn't find this poll or session.";
   return error.message || "Something went wrong. Try again.";
