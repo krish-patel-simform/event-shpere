@@ -158,7 +158,8 @@ export function DashboardShell({
       </dialog>
 
       <div className="flex min-h-dvh min-w-0 flex-col">
-        <header className="flex h-16 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
+        {/* Sticky: the top bar stays in view while the page scrolls under it. */}
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
           <button
             type="button"
             onClick={() => drawer.current?.showModal()}

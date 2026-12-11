@@ -1,4 +1,11 @@
-import { Badge, Card } from "@/src/core/ui";
+import { Badge, Card, cn } from "@/src/core/ui";
+import {
+  RESPONSIVE_CELL,
+  RESPONSIVE_ROW,
+  RESPONSIVE_TABLE,
+  RESPONSIVE_TBODY,
+  RESPONSIVE_THEAD,
+} from "@/src/core/ui/responsive-table";
 import type { PlatformFeeDto } from "../schemas/platform-fee.schemas";
 import {
   formatFeeRecorded,
@@ -32,10 +39,10 @@ export function FeeHistoryTable({
             No fee has been set yet. Your first change will appear here.
           </p>
         ) : (
-          // Wide table: it scrolls inside the card on phones, not the whole page.
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
+          // A table from `md` up; on phones each row is a card (see responsive-table.ts).
+          <div className="md:overflow-x-auto">
+            <table className={RESPONSIVE_TABLE}>
+              <thead className={RESPONSIVE_THEAD}>
                 <tr>
                   <th scope="col" className={TH}>
                     Fee per ticket
@@ -57,25 +64,36 @@ export function FeeHistoryTable({
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className={RESPONSIVE_TBODY}>
                 {history.map((fee) => {
                   const badge = STATUS_BADGE[fee.status];
                   return (
-                    <tr key={fee.id} className="border-t border-line">
-                      <td className="px-4 py-3 font-semibold">
+                    <tr key={fee.id} className={RESPONSIVE_ROW}>
+                      <td
+                        className={cn(RESPONSIVE_CELL, "font-semibold")}
+                        data-label="Fee per ticket"
+                      >
                         {formatMoney(fee.feeAmount, { fixed: true })}
                       </td>
-                      <td className="px-4 py-3">
+                      <td
+                        className={RESPONSIVE_CELL}
+                        data-label="Effective from"
+                      >
                         {formatFeeStart(fee.effectiveFrom)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className={RESPONSIVE_CELL} data-label="Status">
                         <Badge tone={badge.tone}>{badge.label}</Badge>
                       </td>
-                      <td className="px-4 py-3">{fee.createdByName ?? "—"}</td>
-                      <td className="px-4 py-3 text-muted">
+                      <td className={RESPONSIVE_CELL} data-label="Set by">
+                        {fee.createdByName ?? "—"}
+                      </td>
+                      <td
+                        className={cn(RESPONSIVE_CELL, "text-muted")}
+                        data-label="Recorded"
+                      >
                         {formatFeeRecorded(fee.createdAt)}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className={cn(RESPONSIVE_CELL, "md:text-right")}>
                         {fee.status === "scheduled" && (
                           <button
                             type="button"
