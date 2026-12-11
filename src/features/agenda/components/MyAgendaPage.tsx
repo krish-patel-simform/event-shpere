@@ -3,6 +3,7 @@
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { showsStoredCopy } from "@/src/core/api-client/network-error";
 import { useIsOffline } from "@/src/core/network/use-is-offline";
 import { Alert, Button, buttonStyles } from "@/src/core/ui";
 import { GoogleCalendarSection } from "../../calendar";
@@ -94,7 +95,10 @@ export function MyAgendaPage({
 
       {agenda.isPending ? (
         <AgendaSkeleton />
-      ) : agenda.isError ? (
+      ) : agenda.data === undefined ||
+        (agenda.isError && !showsStoredCopy(agenda)) ? (
+        // No data, or a failed refresh that is not just "no connection" (a 500, a 403...): show the
+        // error. With no connection the copy kept on the device is shown instead (see below).
         <AgendaError onRetry={() => void agenda.refetch()} />
       ) : (
         <MyAgendaView

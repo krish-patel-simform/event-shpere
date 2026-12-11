@@ -1,6 +1,10 @@
 /** @jest-environment jsdom */
 import { ApiError } from "../base-api.service";
-import { isNetworkError, isOfflineFailure } from "../network-error";
+import {
+  isNetworkError,
+  isOfflineFailure,
+  showsStoredCopy,
+} from "../network-error";
 
 const NETWORK = new ApiError(0, "NETWORK_ERROR", "Could not reach the server.");
 
@@ -32,6 +36,29 @@ describe("isNetworkError", () => {
       expect(isNetworkError(error)).toBe(false);
     },
   );
+});
+
+describe("showsStoredCopy", () => {
+  it("is true only for data that could not be refreshed for lack of a connection", () => {
+    expect(showsStoredCopy({ data: [1], error: NETWORK })).toBe(true);
+  });
+
+  it.each([
+    ["a 500", new ApiError(500, "INTERNAL_ERROR", "Boom")],
+    ["a 403", new ApiError(403, "FORBIDDEN", "No")],
+    ["a 401 (the session ended)", new ApiError(401, "UNAUTHENTICATED", "No")],
+    ["a plain Error", new Error("x")],
+    ["no error", null],
+  ])(
+    "is false when the refresh failed with %s: that is shown",
+    (_name, error) => {
+      expect(showsStoredCopy({ data: [1], error })).toBe(false);
+    },
+  );
+
+  it("is false when there is nothing stored to show", () => {
+    expect(showsStoredCopy({ data: undefined, error: NETWORK })).toBe(false);
+  });
 });
 
 describe("isOfflineFailure", () => {

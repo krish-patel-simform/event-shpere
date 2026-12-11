@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { registrationApiService } from "../../api/registration-api.service";
+import { registrationQueryKeys } from "../../hooks/registration-cache";
 import type { MyTicketDto } from "../../schemas/registrations.schemas";
 import { MyTickets } from "../MyTickets";
 
@@ -284,6 +285,61 @@ describe("MyTickets: empty and failed", () => {
     expect(
       await screen.findByRole("link", { name: "Event 1" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("MyTickets: a stored copy and a failed refresh", () => {
+  // What a copy restored from the device looks like: the first page of upcoming tickets, old, so
+  // the page asks again as it opens.
+  const storedKey = registrationQueryKeys.ticketList({
+    when: "upcoming",
+    status: "all",
+    page: 1,
+    pageSize: 10,
+  });
+
+  function renderWithStoredCopy() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(storedKey, page([ticket()]), {
+      updatedAt: Date.now() - 24 * 60 * 60 * 1000,
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MyTickets />
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+
+  it("with no connection, keeps showing the stored tickets (not an error)", async () => {
+    api.listMyTickets.mockRejectedValue(
+      new ApiError(0, "NETWORK_ERROR", "No connection"),
+    );
+    const client = renderWithStoredCopy();
+
+    await waitFor(() =>
+      expect(client.getQueryState(storedKey)?.status).toBe("error"),
+    );
+    expect(screen.getByRole("link", { name: "Event 1" })).toBeInTheDocument();
+    expect(
+      screen.queryByText("We couldn't load your tickets"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("when the server refuses the refresh (a 500), shows the error instead of the old copy", async () => {
+    api.listMyTickets.mockRejectedValue(
+      new ApiError(500, "INTERNAL_ERROR", "Server error"),
+    );
+    renderWithStoredCopy();
+
+    expect(
+      await screen.findByText("We couldn't load your tickets"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Event 1" }),
+    ).not.toBeInTheDocument();
   });
 });
 

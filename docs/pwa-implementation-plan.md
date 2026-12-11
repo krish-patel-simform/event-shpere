@@ -839,6 +839,14 @@ encrypted (a ticket code is readable by whoever can use the unlocked, signed-in 
   a link click. A link click offline is still a full page load (Next falls back to a browser
   navigation when the page-data request fails; `sw-routes.ts` rule 6 keeps those requests network-only
   on purpose), but it now takes about 0.2 s.
+- **Stored copy after a reload offline (2026-12-11).** Two causes, two fixes. (1) React Query starts as
+  "online" and learns otherwise only from a browser `online`/`offline` event, so a page opened offline
+  sent requests that failed, and the later `online` event (online to online) refetched nothing.
+  `QueryProvider` now starts `onlineManager` from `navigator.onLine` when the client is made: offline,
+  queries pause; on reconnect every stale active query refetches by itself. (2) My agenda and My
+  tickets showed their error whenever `isError`, although a failed refresh keeps the stored data. They
+  now keep the data only for a NETWORK error (`showsStoredCopy` in `network-error.ts`); a 500 or 403
+  while online still shows the error. Tests: provider start state and reconnect, helper, both pages.
 - **Open (not verified in a real browser):** (1) after the last fix (`askMeOnceWithoutRetry`) the offline
   notice and the disabled Log out in real Chrome: before the fix they appeared too late (about 6 s);
   unit and shell tests pass. (2) An attendee's agenda and tickets and the A then B switch: the only

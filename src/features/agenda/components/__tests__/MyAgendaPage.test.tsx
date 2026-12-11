@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { ApiError } from "@/src/core/api-client/base-api.service";
 import { agendaApiService } from "../../api/agenda-api.service";
 import { agendaQueryKeys } from "../../hooks/agenda-cache";
 import { agendaSessions, ist, NOW, session } from "../../__fixtures__/agenda";
@@ -531,7 +532,9 @@ describe("MyAgendaPage: reading and changing through the API", () => {
 
   it("offline, shows the agenda it holds and the time it was REALLY fetched (a stored copy is not new)", async () => {
     // What a restored copy looks like: data from 1 Dec, and no answer from the server now.
-    api.listAgenda.mockRejectedValue(new Error("offline"));
+    api.listAgenda.mockRejectedValue(
+      new ApiError(0, "NETWORK_ERROR", "No connection"),
+    );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -549,13 +552,44 @@ describe("MyAgendaPage: reading and changing through the API", () => {
         </QueryClientProvider>,
       );
 
-      expect(await screen.findByText("Talk a")).toBeInTheDocument();
+      // The refresh really failed (the copy is stale, so it was asked for), and the copy stays.
+      await waitFor(() =>
+        expect(queryClient.getQueryState(agendaQueryKeys.mine)?.status).toBe(
+          "error",
+        ),
+      );
+      expect(screen.getByText("Talk a")).toBeInTheDocument();
+      expect(
+        screen.queryByText("We could not load your agenda"),
+      ).not.toBeInTheDocument();
       expect(
         screen.getByText(/Showing your agenda saved Tue 1 Dec 2026, 10:30\./),
       ).toBeInTheDocument();
     } finally {
       Reflect.deleteProperty(navigator, "onLine");
     }
+  });
+
+  it("online, a refresh the server REFUSES shows the error, not the old copy (only 'no connection' falls back)", async () => {
+    api.listAgenda.mockRejectedValue(
+      new ApiError(500, "INTERNAL_ERROR", "Server error"),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(agendaQueryKeys.mine, [dto("a")], {
+      updatedAt: Date.parse("2026-12-01T05:00:00.000Z"),
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MyAgendaPage links={links} onExport={jest.fn()} />
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByText("We could not load your agenda"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Talk a")).not.toBeInTheDocument();
   });
 
   it("shows an error with Try again, and reads again on it", async () => {

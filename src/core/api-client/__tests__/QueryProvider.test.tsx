@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { onlineManager, useMutation, useQuery } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../base-api.service";
@@ -50,6 +50,55 @@ describe("QueryProvider retry rule", () => {
     const queryFn = run(new ApiError(0, "NETWORK_ERROR", "Offline"));
 
     await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(3));
+  });
+});
+
+describe("QueryProvider online state", () => {
+  function setBrowserOnline(value: boolean) {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value });
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "onLine");
+    onlineManager.setOnline(true);
+  });
+
+  function Reader({ queryFn }: { queryFn: () => Promise<string> }) {
+    const { data, fetchStatus } = useQuery({ queryKey: ["reader"], queryFn });
+    return <p>{data ?? fetchStatus}</p>;
+  }
+
+  it("starts from the browser's flag: a page opened offline pauses its queries instead of failing them", async () => {
+    setBrowserOnline(false);
+    const queryFn = jest.fn().mockResolvedValue("events");
+
+    render(
+      <QueryProvider>
+        <Reader queryFn={queryFn} />
+      </QueryProvider>,
+    );
+
+    await screen.findByText("paused");
+    expect(queryFn).not.toHaveBeenCalled();
+  });
+
+  it("asks again when the connection comes back, although the page was opened offline", async () => {
+    // Without the start-up sync the `online` event would be online to online: no change, no refetch.
+    setBrowserOnline(false);
+    const queryFn = jest.fn().mockResolvedValue("events");
+    render(
+      <QueryProvider>
+        <Reader queryFn={queryFn} />
+      </QueryProvider>,
+    );
+    await screen.findByText("paused");
+
+    setBrowserOnline(true);
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    await screen.findByText("events");
+    expect(queryFn).toHaveBeenCalledTimes(1);
   });
 });
 
