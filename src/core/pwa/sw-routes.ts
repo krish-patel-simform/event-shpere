@@ -86,9 +86,9 @@ export const WARM_UP_PAGES: readonly string[] = [
 ];
 
 export const WARM_UP_DATA: readonly string[] = [
-  "/api/events?page=1&pageSize=12&when=upcoming&sort=soonest",
-  "/api/venues?page=1&pageSize=12&status=active&sort=name",
-  "/api/speakers?page=1&pageSize=12",
+  "/api/events?page=1&pageSize=10&when=upcoming&sort=soonest",
+  "/api/venues?page=1&pageSize=10&status=active&sort=name",
+  "/api/speakers?page=1&pageSize=10",
 ];
 
 function withoutTrailingSlash(pathname: string): string {

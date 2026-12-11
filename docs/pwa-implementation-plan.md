@@ -700,6 +700,12 @@ data. No API or schema change (the user ruled that out).
   and the worker cannot see who is signed in. A copy saved from an admin's answer could be shown,
   OFFLINE only, to another person on the same browser. Closed by Phase 6 (clear this copy when the
   session ends) or by a public-only variant of the routes (rejected for now: no API change).
+- **Page size 10 (2026-12-11, user decision):** the three pages ask for 10 items (`PAGE_SIZE = 10` in
+  `EventBrowse`, `VenueDirectory`, `SpeakerDirectory`) and `WARM_UP_DATA` says `pageSize=10`. Change
+  them together: `warm-up-urls.test.tsx` fails when they differ. The pagination bar works with any size
+  (`TablePagination` has no size picker; the shared `NumberedPagination` offers 10, 25, 50 with 10 first).
+  Server defaults, only used when a client sends no `pageSize` (ours always does): venues 10, speakers 5,
+  events 12.
 - The runtime rule is NetworkFirst, not cache-first: online you always get the server's newest answer;
   the saved copy is only the backup. Lists not opened for a while keep the install-time copy until the
   next visit or the next worker version (copies expire after 7 days).
@@ -798,6 +804,15 @@ encrypted (a ticket code is readable by whoever can use the unlocked, signed-in 
   with the server killed `/my-agenda` opens from the saved copy as the remembered person (Log out
   present, no Log in); logging out through the UI wipes IndexedDB, leaves the page without a reload, and
   the public lists are saved again.
+- **Skeleton after a reload with no connection (2026-12-11, measured in Chrome with the server
+  killed).** Browser says offline (`navigator.onLine` false): content after 0.16 s, already fast.
+  Browser says ONLINE with a dead server: 3.2 s of skeleton, from `/api/auth/me` being retried after
+  1 s and then 2 s. `useMe` now has `retry: retryMe`: a network failure is not retried (a 5xx and every
+  other error keep the usual rule); the shell recovers by polling every 5 s and by restoring the
+  remembered person from the device. After the change: content after 0.15 s on reload and 0.21 s after
+  a link click. A link click offline is still a full page load (Next falls back to a browser
+  navigation when the page-data request fails; `sw-routes.ts` rule 6 keeps those requests network-only
+  on purpose), but it now takes about 0.2 s.
 - **Open (not verified in a real browser):** (1) after the last fix (`askMeOnceWithoutRetry`) the offline
   notice and the disabled Log out in real Chrome: before the fix they appeared too late (about 6 s);
   unit and shell tests pass. (2) An attendee's agenda and tickets and the A then B switch: the only

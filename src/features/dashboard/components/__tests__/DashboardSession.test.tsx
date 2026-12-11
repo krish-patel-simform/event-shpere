@@ -49,7 +49,9 @@ const NETWORK_ERROR = new ApiError(
 
 function renderSession() {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    // useMe keeps the app's usual retry for a server error (2 more tries); the wait is removed
+    // here so the test does not sit through it.
+    defaultOptions: { queries: { retry: false, retryDelay: 0 } },
   });
   render(
     <QueryClientProvider client={client}>
@@ -465,16 +467,19 @@ describe("DashboardSession", () => {
   });
 
   it("'Try again' loads the user again and then shows the page", async () => {
-    getMe.mockRejectedValueOnce(
-      new ApiError(500, "INTERNAL_ERROR", "Something went wrong"),
-    );
+    // The first try and the usual two retries of a server error all fail; the click is the fourth.
+    for (let i = 0; i < 3; i++) {
+      getMe.mockRejectedValueOnce(
+        new ApiError(500, "INTERNAL_ERROR", "Something went wrong"),
+      );
+    }
     renderSession();
     await userEvent.click(
       await screen.findByRole("button", { name: "Try again" }),
     );
 
     expect(await screen.findByText("Page content")).toBeInTheDocument();
-    expect(getMe).toHaveBeenCalledTimes(2);
+    expect(getMe).toHaveBeenCalledTimes(4);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

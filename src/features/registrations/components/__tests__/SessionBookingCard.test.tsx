@@ -129,7 +129,8 @@ function Providers({ children }: { children: ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { retry: false },
+          // useMe keeps the app's usual retry for a server error; its wait is removed here.
+          queries: { retry: false, retryDelay: 0 },
           mutations: { retry: false },
         },
       }),

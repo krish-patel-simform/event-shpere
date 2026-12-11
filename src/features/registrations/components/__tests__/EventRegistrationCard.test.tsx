@@ -105,7 +105,11 @@ const account = (
 
 function renderCard(eventOverrides: Partial<RegistrationCardEvent> = {}) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    // useMe keeps the app's usual retry for a server error; its wait is removed so tests are fast.
+    defaultOptions: {
+      queries: { retry: false, retryDelay: 0 },
+      mutations: { retry: false },
+    },
   });
   return render(
     <QueryClientProvider client={client}>
@@ -166,7 +170,10 @@ describe("EventRegistrationCard: who is looking", () => {
   );
 
   it("says the account could not be checked (a 500, not a 401) and can try again", async () => {
-    getMe.mockRejectedValueOnce(new ApiError(500, "INTERNAL", "boom"));
+    // The first try and the usual two retries of a server error all fail.
+    for (let i = 0; i < 3; i++) {
+      getMe.mockRejectedValueOnce(new ApiError(500, "INTERNAL", "boom"));
+    }
     renderCard();
 
     await screen.findByText("We couldn't check your account");
