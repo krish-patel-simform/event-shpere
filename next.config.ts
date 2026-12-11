@@ -41,8 +41,24 @@ const securityHeaders = [
   { key: "Content-Security-Policy-Report-Only", value: contentSecurityPolicy },
 ];
 
+// Link-preview crawlers do not run JavaScript, so the Open Graph tags of an event page (made by
+// generateMetadata) must be in the <head> of the first HTML they get. For an ordinary browser
+// Next streams those tags in after the page (faster); for the user agents below it WAITS for them
+// and sends them in the <head>. Setting this option REPLACES Next's built-in list, so the first
+// line is a copy of that list (next 16.4.6, shared/lib/router/utils/html-bots): re-check it after
+// a Next upgrade. The second line adds the preview bots it does not have, and curl/wget so the
+// tags can be checked from a terminal: curl -s http://localhost:3000/events/<slug> | grep og:
+const htmlLimitedBots = new RegExp(
+  [
+    "[\\w-]+-Google|Google-[\\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight",
+    "TelegramBot|Pinterest|Mastodon|Viber|Signal|Embedly|Iframely|opengraph|curl|Wget",
+  ].join("|"),
+  "i",
+);
+
 const nextConfig: NextConfig = {
   /* config options here */
+  htmlLimitedBots,
   // Do not tell everyone which framework this is (the X-Powered-By header).
   poweredByHeader: false,
   async headers() {

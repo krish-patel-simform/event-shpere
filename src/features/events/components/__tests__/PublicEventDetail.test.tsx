@@ -377,6 +377,60 @@ describe("the schedule and speakers", () => {
   });
 });
 
+describe("PublicEventDetail: starting from what the server loaded", () => {
+  // staleTime 60 s = the app's own client, so initial data counts as fresh.
+  const withServerCopy = (initialEvent?: PublicEventDetailDto) =>
+    renderWithClient(
+      <PublicEventDetail slug="summit" initialEvent={initialEvent} />,
+      { staleTime: 60_000 },
+    );
+
+  it("shows the event at once, with no skeleton and no API call", () => {
+    withServerCopy(detail());
+
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Product Engineering Summit 2026",
+      }),
+    ).toBeInTheDocument();
+    expect(api.getPublic).not.toHaveBeenCalled();
+  });
+
+  it("records the event as recently viewed, like a fetched one", () => {
+    localStorage.clear();
+    withServerCopy(detail());
+
+    expect(parseRecentEvents(localStorage.getItem(RECENT_EVENTS_KEY))).toEqual([
+      expect.objectContaining({ slug: "product-engineering-summit-2026" }),
+    ]);
+    localStorage.clear();
+  });
+
+  it("asks the API when the server had no public event (a draft or a failure)", async () => {
+    api.getPublic.mockRejectedValue(
+      new ApiError(404, "NOT_FOUND", "No such event"),
+    );
+    withServerCopy(undefined);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "We couldn't find that event",
+      }),
+    ).toBeInTheDocument();
+    expect(api.getPublic).toHaveBeenCalledWith("summit");
+  });
+
+  it("asks the API when the server could not load it but the event exists", async () => {
+    withServerCopy(undefined);
+
+    expect(
+      await screen.findByRole("heading", { level: 1 }),
+    ).toBeInTheDocument();
+    expect(api.getPublic).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("PublicEventDetail: not found, error", () => {
   it("says so for an unknown or draft event, with a way back", async () => {
     api.getPublic.mockRejectedValue(

@@ -52,6 +52,8 @@ export {
   paragraphs,
   PUBLIC_SESSION_TYPE_LABELS,
 } from "./utils/public-event-display";
+// The title, description and facts of a shared event: the share card route uses them too.
+export { eventFacts, eventShareText } from "./utils/event-share-text";
 export {
   FEW_SEATS_LEFT,
   formatEventDates,

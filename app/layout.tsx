@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { Suspense } from "react";
+import { env } from "@/src/config/env";
 import { QueryProvider } from "@/src/core/api-client/QueryProvider";
 import { OfflinePageSaver } from "@/src/core/pwa/OfflinePageSaver";
 import { PWA_BAR_COLORS } from "@/src/core/pwa/pwa-colors";
@@ -27,6 +28,10 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
+  // The public address of the app. Link previews (og:image, og:url, the canonical link) need
+  // ABSOLUTE URLs: with this, a page can give "/events/my-event" and Next adds the origin.
+  // Set APP_URL in production (it is the same value the emails use for their links).
+  metadataBase: new URL(env.APP_URL),
   title: { default: "EventSphere", template: "%s · EventSphere" },
   description:
     "Plan, run and attend events in one place: registrations, schedules, live polls and updates.",
