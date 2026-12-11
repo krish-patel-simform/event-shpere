@@ -26,6 +26,7 @@ import {
   getCachePolicy,
   type CachePolicy,
 } from "../src/core/pwa/sw-routes";
+import { refreshSavedPages } from "../src/core/pwa/refresh-saved-pages";
 import { warmUpPublicLists } from "../src/core/pwa/warm-up";
 
 declare global {
@@ -107,7 +108,8 @@ const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
 
   // A new version waits until the tabs of the old one are closed, so a page is never switched to
-  // new files while it is in use. (Phase 7 adds a "New version available: Refresh" button.)
+  // new files while it is in use. UpdatePrompt (core/pwa) offers "Refresh", which sends the
+  // SKIP_WAITING message Serwist listens for.
   skipWaiting: false,
   // The FIRST install controls the page that is already open, so offline works without a reload.
   clientsClaim: true,
@@ -153,4 +155,11 @@ serwist.addEventListeners();
 // and gives up on a slow server (see warm-up.ts).
 self.addEventListener("install", (event) => {
   event.waitUntil(warmUpPublicLists());
+});
+
+// When a NEW version takes over, the pages saved by the old one still name the old version's script
+// files, which are removed with its precache. Fetch them again so they work offline with the new
+// files (see refresh-saved-pages.ts). On the first install nothing is saved, so this does nothing.
+self.addEventListener("activate", (event) => {
+  event.waitUntil(refreshSavedPages());
 });

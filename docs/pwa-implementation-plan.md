@@ -24,7 +24,7 @@ list. This table is the one place to see what is finished and what is running.
 | 4     | Runtime caching rules                | PWA-3, 4, 5  | **Done**        | 2026-12-10 |
 | 5     | Offline experience                   | PWA-2, ERR-3 | **Done**        | 2026-12-10 |
 | 6     | Personal offline data, logout safety | PWA-4, PWA-2 | **In progress** | 2026-12-11 |
-| 7     | Updates                              | PWA-7        | Todo            |            |
+| 7     | Updates                              | PWA-7        | **Done**        | 2026-12-11 |
 | 8     | Test, audit, document                | all          | Todo            |            |
 
 Statuses: `Todo` · `In progress` · `Done` · `Blocked` (write the reason in the phase section).
@@ -833,6 +833,44 @@ change in `app/sw.ts` (wait for a message before taking over; do **not** surpris
 the middle of a form) · tests.
 
 **Done when:** deploy a change, the open tab shows the prompt, Refresh loads the new build.
+
+**As built (2026-12-11, status `Done`)**
+
+Decisions: **D10** one reload, only after the user clicks Refresh (a deliberate exception to "never
+reload the page": new script files cannot be loaded any other way); **D11** changed from the
+explanation: saved pages are **fetched again** when a new version activates instead of deleted
+(deleting would leave the user with nothing offline, and would race with the install-time warm-up);
+**D12** a small bar at the bottom, not a modal.
+
+- `src/core/pwa/useUpdateAvailable.ts`: reads `useSerwist()`. `waiting` (a new version installed and
+  waiting) makes `updateReady` true; a page opened after the browser installed it is covered by a
+  `getRegistration()` check (the event may have fired before the page listened), only when something
+  already controls the page, so a first install never shows it. `applyUpdate` sends SKIP_WAITING
+  (`messageSkipWaiting`) and reloads ONCE, only when the new version reports `controlling`
+  (`isUpdate` true). If another tab applied it, this tab (old files under the new version) is offered
+  Refresh too, and Refresh then just reloads. "Later" hides it until the next new version. It asks
+  `serwist.update()` every hour and when the tab becomes visible (a tab left open for days never
+  navigates, and a browser looks for a new `sw.js` only when it navigates or about once a day), not
+  while offline. If the version never takes over, the button works again after 8 s. Without a worker
+  (`pnpm dev`) `serwist` is null and nothing happens.
+- `src/core/pwa/UpdatePrompt.tsx`, mounted in `app/layout.tsx` inside the worker provider: an info
+  `Alert` (role status, polite, takes no focus) with Refresh and Later. Never reloads by itself.
+- `src/core/pwa/refresh-saved-pages.ts` + an `activate` listener in `app/sw.ts`: every saved page is
+  fetched again from the server (`cache: "reload"`); only a 200 replaces a copy, a failure keeps the old
+  one; only pages the worker may save. Why: a saved page names the OLD build's script files, which are
+  removed with the old precache, so offline it would break until revisited online.
+- Tests: hook (fake Serwist: first install, waiting, already waiting, apply, reload once, takeover
+  timeout, other tab, Later, hourly and on-focus checks, offline, cleanup), prompt, refresh. Each guard was
+  checked to FAIL when removed. 610 suites, 8,988 tests pass.
+- Verified in Chrome (`next start`; "a deploy" = one comment line added to the generated, git-ignored
+  `public/sw.js`): no prompt on a first install; after the new version installs the prompt shows and the
+  page does NOT reload by itself (checked 3 s later); Later hides it and a re-check of the same version
+  keeps it hidden; a page opened while a version waits shows it; Refresh causes exactly one real reload,
+  no prompt afterwards, the new worker is active; a second tab says "updated in another tab"; a saved
+  page that was never visited again (`/venues`) was refetched at activation (its `Date` moved forward).
+- **Not verified:** a real deploy. On Vercel, `public/sw.js` is written AFTER `next build`: check that it
+  is served (and not cached) there. That is the Phase 3 open item, and it matters most here: if the new
+  `sw.js` is not served, updates never reach anyone.
 
 ---
 

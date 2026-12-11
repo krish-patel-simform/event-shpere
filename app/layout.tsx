@@ -5,6 +5,7 @@ import { QueryProvider } from "@/src/core/api-client/QueryProvider";
 import { OfflinePageSaver } from "@/src/core/pwa/OfflinePageSaver";
 import { PWA_BAR_COLORS } from "@/src/core/pwa/pwa-colors";
 import { ServiceWorkerProvider } from "@/src/core/pwa/ServiceWorkerProvider";
+import { UpdatePrompt } from "@/src/core/pwa/UpdatePrompt";
 import { THEME_INIT_SCRIPT } from "@/src/core/theme/theme";
 import { StoreProvider } from "@/src/redux/StoreProvider";
 import "./globals.css";
@@ -72,6 +73,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <OfflinePageSaver />
               </Suspense>
             </QueryProvider>
+            {/* Needs the service worker provider (it reads the registered worker), nothing else. */}
+            <UpdatePrompt />
           </StoreProvider>
         </ServiceWorkerProvider>
         <SpeedInsights />
