@@ -59,7 +59,7 @@ const SAMPLE: PublicEventListItemDto[] = [
 
 const page = (items: PublicEventListItemDto[], total = items.length) => ({
   items,
-  meta: { page: 1, pageSize: 12, total },
+  meta: { page: 1, pageSize: 10, total },
 });
 
 const lastParams = () => api.listPublic.mock.calls.at(-1)?.[0];
@@ -89,7 +89,7 @@ describe("EventBrowse", () => {
       when: "upcoming",
       sort: "soonest",
       page: 1,
-      pageSize: 12,
+      pageSize: 10,
     });
   });
 

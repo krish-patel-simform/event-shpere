@@ -16,5 +16,8 @@ export function useGetPublicEventList(params: ListPublicEventsParams) {
   return useQuery({
     queryKey: eventQueryKeys.publicList(params),
     queryFn: () => eventApiService.listPublic(params),
+    // Public data may be answered by the service worker's saved copy even when the browser says it
+    // is offline (see useGetPublicEvent).
+    networkMode: "offlineFirst",
   });
 }

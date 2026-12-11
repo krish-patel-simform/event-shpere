@@ -11,6 +11,8 @@ import {
   Logo,
   ThemeToggle,
 } from "@/src/core/ui";
+import { OfflineBanner } from "@/src/core/network/OfflineBanner";
+import { InstallButton } from "@/src/core/pwa/InstallButton";
 import { AUTH_ROUTES } from "@/src/features/auth";
 import { SidebarNav } from "./SidebarNav";
 
@@ -31,13 +33,15 @@ type LogoutProps = {
 
 function SidebarContent({
   user,
+  isOffline,
   onNavigate,
   onLogout,
   isLoggingOut,
-}: { user: DashboardUser | null; onNavigate?: () => void } & Pick<
-  LogoutProps,
-  "onLogout" | "isLoggingOut"
->) {
+}: {
+  user: DashboardUser | null;
+  isOffline: boolean;
+  onNavigate?: () => void;
+} & Pick<LogoutProps, "onLogout" | "isLoggingOut">) {
   return (
     <div className="flex h-full flex-col gap-6 p-4">
       <Link href="/dashboard" onClick={onNavigate} className="px-1">
@@ -56,16 +60,19 @@ function SidebarContent({
           <button
             type="button"
             onClick={onLogout}
-            disabled={isLoggingOut}
+            // Logging out ends the session on the SERVER; offline it would fail and leave the
+            // person signed in on a device they believe they left. Better to say so.
+            disabled={isLoggingOut || isOffline}
             aria-busy={isLoggingOut || undefined}
             aria-label="Log out"
-            title="Log out"
+            title={isOffline ? "Logging out needs a connection" : "Log out"}
             className="rounded-md p-2 text-muted hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-60"
           >
             <LogOut aria-hidden="true" className="size-4" />
           </button>
         </div>
-      ) : (
+      ) : isOffline ? null : (
+        // Offline and nobody known: Log in / Sign up would only fail. The notice says why.
         <div className="flex gap-2 border-t border-line pt-4">
           <Link
             href={AUTH_ROUTES.login}
@@ -94,12 +101,18 @@ function SidebarContent({
  */
 export function DashboardShell({
   user,
+  isOffline = false,
   onLogout,
   isLoggingOut,
   logoutFailed,
   children,
 }: {
   user: DashboardUser | null;
+  /**
+   * The user could not be loaded because there is no network. The page is shown (it may come from
+   * the service worker's saved copies) with a notice, and without Log in / Sign up, which would only fail.
+   */
+  isOffline?: boolean;
   children: ReactNode;
 } & LogoutProps) {
   // The drawer is a native <dialog>: the browser gives it a focus trap and the Escape key.
@@ -111,6 +124,7 @@ export function DashboardShell({
         <div className="sticky top-0 h-dvh">
           <SidebarContent
             user={user}
+            isOffline={isOffline}
             onLogout={onLogout}
             isLoggingOut={isLoggingOut}
           />
@@ -136,6 +150,7 @@ export function DashboardShell({
         </button>
         <SidebarContent
           user={user}
+          isOffline={isOffline}
           onNavigate={() => drawer.current?.close()}
           onLogout={onLogout}
           isLoggingOut={isLoggingOut}
@@ -143,7 +158,8 @@ export function DashboardShell({
       </dialog>
 
       <div className="flex min-h-dvh min-w-0 flex-col">
-        <header className="flex h-16 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
+        {/* Sticky: the top bar stays in view while the page scrolls under it. */}
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
           <button
             type="button"
             onClick={() => drawer.current?.showModal()}
@@ -172,6 +188,7 @@ export function DashboardShell({
           </form>
 
           <div className="ml-auto flex items-center gap-3">
+            <InstallButton />
             <ThemeToggle />
             {user ? (
               <>
@@ -184,7 +201,7 @@ export function DashboardShell({
                 </Link>
                 <Avatar name={user.name} />
               </>
-            ) : (
+            ) : isOffline ? null : (
               <Link
                 href={AUTH_ROUTES.login}
                 className={cn(buttonStyles(), "hidden sm:inline-flex")}
@@ -196,6 +213,9 @@ export function DashboardShell({
         </header>
 
         <main className="flex-1 bg-canvas px-4 py-6 sm:px-8 sm:py-8">
+          {/* The shell's own `isOffline` prop is used for the menus; the banner reads the shared
+              fact (DashboardSession provides it), which is the same one. */}
+          <OfflineBanner className="mx-auto mb-5 max-w-4xl" />
           {logoutFailed && (
             <Alert
               tone="error"

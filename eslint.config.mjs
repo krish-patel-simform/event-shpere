@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // The test coverage report is generated (and gitignored): it is not our code.
     "coverage/**",
+    // The service worker bundle written by `serwist build` (minified, generated from app/sw.ts).
+    "public/sw.js",
   ]),
 ]);
 

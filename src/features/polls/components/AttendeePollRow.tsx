@@ -22,7 +22,8 @@ export function AttendeePollRow({ poll }: { poll: PollDto }) {
   const open = poll.status === "open";
   const when =
     open && poll.openedAt
-      ? `Opened ${formatTime(poll.openedAt)}`
+      ? // On an open poll `closedAt` is the planned closing time.
+        `Opened ${formatTime(poll.openedAt)}${poll.closedAt ? ` · closes ${formatTime(poll.closedAt)}` : ""}`
       : poll.closedAt
         ? `Closed ${formatTime(poll.closedAt)}`
         : null;

@@ -4,7 +4,6 @@ import {
   countByStatus,
   editScope,
   filterPolls,
-  findOpenPoll,
   mostPicked,
   participation,
   pollTimeline,
@@ -42,9 +41,17 @@ describe("filters and counts", () => {
     ]);
   });
 
-  it("finds the one open poll of the session, or none", () => {
-    expect(findOpenPoll(polls)?.id).toBe("sp-rendering");
-    expect(findOpenPoll([draft, closed])).toBeUndefined();
+  it("lists every open poll first when a session has several", () => {
+    const second = {
+      ...open,
+      id: "sp-second",
+      createdAt: "2026-12-03T06:00:00.000Z",
+    };
+
+    expect(
+      filterPolls([closed, second, draft, open], "open").map((poll) => poll.id),
+    ).toEqual(["sp-second", "sp-rendering"]);
+    expect(countByStatus([open, second, draft]).open).toBe(2);
   });
 });
 
@@ -74,6 +81,15 @@ describe("numbers", () => {
     expect(pollTimeline(draft, "UTC")).toBe("Not opened yet");
     expect(pollTimeline(open, "UTC")).toBe("Opened 04:42");
     expect(pollTimeline(closed, "UTC")).toBe("Opened 04:33 · closed 04:37");
+  });
+
+  it("says 'closes' for an open poll with a planned closing time, 'closed' once it is closed", () => {
+    const planned = { ...open, closedAt: "2026-12-04T05:00:00.000Z" };
+
+    expect(pollTimeline(planned, "UTC")).toBe("Opened 04:42 · closes 05:00");
+    expect(pollTimeline({ ...planned, status: "closed" }, "UTC")).toBe(
+      "Opened 04:42 · closed 05:00",
+    );
   });
 });
 

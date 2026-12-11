@@ -16,6 +16,7 @@ import {
 import { EventRegistrationCard } from "@/src/features/registrations";
 import { speakerHref, SPEAKER_ROUTES } from "@/src/features/speakers";
 import { useGetPublicEvent } from "../hooks/useGetPublicEvent";
+import { useRecordRecentEvent } from "../hooks/useRecordRecentEvent";
 import { EVENT_ROUTES } from "../routes";
 import type { PublicEventDetailDto } from "../schemas/event-public.schemas";
 import {
@@ -339,6 +340,8 @@ function EventDetail({ event }: { event: PublicEventDetailDto }) {
  */
 export function PublicEventDetail({ slug }: { slug: string }) {
   const event = useGetPublicEvent(slug);
+  // Before the early returns (hooks keep their order). An event that failed to load has no data.
+  useRecordRecentEvent(event.data);
 
   if (event.isPending) return <PublicEventDetailSkeleton />;
 

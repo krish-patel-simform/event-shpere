@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useIsOffline } from "@/src/core/network/use-is-offline";
 import { useConnectGoogleCalendar } from "../hooks/useConnectGoogleCalendar";
 import { useDisconnectGoogleCalendar } from "../hooks/useDisconnectGoogleCalendar";
 import { useGetCalendarStatus } from "../hooks/useGetCalendarStatus";
@@ -20,6 +21,8 @@ import {
  */
 export function GoogleCalendarSection() {
   const status = useGetCalendarStatus();
+  // The same fact as the offline banner and the disabled buttons elsewhere.
+  const offline = useIsOffline();
   const connect = useConnectGoogleCalendar();
   const sync = useSyncAgendaToGoogle();
   const remove = useRemoveGoogleCalendarEvents();
@@ -62,6 +65,7 @@ export function GoogleCalendarSection() {
       status={status.data}
       isLoading={status.isPending}
       loadFailed={status.isError}
+      offline={offline}
       onRetry={() => void status.refetch()}
       returned={returnedSeen ? null : returnedFromGoogle}
       busy={busy}

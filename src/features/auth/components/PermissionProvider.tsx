@@ -14,6 +14,12 @@ export type PermissionContextValue = {
   isLoading: boolean;
   /** GET /api/auth/me answered 401: nobody is signed in. False while loading and after other errors. */
   isGuest: boolean;
+  /**
+   * GET /api/auth/me failed for a reason other than 401 (no network, a server error) and there is
+   * no user in the cache: we cannot tell who is here. Nobody is treated as signed in, and there
+   * are no permissions. (After a failed refetch the cached user is kept, so this stays false.)
+   */
+  isSessionUnknown: boolean;
   hasPermission: (code: PermissionCode) => boolean;
   hasAnyPermission: (codes: readonly PermissionCode[]) => boolean;
   hasAllPermissions: (codes: readonly PermissionCode[]) => boolean;
@@ -32,6 +38,7 @@ export const PermissionContext = createContext<
 export function PermissionProvider({ children }: { children: ReactNode }) {
   const { data: me, isPending, error } = useMe({ refetchOnMount: false });
   const isGuest = error?.status === 401;
+  const isSessionUnknown = !isPending && !isGuest && !me;
 
   // No user (loading, failed, guest) = empty set, so every check is false. A refetch that ends
   // in 401 (session expired) keeps the old `me` in the cache, so a guest must ignore it.
@@ -46,12 +53,13 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
     () => ({
       isLoading: isPending,
       isGuest,
+      isSessionUnknown,
       hasPermission: (code) => hasPermissionCode(permissionCodes, code),
       hasAnyPermission: (codes) => hasAnyPermissionCode(permissionCodes, codes),
       hasAllPermissions: (codes) =>
         hasAllPermissionCodes(permissionCodes, codes),
     }),
-    [isPending, isGuest, permissionCodes],
+    [isPending, isGuest, isSessionUnknown, permissionCodes],
   );
 
   return (

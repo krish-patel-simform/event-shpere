@@ -118,6 +118,15 @@ describe("registrationCardState", () => {
       expect(stateOf({ viewer: "unknown" })).toEqual({ kind: "account_error" });
     });
 
+    it("tells an unknown account that an ended event has ended, instead of an account error", () => {
+      expect(
+        stateOf({
+          viewer: "unknown",
+          now: new Date("2026-12-06T00:00:00.000Z"),
+        }),
+      ).toEqual({ kind: "event_ended" });
+    });
+
     it("asks a guest to sign in", () => {
       expect(stateOf({ viewer: "guest" })).toEqual({ kind: "signed_out" });
     });

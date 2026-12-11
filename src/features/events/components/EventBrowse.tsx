@@ -12,7 +12,9 @@ import type {
 import { PublicEventCard } from "./PublicEventCard";
 import { PublicEventFilters, type PriceFilter } from "./PublicEventFilters";
 
-const PAGE_SIZE = 12;
+// Also the first address the service worker saves while it installs (WARM_UP_DATA in
+// core/pwa/sw-routes.ts, checked by warm-up-urls.test.tsx): change both together.
+const PAGE_SIZE = 10;
 
 const SORT_OPTIONS: readonly { value: PublicEventSort; label: string }[] = [
   { value: "soonest", label: "Date: soonest first" },

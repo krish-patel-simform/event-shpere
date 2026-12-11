@@ -32,10 +32,10 @@ import {
   countByStatus,
   editScope,
   filterPolls,
-  findOpenPoll,
   SESSION_POLL_FILTERS,
   type SessionPollFilter,
 } from "../utils/session-polls";
+import { OpenPollDialog } from "./OpenPollDialog";
 import { PollEditor } from "./PollEditor";
 import { SessionPollDetail } from "./SessionPollDetail";
 import { SessionPollRow } from "./SessionPollRow";
@@ -48,12 +48,11 @@ type View =
 
 type Confirm = { action: "close" | "delete"; id: string } | null;
 
-/** Why a poll cannot be opened right now, or null. The API answers the same with a 409. */
-function openBlockedReason(
-  polls: readonly PollDto[],
-  context: SessionPollContext,
-  exceptId?: string,
-): string | null {
+/**
+ * Why a poll cannot be opened right now, or null. The API answers the same with a 409. A session
+ * may have several open polls, so another open poll is never a reason.
+ */
+function openBlockedReason(context: SessionPollContext): string | null {
   if (context.cancelled) {
     return "A cancelled session can't have a poll opened.";
   }
@@ -63,10 +62,7 @@ function openBlockedReason(
   if (context.sessionDraft) {
     return "Schedule the session first. A poll can only be opened in a scheduled session.";
   }
-  const open = findOpenPoll(polls);
-  return open && open.id !== exceptId
-    ? "Close the open poll first. A session has one open poll at a time."
-    : null;
+  return null;
 }
 
 /**
@@ -112,6 +108,8 @@ export function SessionPollsPanel({
   const [view, setView] = useState<View>({ kind: "list" });
   const [filter, setFilter] = useState<SessionPollFilter>("all");
   const [confirm, setConfirm] = useState<Confirm>(null);
+  /** The draft whose "Open poll" dialog (with "Close automatically") is showing. */
+  const [opening, setOpening] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Why the last action failed, in words; shown where the person is. */
   const [problem, setProblem] = useState<string | null>(null);
@@ -140,6 +138,7 @@ export function SessionPollsPanel({
   const save = (
     body: CreatePollBody,
     then: "save" | "open",
+    closedAt: string | null,
     existing?: PollDto,
   ) =>
     attempt(async () => {
@@ -157,16 +156,20 @@ export function SessionPollsPanel({
         return;
       }
       try {
-        await openPoll.mutateAsync(saved.id);
+        await openPoll.mutateAsync({ pollId: saved.id, closedAt });
       } catch (error) {
-        // It is saved; only opening failed (another poll is open, the session was cancelled...).
+        // It is saved; only opening failed (the session was cancelled, the closing time passed...).
         backToList();
         setProblem(
           `The poll is saved as a draft, but it could not be opened. ${pollErrorMessage(error)}`,
         );
         return;
       }
-      backToList("The poll is open. Attendees can vote now.");
+      backToList(
+        closedAt
+          ? "The poll is open. It closes by itself at the time you chose."
+          : "The poll is open. Attendees can vote now.",
+      );
     });
 
   const confirmed = (current: NonNullable<Confirm>) => {
@@ -179,6 +182,19 @@ export function SessionPollsPanel({
         await deletePoll.mutateAsync(current.id);
         backToList("The draft was deleted.");
       }
+    });
+  };
+
+  /** Runs "Open poll" from the dialog: the dialog closes, a failure is shown on the page. */
+  const openConfirmed = (pollId: string, closedAt: string | null) => {
+    setOpening(null);
+    void attempt(async () => {
+      await openPoll.mutateAsync({ pollId, closedAt });
+      setNotice(
+        closedAt
+          ? "The poll is open. It closes by itself at the time you chose."
+          : "The poll is open. Attendees can vote now.",
+      );
     });
   };
 
@@ -248,10 +264,10 @@ export function SessionPollsPanel({
     return (
       <PollEditor
         context={context}
-        openBlockedReason={openBlockedReason(polls, context)}
+        openBlockedReason={openBlockedReason(context)}
         isPending={busy}
         submitError={problem}
-        onSave={(body, then) => void save(body, then)}
+        onSave={(body, then, closedAt) => void save(body, then, closedAt)}
         onCancel={() => backToList()}
       />
     );
@@ -267,10 +283,12 @@ export function SessionPollsPanel({
       <PollEditor
         context={context}
         poll={selected}
-        openBlockedReason={openBlockedReason(polls, context, selected.id)}
+        openBlockedReason={openBlockedReason(context)}
         isPending={busy}
         submitError={problem}
-        onSave={(body, then) => void save(body, then, selected)}
+        onSave={(body, then, closedAt) =>
+          void save(body, then, closedAt, selected)
+        }
         onCancel={() => backToList()}
       />
     );
@@ -283,17 +301,12 @@ export function SessionPollsPanel({
         <SessionPollDetail
           poll={selected}
           context={context}
-          openBlockedReason={openBlockedReason(polls, context, selected.id)}
+          openBlockedReason={openBlockedReason(context)}
           isPending={busy}
           refreshing={refreshing}
           onRefresh={refresh}
           onBack={() => backToList()}
-          onOpenPoll={() =>
-            void attempt(async () => {
-              await openPoll.mutateAsync(selected.id);
-              setNotice("The poll is open. Attendees can vote now.");
-            })
-          }
+          onOpenPoll={() => setOpening(selected.id)}
           onClosePoll={() => setConfirm({ action: "close", id: selected.id })}
           onEdit={() => go({ kind: "edit", id: selected.id })}
           onDelete={() => setConfirm({ action: "delete", id: selected.id })}
@@ -307,6 +320,15 @@ export function SessionPollsPanel({
           }
         />
         {dialog}
+        {opening === selected.id && (
+          <OpenPollDialog
+            poll={selected}
+            timeZone={context.timeZone}
+            isPending={busy}
+            onConfirm={(closedAt) => openConfirmed(selected.id, closedAt)}
+            onClose={() => setOpening(null)}
+          />
+        )}
       </div>
     );
   }
@@ -341,7 +363,7 @@ export function SessionPollsPanel({
       {context.live && (
         <Alert tone="info" title="Session is live">
           A poll you open appears on the screens of the people in the room
-          straight away. Only one poll can be open at a time.
+          straight away. Several polls can be open at the same time.
         </Alert>
       )}
       {feedback}

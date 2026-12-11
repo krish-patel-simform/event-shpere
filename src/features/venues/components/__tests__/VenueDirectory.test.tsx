@@ -145,7 +145,7 @@ describe("VenueDirectory", () => {
   it("says there are no venues yet when the list is empty", async () => {
     api.list.mockResolvedValue({
       items: [],
-      meta: { page: 1, pageSize: 12, total: 0 },
+      meta: { page: 1, pageSize: 10, total: 0 },
     });
     renderPage();
 

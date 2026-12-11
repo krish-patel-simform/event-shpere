@@ -137,7 +137,9 @@ export function sessionBookingState({
     bookConflict === "SESSION_STARTED";
 
   if (viewer === "loading") return { kind: "loading" };
-  if (viewer === "unknown") return { kind: "account_error" };
+  // A session that has started is closed for everyone, even when the account is not known (offline).
+  if (viewer === "unknown")
+    return started ? { kind: "started" } : { kind: "account_error" };
   if (viewer === "guest")
     return started ? { kind: "started" } : { kind: "signed_out" };
   if (viewer === "staff") return { kind: "staff" };

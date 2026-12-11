@@ -23,7 +23,13 @@ import {
 import { POLL_MAX_OPTIONS, POLL_MIN_OPTIONS } from "../schemas/poll-limits";
 import type { CreatePollBody, PollDto } from "../schemas/poll.schemas";
 import type { SessionPollContext } from "../types/session-polls.types";
+import {
+  NO_AUTO_CLOSE,
+  resolveAutoClose,
+  type AutoCloseValue,
+} from "../utils/auto-close";
 import { editScope } from "../utils/session-polls";
+import { AutoCloseField } from "./AutoCloseField";
 import { PollPhonePreview } from "./PollPhonePreview";
 
 type PollEditorProps = {
@@ -36,8 +42,16 @@ type PollEditorProps = {
   isPending?: boolean;
   /** Why the last save failed, in words; shown above the buttons so the form is never lost. */
   submitError?: string | null;
-  /** "save" keeps it as a draft (or saves the change), "open" saves it and opens it to the room. */
-  onSave: (body: CreatePollBody, then: "save" | "open") => void;
+  /**
+   * "save" keeps it as a draft (or saves the change), "open" saves it and opens it to the room.
+   * `closedAt` is when an opened poll closes by itself (an ISO time after now), or null; it is
+   * always null for "save".
+   */
+  onSave: (
+    body: CreatePollBody,
+    then: "save" | "open",
+    closedAt: string | null,
+  ) => void;
   onCancel: () => void;
 };
 
@@ -47,8 +61,9 @@ const QUESTION_LIMIT = 200;
  * "Create poll" and "Edit poll" in one form. What can change follows the API: a new poll or a
  * draft changes fully; an open poll only changes who sees the results (question, options and type
  * are locked, which keeps the results honest); a closed poll is not edited at all.
- * Settings the API has no field for yet (up to N choices, default chart, auto close, "only
- * organizers") are shown off, with a Static badge.
+ * "Close automatically" is used by "Open now": the poll closes by itself at the chosen time. A
+ * draft does not keep it. Settings the API has no field for yet (up to N choices, default chart,
+ * "only organizers") are shown off, with a Static badge.
  */
 export function PollEditor({
   context,
@@ -82,11 +97,25 @@ export function PollEditor({
   const showResults = useWatch({ control, name: "showResults" });
   const options = useWatch({ control, name: "options" });
   const resultsName = useId();
+  const [autoClose, setAutoClose] = useState<AutoCloseValue>(NO_AUTO_CLOSE);
+  const [autoCloseError, setAutoCloseError] = useState<string | null>(null);
 
   const submitAs = (then: "save" | "open") =>
     handleSubmit((values) => {
+      // Only "Open now" uses the closing time; a draft is saved without one.
+      let closedAt: string | null = null;
+      if (then === "open") {
+        // Checked against the clock now: a time that was fine when typed may have passed.
+        const resolved = resolveAutoClose(autoClose, context.timeZone);
+        if (resolved.error) {
+          setAutoCloseError(resolved.error);
+          return;
+        }
+        closedAt = resolved.closedAt;
+      }
+      setAutoCloseError(null);
       setSent(then);
-      onSave(toPollBody(values), then);
+      onSave(toPollBody(values), then, closedAt);
     });
   const optionsError = errors.options?.root?.message ?? errors.options?.message;
   const votes = poll?.results?.options.map((row) => row.votes);
@@ -238,6 +267,24 @@ export function PollEditor({
             </p>
           </fieldset>
 
+          {scope === "all" && (
+            <div className="space-y-2">
+              <AutoCloseField
+                value={autoClose}
+                timeZone={context.timeZone}
+                error={autoCloseError}
+                disabled={isPending}
+                onChange={(next) => {
+                  setAutoClose(next);
+                  setAutoCloseError(null);
+                }}
+              />
+              <p className="text-sm text-muted">
+                Used when you press Open now. A draft does not keep it.
+              </p>
+            </div>
+          )}
+
           <div className="space-y-3 rounded-md border border-dashed border-line p-4">
             <p className="flex items-center gap-2 text-sm font-semibold">
               More settings
@@ -248,10 +295,6 @@ export function PollEditor({
               for them.
             </p>
             <StaticSelect label="Chart shown by default" value="Bar" />
-            <StaticSelect
-              label="Close automatically"
-              value="Never, I will close it myself"
-            />
           </div>
 
           {context.live && !poll && (

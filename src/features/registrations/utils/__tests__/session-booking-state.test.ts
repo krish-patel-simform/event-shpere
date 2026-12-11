@@ -132,6 +132,15 @@ describe("sessionBookingState", () => {
       expect(stateOf({ viewer: "unknown" })).toEqual({ kind: "account_error" });
     });
 
+    it("tells an unknown account that booking is closed once the session started, instead of an account error", () => {
+      expect(
+        stateOf({
+          viewer: "unknown",
+          now: new Date("2026-12-04T04:30:00.000Z"),
+        }),
+      ).toEqual({ kind: "started" });
+    });
+
     it("asks a guest to sign in", () => {
       expect(stateOf({ viewer: "guest" })).toEqual({ kind: "signed_out" });
     });

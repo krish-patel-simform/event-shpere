@@ -85,7 +85,7 @@ export function AgendaSidebar({
       <Card title="Available offline">
         <p className="flex items-start gap-2 text-sm text-muted">
           <WifiOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>Saved on this device. Last synced today, {lastSynced}.</span>
+          <span>Saved on this device. Last synced {lastSynced}.</span>
         </p>
       </Card>
     </aside>

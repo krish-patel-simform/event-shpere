@@ -98,10 +98,20 @@ export const GET = route<{ sessionId: string }>(
               polls.map((poll) => poll.id),
             );
             const sinceList = Date.now() - listedAt;
+            // An open poll whose planned closing time has come: nothing was written, so no counter
+            // moved. Reading the list closes it (listPolls settles it and bumps its counter, so
+            // the other streams of this session follow) and sends it as closed.
+            const hasDue = polls.some(
+              (poll) =>
+                poll.status === "open" &&
+                poll.closedAt !== null &&
+                Date.parse(poll.closedAt) <= Date.now(),
+            );
             const reload =
-              counters === null
+              hasDue ||
+              (counters === null
                 ? sinceList >= REDIS_DOWN_REFRESH_MS // Redis cannot say: read the list ourselves
-                : counters !== seen || sinceList >= SAFETY_REFRESH_MS;
+                : counters !== seen || sinceList >= SAFETY_REFRESH_MS);
 
             if (reload) {
               const fresh = await pollService.listPolls(sessionId, currentUser);

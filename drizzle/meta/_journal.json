@@ -169,6 +169,13 @@
       "when": 1796712808505,
       "tag": "0023_calendar_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796903179026,
+      "tag": "0024_odd_loki",
+      "breakpoints": true
     }
   ]
 }

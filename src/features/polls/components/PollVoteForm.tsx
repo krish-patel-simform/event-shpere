@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
+import { NeedsConnectionNote } from "@/src/core/network/NeedsConnectionNote";
+import { useIsOffline } from "@/src/core/network/use-is-offline";
 import { Button } from "@/src/core/ui";
 import type { PollDto } from "../schemas/poll.schemas";
 
@@ -18,6 +20,8 @@ export function PollVoteForm({
   isPending?: boolean;
 }) {
   const name = useId();
+  // A vote is a request: switched off offline, with the reason under the button.
+  const offline = useIsOffline();
   const [chosen, setChosen] = useState<string[]>([]);
   const multiple = poll.type === "multiple_choice";
 
@@ -72,12 +76,13 @@ export function PollVoteForm({
         </p>
         <Button
           type="submit"
-          disabled={chosen.length === 0}
+          disabled={chosen.length === 0 || offline}
           isPending={isPending}
         >
           Submit vote
         </Button>
       </div>
+      <NeedsConnectionNote action="vote" />
     </form>
   );
 }
