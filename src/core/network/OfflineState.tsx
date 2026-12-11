@@ -29,12 +29,22 @@ const MESSAGES: Record<OfflineReason, { title: string; text: string }> = {
  */
 export function OfflineState({
   reason = "offline",
+  subject,
   action,
 }: {
   reason?: OfflineReason;
+  /**
+   * What cannot be shown ("agenda", "tickets"), for a person's own data that was never saved on this
+   * device: it opens offline only after being opened once while online, so the message says that.
+   */
+  subject?: string;
   action?: ReactNode;
 }) {
-  const { title, text } = MESSAGES[reason];
+  const { title, text: generalText } = MESSAGES[reason];
+  const text =
+    reason === "offline" && subject
+      ? `Nothing of your ${subject} is saved on this device yet. Open this page once while you're online and it will be available offline.`
+      : generalText;
   return (
     // role="status": announced politely, without taking the focus.
     <div role="status">

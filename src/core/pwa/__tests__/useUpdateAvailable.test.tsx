@@ -35,20 +35,32 @@ let serwist: FakeSerwist;
 const reload = jest.fn();
 
 /** `navigator.serviceWorker` of jsdom does not exist: a fake with what the hook reads. */
-function fakeRegistration(state: { waiting: boolean; controlled: boolean }) {
+function fakeRegistration(state: {
+  waiting: boolean;
+  controlled: boolean;
+  /** A worker is active (it may not control this tab: a hard reload). */
+  active: boolean;
+}) {
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
     value: {
       controller: state.controlled ? {} : null,
-      getRegistration: async () => ({ waiting: state.waiting ? {} : null }),
+      getRegistration: async () => ({
+        waiting: state.waiting ? {} : null,
+        active: state.active ? {} : null,
+      }),
     },
   });
 }
 
-function setup(options: { waiting?: boolean; controlled?: boolean } = {}) {
+function setup(
+  options: { waiting?: boolean; controlled?: boolean; active?: boolean } = {},
+) {
+  const controlled = options.controlled ?? true;
   fakeRegistration({
     waiting: options.waiting ?? false,
-    controlled: options.controlled ?? true,
+    controlled,
+    active: options.active ?? controlled,
   });
   return renderHook(() => useUpdateAvailable({ reload }));
 }
@@ -104,18 +116,40 @@ describe("an update appears", () => {
   });
 
   it("a first install taking control is not an update", async () => {
-    const { result } = setup();
+    // The tab loaded with no worker at all.
+    const { result } = setup({ controlled: false, active: false });
+    await flush();
 
     act(() => serwist.emit("controlling", { isUpdate: false }));
-    act(() => serwist.emit("controlling", {}));
 
     expect(result.current.updateReady).toBe(false);
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it("but the NEXT takeover in that tab is an update, even though Serwist still says isUpdate false", async () => {
+    const { result } = setup({ controlled: false, active: false });
+    await flush();
+    act(() => serwist.emit("controlling", { isUpdate: false })); // the first install
+
+    act(() => serwist.emit("controlling", { isUpdate: false })); // a new version, applied elsewhere
+
+    expect(result.current.updateReady).toBe(true);
+    expect(result.current.takenOver).toBe(true);
+  });
+
+  it("a tab loaded with a worker that did not control it (after a hard reload) still sees later takeovers as updates", async () => {
+    const { result } = setup({ controlled: false, active: true });
+    await flush();
+
+    act(() => serwist.emit("controlling", { isUpdate: false }));
+
+    expect(result.current.takenOver).toBe(true);
+    expect(result.current.updateReady).toBe(true);
+  });
+
   it("does nothing, and does not fail, without a worker (pnpm dev)", async () => {
     jest.mocked(useSerwist).mockReturnValue({ serwist: null } as never);
-    fakeRegistration({ waiting: false, controlled: false });
+    fakeRegistration({ waiting: false, controlled: false, active: false });
 
     const { result } = renderHook(() => useUpdateAvailable({ reload }));
     await flush();
@@ -153,6 +187,21 @@ describe("applying it (Refresh)", () => {
 
     act(() => serwist.emit("controlling", { isUpdate: true }));
 
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("Refresh reloads even in a tab that was opened BEFORE the first install (Serwist says isUpdate false there)", async () => {
+    // The bug: the takeover was ignored because isUpdate was false, so the page never reloaded.
+    const { result } = setup({ controlled: false, active: false });
+    await flush();
+    act(() => serwist.emit("controlling", { isUpdate: false })); // the first install claims the tab
+    act(() => serwist.emit("waiting")); // later, a new version waits
+
+    act(() => result.current.applyUpdate());
+    expect(reload).not.toHaveBeenCalled();
+    act(() => serwist.emit("controlling", { isUpdate: false }));
+
+    expect(serwist.messageSkipWaiting).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 

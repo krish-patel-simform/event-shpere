@@ -15,5 +15,8 @@ export function useGetMyAgenda() {
     // Kept on the device (see agendaPersistRule): not forgotten from memory before the stored copy
     // expires, or the next save would drop it from the store.
     gcTime: PERSIST_MAX_AGE_MS,
+    // If this page is opened offline and the agenda was never stored on the device, the offline
+    // message says so ("Your agenda isn't saved on this device yet") instead of the general text.
+    meta: { offlineSubject: "agenda" },
   });
 }

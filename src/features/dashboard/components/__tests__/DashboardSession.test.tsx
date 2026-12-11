@@ -276,7 +276,46 @@ describe("DashboardSession", () => {
     expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
   });
 
-  it("keeps asking who the user is while it cannot be reached, so the notice goes away BY ITSELF when it can", async () => {
+  /** The connection drops and comes back, as two separate browser events. */
+  async function reconnect() {
+    await act(async () => {
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: false,
+      });
+      window.dispatchEvent(new Event("offline"));
+    });
+    await act(async () => {
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: true,
+      });
+      window.dispatchEvent(new Event("online"));
+    });
+  }
+
+  it("asks who the user is ONCE when the browser says the connection is back, so the notice goes away by itself", async () => {
+    try {
+      getMe.mockRejectedValue(NETWORK_ERROR);
+      renderSession();
+      expect(await screen.findByText("You're offline")).toBeInTheDocument();
+      expect(getMe).toHaveBeenCalledTimes(1);
+
+      // The connection is back: the browser says so, and only then is the server asked again.
+      getMe.mockResolvedValue(me);
+      await reconnect();
+
+      await waitFor(() =>
+        expect(screen.queryByText("You're offline")).not.toBeInTheDocument(),
+      );
+      expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
+    } finally {
+      Reflect.deleteProperty(navigator, "onLine");
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("does NOT keep asking on a timer while the server cannot be reached (it asked every 5 seconds, for ever)", async () => {
     jest.useFakeTimers();
     try {
       getMe.mockRejectedValue(NETWORK_ERROR);
@@ -287,20 +326,12 @@ describe("DashboardSession", () => {
       expect(screen.getByText("You're offline")).toBeInTheDocument();
       expect(getMe).toHaveBeenCalledTimes(1);
 
-      // The connection is back. No refocus, no browser event: only time passes.
-      getMe.mockResolvedValue(me);
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(5000);
-        // React Query tells the screen about the answer with a timer, frozen by the fake clock.
-        await jest.advanceTimersByTimeAsync(0);
+        await jest.advanceTimersByTimeAsync(60 * 60 * 1000); // an hour
       });
 
-      expect(getMe).toHaveBeenCalledTimes(2);
-      // Waiting (not a single check) also moves the fake clock on, which React Query's own timers need.
-      await waitFor(() =>
-        expect(screen.queryByText("You're offline")).not.toBeInTheDocument(),
-      );
-      expect(screen.getAllByText("Ananya Rao").length).toBeGreaterThan(0);
+      expect(getMe).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("You're offline")).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }
@@ -309,31 +340,24 @@ describe("DashboardSession", () => {
   it("keeps the page and the notice on screen while it asks again, instead of flashing the loading skeleton", async () => {
     // A query that never had data goes back to "pending" when it is fetched again. If the check
     // "is the server back?" used the query itself, the whole shell would be replaced by its loading
-    // skeleton for the length of every check (seen in Chrome: a blank screen every few seconds).
-    jest.useFakeTimers();
+    // skeleton for the length of the check (seen in Chrome: a blank screen).
     try {
       getMe.mockRejectedValue(NETWORK_ERROR);
       renderSession();
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(0);
-      });
-      expect(screen.getByText("You're offline")).toBeInTheDocument();
+      expect(await screen.findByText("You're offline")).toBeInTheDocument();
 
-      // The next check is on its way and does not answer for a while (a weak connection).
+      // The check is on its way and does not answer for a while (a weak connection).
       getMe.mockReturnValue(new Promise(() => {}));
-      await act(async () => {
-        await jest.advanceTimersByTimeAsync(5000);
-        // React Query tells the screen with a timer, one hop per layer: let them all run.
-        await jest.advanceTimersByTimeAsync(100);
-      });
+      await reconnect();
 
-      expect(getMe).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(getMe).toHaveBeenCalledTimes(2));
       expect(
         screen.queryByRole("status", { name: "Loading" }),
       ).not.toBeInTheDocument();
       expect(screen.getByText("You're offline")).toBeInTheDocument();
     } finally {
-      jest.useRealTimers();
+      Reflect.deleteProperty(navigator, "onLine");
+      onlineManager.setOnline(true);
     }
   });
 

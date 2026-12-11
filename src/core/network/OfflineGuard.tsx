@@ -10,7 +10,8 @@ import {
 } from "react";
 import { useHasElapsed } from "../hooks/use-has-elapsed";
 import { Button } from "../ui";
-import { OfflineState } from "./OfflineState";
+import { OfflineState, type OfflineReason } from "./OfflineState";
+import { useOnReconnect } from "./use-on-reconnect";
 import { useQueryBlockage } from "./use-query-blockage";
 
 /**
@@ -20,10 +21,8 @@ import { useQueryBlockage } from "./use-query-blockage";
  */
 export const SLOW_AFTER_MS = 10_000;
 
-type Reason = "offline" | "slow";
-
-/** While the offline message is shown, the missing data is asked for again this often. */
-export const AUTO_RETRY_MS = 5_000;
+/** What is on screen in place of the page, and what it is about (see OfflineState). */
+type Shown = { reason: OfflineReason; subject: string | null };
 
 /**
  * Wraps the page. While the page cannot load its data (offline, a network error, or no answer for a
@@ -33,30 +32,36 @@ export const AUTO_RETRY_MS = 5_000;
  *   query-blockage-store.ts), and the app-wide offline notice tells the user.
  * - The page is HIDDEN, not unmounted. Its requests keep running, so it comes back by itself as
  *   soon as its data arrives.
- * - While the offline message is shown it asks again every few seconds, so the page returns by
- *   itself when the connection does. It cannot rely on the browser's "online" event: that is not
- *   reliable (a weak connection never fires it, and a failed request is not retried by itself).
+ * - It does NOT ask again on a timer. While the browser says it is offline nothing can pass, and a
+ *   timer would only fill the network log with failures. It asks ONCE when the browser goes back
+ *   online (useOnReconnect, which follows the browser's own online and offline events), and when the
+ *   person clicks "Try again". A server that is dead while the browser still says "online" fires no
+ *   event, so there "Try again" is the way back.
  */
 export function OfflineGuard({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const { isOffline, waitingSince } = useQueryBlockage();
+  const { isOffline, waitingSince, subject } = useQueryBlockage();
   const isSlow = useHasElapsed(waitingSince, SLOW_AFTER_MS);
-  const blocked = isOffline ? "offline" : isSlow ? "slow" : null;
+  const blocked: OfflineReason | null = isOffline
+    ? "offline"
+    : isSlow
+      ? "slow"
+      : null;
 
   // What was on screen when a retry began, kept until that retry is over. Asking again puts a query
   // that never had data back to "pending", which on its own would remove the message for the length
-  // of every retry (the message and the skeleton would take turns every few seconds). While the
-  // retry runs the message stays; it goes away only when the data arrives.
-  const [heldReason, setHeldReason] = useState<Reason | null>(null);
+  // of the retry (the message and the skeleton would take turns). While the retry runs the message
+  // stays; it goes away only when the data arrives.
+  const [held, setHeld] = useState<Shown | null>(null);
   const isRetrying = useRef(false);
-  const reason = blocked ?? heldReason;
+  const shown: Shown | null = blocked ? { reason: blocked, subject } : held;
 
   const retry = useCallback(
-    async (current: Reason) => {
+    async (current: Shown) => {
       // One at a time: a retry that hangs on a weak connection must not be stacked with another.
       if (isRetrying.current) return;
       isRetrying.current = true;
-      setHeldReason(current);
+      setHeld(current);
       // React Query keeps its OWN idea of "online", changed only by the browser's online/offline
       // events. If the event that said "back online" is missed, it would keep every request paused
       // for ever, whatever the network does. The browser's flag is the truth: copy it first.
@@ -70,37 +75,42 @@ export function OfflineGuard({ children }: { children: ReactNode }) {
         });
       } finally {
         isRetrying.current = false;
-        setHeldReason(null);
+        setHeld(null);
       }
     },
     [queryClient],
   );
 
-  // Only for "offline": for "slow" the requests are still running, and asking again would restart them.
+  // The connection came back: ask once for what the page is missing. Only while the page is actually
+  // held back by "offline" (the latest value is read through a ref, so this never re-attaches).
+  const shownRef = useRef<Shown | null>(null);
   useEffect(() => {
-    if (reason !== "offline") return;
-    const timer = setInterval(() => void retry("offline"), AUTO_RETRY_MS);
-    return () => clearInterval(timer);
-  }, [reason, retry]);
+    shownRef.current = shown;
+  });
+  useOnReconnect(() => {
+    const current = shownRef.current;
+    if (current?.reason === "offline") void retry(current);
+  });
 
   return (
     <>
-      {reason && (
+      {shown && (
         <OfflineState
-          reason={reason}
+          reason={shown.reason}
+          subject={shown.subject ?? undefined}
           // No reload and no link: it only asks again for the data the page is missing.
           action={
             <Button
               variant="secondary"
-              isPending={heldReason !== null}
-              onClick={() => void retry(reason)}
+              isPending={held !== null}
+              onClick={() => void retry(shown)}
             >
               Try again
             </Button>
           }
         />
       )}
-      <div hidden={reason !== null}>{children}</div>
+      <div hidden={shown !== null}>{children}</div>
     </>
   );
 }

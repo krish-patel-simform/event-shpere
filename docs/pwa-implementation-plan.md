@@ -678,6 +678,32 @@ written under it. Not hidden.
   saved copy. Not verified in a real browser: the banner over a signed-in known user (needs a login;
   unit tested).
 
+**No polling (2026-12-11, user decision; replaces the 5-second retry loops built earlier in this phase).**
+Measured in Chrome with the page saved but its data not, and the server dead: 31 API calls in 40 s
+(browser says online) and 16 (browser says offline), for as long as the person stayed on the page.
+Two loops caused it: `OfflineGuard` re-asked for every data-less query every 5 s (each time with the
+1 s + 2 s retries of the usual rule), and `useRetryMeWhileUnreachable` asked `/api/auth/me` every 5 s.
+Both are gone. The user's rule: hold the online state in a hook that follows `navigator.onLine` and the
+browser's events, ask ONCE when it comes back, and do not poll.
+
+- `src/core/network/use-on-reconnect.ts`: `useOnReconnect(callback)`, built on `useOnlineStatus`
+  (state from `navigator.onLine` plus the online and offline events). Calls once on each offline to online
+  change; not on first render, not while the browser stays online; a page that loaded offline counts.
+- `OfflineGuard` and `useRetryMeWhileUnreachable` use it. No timers: `AUTO_RETRY_MS` and
+  `NETWORK_RETRY_MS` are gone. The "Try again" button stays. A server that is dead while the browser still
+  says "online" fires no event: there "Try again" (and the window regaining focus) is the way back.
+- Clear message for the user's own pages: a query can say `meta: { offlineSubject: "agenda" }` (My
+  agenda and My tickets do); the blockage store reports it and `OfflineState` shows "Nothing of your
+  agenda is saved on this device yet. Open this page once while you're online and it will be available
+  offline." (worded to fit one thing or many). A weak connection never uses it.
+- After the change, same measurement: 4 calls (all at page load) and 2 calls, then silence.
+- Tests: the hook, both users of it (each checked to fail when the hook is removed; one test uses a query
+  that does not refetch by itself, so only the guard can pass it), the store's subject, the message, the two
+  hooks' `offlineSubject`. For test authors: dispatch the offline and online events in separate `act`
+  calls, never inside one outer `act` (React batches them into "no change").
+- Not done on purpose: prefetching the agenda or tickets after sign-in (the user said no). So a page
+  opened offline whose data was never opened online shows the message above.
+
 **Speakers and venues lists, saved while the worker installs (2026-12-10, user request).** Only the
 TOP-LEVEL pages `/events`, `/venues`, `/speakers` (not one speaker or one venue), with their first
 data. No API or schema change (the user ruled that out).
@@ -868,6 +894,22 @@ explanation: saved pages are **fetched again** when a new version activates inst
   keeps it hidden; a page opened while a version waits shows it; Refresh causes exactly one real reload,
   no prompt afterwards, the new worker is active; a second tab says "updated in another tab"; a saved
   page that was never visited again (`/venues`) was refetched at activation (its `Date` moved forward).
+- **Bug found by the user and fixed (2026-12-11): Refresh did not reload.** Serwist's `isUpdate` means "a
+  worker CONTROLLED the tab when it loaded", so a tab opened before the first install (or after a hard
+  reload, which bypasses the worker) gets `isUpdate: false` on every later takeover, and the hook ignored
+  it. Fix: when THIS tab asked for the update, reload on the takeover whatever `isUpdate` says; and "first
+  install or update?" now uses whether a worker existed when the tab loaded (`hadWorkerRef`). The Chrome
+  check I first ran reloaded the tab after the first install, so it hid the bug: always test the
+  never-reloaded first tab too (`update-first-tab.mjs`) and the hard-reload tab (`update-uncontrolled.mjs`).
+  Before the fix a hard-reloaded tab got the new worker silently, with no prompt at all.
+- **Also fixed (2026-12-11): endless `/api/google/status` requests on My agenda.** The Google Calendar
+  card's status query has no data offline, and `OfflineGuard` counts every on-screen query without data
+  as "this page cannot load": it hid the whole agenda (which is available from the device) and asked for
+  the status again every 5 s. `useGetCalendarStatus` now has `meta: { offlineOk: true }` (the rule for a
+  query that is expected to fail offline) and `networkMode: "always"` (it fails at once instead of
+  waiting paused behind "Checking Google Calendar…"); the card says "You're offline. Google Calendar
+  needs a connection." instead of a red error. Rule for any new side card or widget: if it is not the
+  page's main data and is never saved offline, give its query `offlineOk`.
 - **Not verified:** a real deploy. On Vercel, `public/sw.js` is written AFTER `next build`: check that it
   is served (and not cached) there. That is the Phase 3 open item, and it matters most here: if the new
   `sw.js` is not served, updates never reach anyone.

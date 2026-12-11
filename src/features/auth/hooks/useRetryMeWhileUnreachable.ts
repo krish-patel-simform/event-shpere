@@ -1,13 +1,11 @@
 "use client";
 
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isNetworkError } from "../../../core/api-client/network-error";
+import { useOnReconnect } from "../../../core/network/use-on-reconnect";
 import { authApiService } from "../api/auth-api.service";
 import { authQueryKeys } from "./useMe";
-
-/** How often "is the server back?" is asked while it cannot be reached. */
-export const NETWORK_RETRY_MS = 5_000;
 
 /**
  * Asks the server about the user ONCE, with no retries, and keeps the query's data either way.
@@ -34,14 +32,16 @@ export async function askMeOnceWithoutRetry(
 }
 
 /**
- * While the server cannot be reached (`/api/auth/me` failed with no answer at all), asks again every
- * few seconds, so the "You're offline" notice goes away BY ITSELF when it can. The browser's
- * "online" event is no help: a weak or dead connection never fires it.
+ * While the server cannot be reached (`/api/auth/me` failed with no answer at all), asks ONCE when
+ * the browser goes back online (useOnReconnect), so the "You're offline" notice goes away by itself.
+ * There is no timer: while the browser is offline nothing can pass, and a timer would only fill the
+ * network log with failed requests. (A server that is down while the browser still says "online"
+ * fires no event; the window regaining focus and the user's own actions ask again.)
  *
  * The check is made WITHOUT the query. A query that never had data goes back to "pending" the moment
  * it is fetched again, and the whole signed-in shell (which waits for that query) would be replaced
- * by its loading skeleton for the length of every check: a blank screen every few seconds. So the
- * query is left alone while nothing answers, and gets the answer only once there is one:
+ * by its loading skeleton for the length of the check. So the query is left alone while nothing
+ * answers, and gets the answer only once there is one:
  * - the user: put straight into the cache (no second request);
  * - any other answer, e.g. a 401 for a guest: the query asks again, so its error state is real.
  *
@@ -50,30 +50,34 @@ export async function askMeOnceWithoutRetry(
 export function useRetryMeWhileUnreachable(unreachable: boolean) {
   const queryClient = useQueryClient();
 
+  // Whether the shell still wants an answer: false once the server is reachable again, and once the
+  // component is gone (an answer that arrives later must not be written).
+  const wantedRef = useRef(unreachable);
   useEffect(() => {
-    if (!unreachable) return;
-    let stopped = false;
-    // A weak connection can leave a check hanging for longer than the interval: never stack them.
-    let checking = false;
+    wantedRef.current = unreachable;
+  });
+  useEffect(
+    () => () => {
+      wantedRef.current = false;
+    },
+    [],
+  );
+  // A weak connection can leave a check hanging: never stack them.
+  const checkingRef = useRef(false);
 
-    const check = async () => {
-      if (checking) return;
-      checking = true;
+  useOnReconnect(() => {
+    if (!wantedRef.current || checkingRef.current) return;
+    checkingRef.current = true;
+    void (async () => {
       try {
         const me = await authApiService.getMe();
-        if (!stopped) queryClient.setQueryData(authQueryKeys.me, me);
+        if (wantedRef.current) queryClient.setQueryData(authQueryKeys.me, me);
       } catch (error) {
-        if (stopped || isNetworkError(error)) return;
+        if (!wantedRef.current || isNetworkError(error)) return;
         await queryClient.refetchQueries({ queryKey: authQueryKeys.me });
       } finally {
-        checking = false;
+        checkingRef.current = false;
       }
-    };
-
-    const timer = setInterval(() => void check(), NETWORK_RETRY_MS);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [unreachable, queryClient]);
+    })();
+  });
 }

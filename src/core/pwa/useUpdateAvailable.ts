@@ -26,8 +26,10 @@ type Options = {
  *   deliberate exception to "never reload the page": new files cannot be loaded any other way).
  * - Another tab may apply the update. This tab then keeps running old files under the new worker,
  *   so it is offered a Refresh too (`updateReady`, with no waiting worker left to skip).
- * - A first install is not an update: `controlling` fires for it too but with `isUpdate` false, and
- *   there is no waiting worker, so nothing shows.
+ * - A first install is not an update: the first time a worker takes control of a tab that had no
+ *   worker is the install itself, so nothing shows. Whether a worker existed when the tab loaded is
+ *   what tells them apart: Serwist's `isUpdate` is false for a tab opened before the first install,
+ *   and that tab must still reload when the user clicks Refresh.
  * - Without a worker (`pnpm dev`, or a browser with no support) `serwist` is null and nothing happens.
  */
 export function useUpdateAvailable({
@@ -46,6 +48,8 @@ export function useUpdateAvailable({
   const reloadRef = useRef(reload);
   const applyingRef = useRef(false);
   const reloadedRef = useRef(false);
+  // A worker existed when this tab loaded, so a later takeover is an update, not the first install.
+  const hadWorkerRef = useRef(false);
   useEffect(() => {
     reloadRef.current = reload;
   });
@@ -64,14 +68,25 @@ export function useUpdateAvailable({
       setWaiting(true);
       setDismissed(false);
     };
+    // Did a worker already exist when this tab loaded? (Serwist's own `isUpdate` says only whether one
+    // CONTROLLED the tab at that moment, which is false for a tab opened before the first install, or
+    // after a hard reload: both are tabs that will see real updates later.)
+    if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+      hadWorkerRef.current = true;
+    }
     const onControlling = (event: { isUpdate?: boolean }) => {
-      // The very first install takes control of the open page too: not an update.
-      if (!event.isUpdate) return;
+      // This tab asked for the update: load the new files now, whatever the tab's history. (Checking
+      // `isUpdate` first left a tab opened before the first install on its old files for ever.)
       if (applyingRef.current) {
-        // This tab asked for it: load the new files now.
         reloadOnce();
         return;
       }
+      // The first time a worker takes control of a tab that had none is the first install: not an update.
+      if (!event.isUpdate && !hadWorkerRef.current) {
+        hadWorkerRef.current = true;
+        return;
+      }
+      // A new version took over without this tab asking (another tab applied it, or the browser did).
       setTakenOver(true);
       setDismissed(false);
     };
@@ -84,6 +99,8 @@ export function useUpdateAvailable({
       void navigator.serviceWorker
         .getRegistration()
         .then((registration) => {
+          // A worker that is active but does not control this tab (a hard reload) still counts.
+          if (registration?.active) hadWorkerRef.current = true;
           if (registration?.waiting && navigator.serviceWorker.controller) {
             onWaiting();
           }

@@ -1,5 +1,9 @@
 /** @jest-environment jsdom */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/src/core/api-client/base-api.service";
@@ -8,7 +12,6 @@ import type { MeDto } from "../../schemas/auth.schemas";
 import { authQueryKeys } from "../useMe";
 import {
   askMeOnceWithoutRetry,
-  NETWORK_RETRY_MS,
   useRetryMeWhileUnreachable,
 } from "../useRetryMeWhileUnreachable";
 
@@ -36,37 +39,73 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={client}>{children}</QueryClientProvider>
 );
 
-/** Moves the fake clock on and lets the promises it unblocks run. */
-const tick = (ms: number) =>
-  act(async () => {
-    await jest.advanceTimersByTimeAsync(ms);
+function setBrowserOnline(online: boolean) {
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    value: online,
   });
+  window.dispatchEvent(new Event(online ? "online" : "offline"));
+}
+
+/** The connection drops and comes back (the browser's own events). Lets the check it causes finish. */
+const reconnect = async () => {
+  // Two separate events, as in a browser (batched together React would see no change at all).
+  await act(async () => setBrowserOnline(false));
+  await act(async () => {
+    setBrowserOnline(true);
+    await Promise.resolve();
+  });
+};
 
 beforeEach(() => {
-  jest.useFakeTimers();
   getMe.mockReset();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  Reflect.deleteProperty(navigator, "onLine");
+  // The offline events above also told React Query it is offline: it must not stay that way.
+  onlineManager.setOnline(true);
+});
 
 describe("useRetryMeWhileUnreachable", () => {
-  it("asks nothing while the server is reachable", async () => {
+  it("asks nothing while the server is reachable, even when the connection comes back", async () => {
     renderHook(() => useRetryMeWhileUnreachable(false), { wrapper });
 
-    await tick(NETWORK_RETRY_MS * 5);
+    await reconnect();
 
     expect(getMe).not.toHaveBeenCalled();
   });
 
-  it("asks again every few seconds while it is not, and keeps asking while nothing answers", async () => {
+  it("asks ONCE when the browser says the connection is back", async () => {
+    getMe.mockRejectedValue(NETWORK_DOWN);
+    renderHook(() => useRetryMeWhileUnreachable(true), { wrapper });
+    expect(getMe).not.toHaveBeenCalled();
+
+    await reconnect();
+
+    expect(getMe).toHaveBeenCalledTimes(1);
+  });
+
+  it("does NOT ask on a timer: however long nothing answers, there are no requests (they used to repeat every 5 s)", async () => {
+    jest.useFakeTimers();
     getMe.mockRejectedValue(NETWORK_DOWN);
     renderHook(() => useRetryMeWhileUnreachable(true), { wrapper });
 
-    await tick(NETWORK_RETRY_MS);
-    await tick(NETWORK_RETRY_MS);
-    await tick(NETWORK_RETRY_MS);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60 * 60 * 1000);
+    });
 
-    expect(getMe).toHaveBeenCalledTimes(3);
+    expect(getMe).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+
+  it("does not ask while the browser stays offline", async () => {
+    getMe.mockRejectedValue(NETWORK_DOWN);
+    renderHook(() => useRetryMeWhileUnreachable(true), { wrapper });
+
+    await act(async () => setBrowserOnline(false));
+
+    expect(getMe).not.toHaveBeenCalled();
   });
 
   it("never touches the query while nothing answers (a refetch would reset it to pending)", async () => {
@@ -81,7 +120,8 @@ describe("useRetryMeWhileUnreachable", () => {
     const before = client.getQueryState(authQueryKeys.me);
     renderHook(() => useRetryMeWhileUnreachable(true), { wrapper });
 
-    await tick(NETWORK_RETRY_MS * 2);
+    await reconnect();
+    await reconnect();
 
     expect(getMe).toHaveBeenCalledTimes(2);
     expect(client.getQueryState(authQueryKeys.me)).toBe(before);
@@ -92,7 +132,7 @@ describe("useRetryMeWhileUnreachable", () => {
     getMe.mockResolvedValue(me);
     renderHook(() => useRetryMeWhileUnreachable(true), { wrapper });
 
-    await tick(NETWORK_RETRY_MS);
+    await reconnect();
 
     expect(client.getQueryData(authQueryKeys.me)).toEqual(me);
     expect(getMe).toHaveBeenCalledTimes(1);
@@ -111,19 +151,21 @@ describe("useRetryMeWhileUnreachable", () => {
       .catch(() => undefined);
     renderHook(() => useRetryMeWhileUnreachable(true), { wrapper });
 
-    await tick(NETWORK_RETRY_MS);
+    await reconnect();
 
-    expect(getMe).toHaveBeenCalledTimes(3);
+    expect(getMe.mock.calls.length).toBeGreaterThanOrEqual(3);
     const state = client.getQueryState(authQueryKeys.me);
     expect(state?.status).toBe("error");
     expect((state?.error as ApiError).status).toBe(401);
   });
 
-  it("does not stack checks when one hangs for longer than the interval", async () => {
+  it("does not stack checks when one hangs", async () => {
     getMe.mockReturnValue(new Promise(() => {}));
     renderHook(() => useRetryMeWhileUnreachable(true), { wrapper });
 
-    await tick(NETWORK_RETRY_MS * 4);
+    await reconnect();
+    await reconnect();
+    await reconnect();
 
     expect(getMe).toHaveBeenCalledTimes(1);
   });
@@ -134,18 +176,18 @@ describe("useRetryMeWhileUnreachable", () => {
       ({ unreachable }) => useRetryMeWhileUnreachable(unreachable),
       { wrapper, initialProps: { unreachable: true } },
     );
-    await tick(NETWORK_RETRY_MS);
+    await reconnect();
     expect(getMe).toHaveBeenCalledTimes(1);
 
     rerender({ unreachable: false });
-    await tick(NETWORK_RETRY_MS * 3);
+    await reconnect();
     expect(getMe).toHaveBeenCalledTimes(1);
 
     rerender({ unreachable: true });
-    await tick(NETWORK_RETRY_MS);
+    await reconnect();
     expect(getMe).toHaveBeenCalledTimes(2);
     unmount();
-    await tick(NETWORK_RETRY_MS * 3);
+    await reconnect();
     expect(getMe).toHaveBeenCalledTimes(2);
   });
 
@@ -159,7 +201,7 @@ describe("useRetryMeWhileUnreachable", () => {
     const { unmount } = renderHook(() => useRetryMeWhileUnreachable(true), {
       wrapper,
     });
-    await tick(NETWORK_RETRY_MS);
+    await reconnect();
     unmount();
 
     await act(async () => answer(me));

@@ -13,11 +13,18 @@ export type QueryBlockage = {
    * only sign of it.
    */
   waitingSince: number | null;
+  /**
+   * What the page that cannot load is about, when its query says so with `meta: { offlineSubject }`
+   * ("agenda", "tickets"). The offline message then says "Your agenda isn't saved on this device
+   * yet" instead of the general text. Null for a page that does not say.
+   */
+  subject: string | null;
 };
 
 export const NO_BLOCKAGE: QueryBlockage = {
   isOffline: false,
   waitingSince: null,
+  subject: null,
 };
 
 /**
@@ -53,6 +60,7 @@ export function createQueryBlockageStore(
 
   function compute(): QueryBlockage {
     let isOffline = false;
+    let subject: string | null = null;
     const stillWaiting = new Set<string>();
 
     for (const query of cache.getAll()) {
@@ -64,6 +72,8 @@ export function createQueryBlockageStore(
         (status === "error" && isNetworkError(error))
       ) {
         isOffline = true;
+        const named = query.meta?.offlineSubject;
+        if (subject === null && typeof named === "string") subject = named;
       }
       if (status === "pending" && fetchStatus === "fetching") {
         stillWaiting.add(query.queryHash);
@@ -80,7 +90,7 @@ export function createQueryBlockageStore(
     const waitingSince =
       waitingStartedAt.size > 0 ? Math.min(...waitingStartedAt.values()) : null;
 
-    return { isOffline, waitingSince };
+    return { isOffline, waitingSince, subject };
   }
 
   let snapshot = compute();
@@ -90,7 +100,8 @@ export function createQueryBlockageStore(
     // Keep the SAME object while nothing changed: useSyncExternalStore compares by reference.
     if (
       next.isOffline === snapshot.isOffline &&
-      next.waitingSince === snapshot.waitingSince
+      next.waitingSince === snapshot.waitingSince &&
+      next.subject === snapshot.subject
     ) {
       return;
     }

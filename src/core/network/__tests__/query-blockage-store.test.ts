@@ -173,6 +173,63 @@ describe("createQueryBlockageStore", () => {
     expect(store.getSnapshot()).toBe(stable);
   });
 
+  describe("subject: what the page that cannot load is about", () => {
+    it("is null when nobody is blocked, and in the empty state", () => {
+      expect(NO_BLOCKAGE.subject).toBeNull();
+      expect(watch().getSnapshot().subject).toBeNull();
+    });
+
+    it("is the offlineSubject a blocked query names", async () => {
+      const store = watch();
+
+      showOnScreen({
+        queryKey: ["agenda"],
+        queryFn: () => Promise.reject(NETWORK),
+        meta: { offlineSubject: "agenda" },
+      });
+      await settle();
+
+      expect(store.getSnapshot().isOffline).toBe(true);
+      expect(store.getSnapshot().subject).toBe("agenda");
+    });
+
+    it("is null when the blocked query does not name itself (the general message is used)", async () => {
+      const store = watch();
+
+      showOnScreen({ queryKey: ["x"], queryFn: () => Promise.reject(NETWORK) });
+      await settle();
+
+      expect(store.getSnapshot().isOffline).toBe(true);
+      expect(store.getSnapshot().subject).toBeNull();
+    });
+
+    it("also works while the browser is offline and the query is only paused", async () => {
+      onlineManager.setOnline(false);
+      const store = watch();
+
+      showOnScreen({
+        queryKey: ["tickets"],
+        meta: { offlineSubject: "tickets" },
+      });
+      await settle();
+
+      expect(store.getSnapshot().subject).toBe("tickets");
+    });
+
+    it("ignores a name on a query that is not blocked (it has its data)", async () => {
+      const store = watch();
+
+      showOnScreen({
+        queryKey: ["agenda"],
+        meta: { offlineSubject: "agenda" },
+      });
+      await settle();
+
+      expect(store.getSnapshot().isOffline).toBe(false);
+      expect(store.getSnapshot().subject).toBeNull();
+    });
+  });
+
   it("tells its listeners when something it reports changes", async () => {
     const store = createQueryBlockageStore(client);
     const listener = jest.fn();
