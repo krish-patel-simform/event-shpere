@@ -47,7 +47,6 @@ export function RecentlyViewedEvents() {
         {events.map((event) => (
           <li key={event.slug}>
             {/* A plain <a>, for the reason given in app/offline/page.tsx. */}
-            { }
             <a
               href={recentEventPath(event.slug)}
               className="block px-3 py-2 text-sm font-medium text-link hover:bg-surface-subtle"

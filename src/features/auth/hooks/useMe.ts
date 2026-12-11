@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { ApiError } from "../../../core/api-client/base-api.service";
+import { PERSIST_MAX_AGE_MS } from "../../../core/pwa/query-persistence";
 import { authApiService } from "../api/auth-api.service";
 import type { MeDto } from "../schemas/auth.schemas";
 
@@ -30,6 +31,9 @@ export function useMe({
     // "Who is logged in" is never saved by the service worker, on purpose, so it is EXPECTED to fail
     // offline. OfflineGuard must not treat that as "this page cannot load": a saved page still can.
     meta: { offlineOk: true },
+    // Kept on the device (see mePersistRule), so a stored copy must not be forgotten from memory
+    // before it expires, or the next save would drop it from the store.
+    gcTime: PERSIST_MAX_AGE_MS,
     // No polling here, on purpose: this hook is read by many components, and a refetch of a query
     // that never had data resets it to "pending" (the shell would flash its loading skeleton). The
     // shell asks again with useRetryMeWhileUnreachable, which leaves this query alone until an

@@ -59,7 +59,7 @@ describe("savePageForOffline", () => {
 
   it.each([
     "/dashboard",
-    "/my-tickets",
+    "/my-agenda/build",
     "/payment-history",
     "/organizer/events",
     "/events/summer-fest/checkout/p1",
@@ -146,7 +146,7 @@ describe("OfflinePageSaver", () => {
     });
 
     it("does nothing when control arrives on a page that must not be saved", () => {
-      jest.mocked(usePathname).mockReturnValue("/my-tickets");
+      jest.mocked(usePathname).mockReturnValue("/payment-history");
       const worker = fakeServiceWorker(null);
       const { refetch } = renderSaver();
 

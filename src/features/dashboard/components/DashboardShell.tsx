@@ -60,10 +60,12 @@ function SidebarContent({
           <button
             type="button"
             onClick={onLogout}
-            disabled={isLoggingOut}
+            // Logging out ends the session on the SERVER; offline it would fail and leave the
+            // person signed in on a device they believe they left. Better to say so.
+            disabled={isLoggingOut || isOffline}
             aria-busy={isLoggingOut || undefined}
             aria-label="Log out"
-            title="Log out"
+            title={isOffline ? "Logging out needs a connection" : "Log out"}
             className="rounded-md p-2 text-muted hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-60"
           >
             <LogOut aria-hidden="true" className="size-4" />

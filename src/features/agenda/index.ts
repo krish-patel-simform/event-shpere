@@ -6,6 +6,8 @@ export { MyAgendaPage } from "./components/MyAgendaPage";
 // ticket drops its sessions from the agenda on the server).
 export { invalidateAgenda } from "./hooks/agenda-cache";
 export { AGENDA_ROUTES } from "./routes";
+// What of the agenda the device may keep for offline use (see core/pwa/query-persistence).
+export { agendaPersistRule } from "./persist-rule";
 export {
   addToAgendaBody,
   agendaDateQuery,

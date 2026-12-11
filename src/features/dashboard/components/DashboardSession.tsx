@@ -1,21 +1,34 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, type ReactNode } from "react";
 import { isNetworkError } from "@/src/core/api-client/network-error";
 import { OfflineGuard } from "@/src/core/network/OfflineGuard";
 import { ServerUnreachableProvider } from "@/src/core/network/use-is-offline";
 import { useOnlineStatus } from "@/src/core/network/use-online-status";
+import { usePersistPersonalData } from "@/src/core/pwa/usePersistPersonalData";
 import { Alert, Button } from "@/src/core/ui";
+import { agendaPersistRule } from "@/src/features/agenda";
 import {
+  askMeOnceWithoutRetry,
   AUTH_ROUTES,
+  mePersistRule,
   PermissionProvider,
   useLogout,
   useMe,
   useRetryMeWhileUnreachable,
 } from "@/src/features/auth";
+import { ticketsPersistRule } from "@/src/features/registrations";
 import { roleLabel } from "@/src/core/auth/role-label";
 import { DashboardShell } from "./DashboardShell";
+
+/** What of the signed-in user's own data may be kept on the device. Each feature names its part. */
+const PERSONAL_DATA_RULES = [
+  mePersistRule,
+  agendaPersistRule,
+  ticketsPersistRule,
+] as const;
 
 function SessionLoading({ label }: { label: string }) {
   return (
@@ -40,6 +53,7 @@ function SessionLoading({ label }: { label: string }) {
  */
 export function DashboardSession({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const logout = useLogout();
   // Once logged out the user is gone from the cache; without `enabled: false` this component,
   // still on screen until the redirect lands, would fetch /me again.
@@ -61,6 +75,20 @@ export function DashboardSession({ children }: { children: ReactNode }) {
   // While nothing answers, ask again every few seconds (without disturbing the page), so the notice
   // goes away by itself when the server is back. Not after a logout: the user is gone on purpose.
   useRetryMeWhileUnreachable(isNetworkDown && !logout.isSuccess);
+
+  // The user's own data (who they are, their agenda, their tickets) is kept on the device while
+  // they are signed in, brought back when the app opens with no connection, and deleted when the
+  // session ends. Before any early return below: hooks keep their order.
+  usePersistPersonalData({
+    userId: me && !isGuest ? me.id : null,
+    signedOut: isGuest,
+    // No answer from the server and nobody known: ask the device who it remembers. If it knows,
+    // ask the server about them again, so the page ends up in the usual "known user, no
+    // connection" state (the notice, the polling) rather than the user silently looking online.
+    openedOffline: isNetworkDown && !me,
+    onRestoredOffline: () => void askMeOnceWithoutRetry(queryClient),
+    rules: PERSONAL_DATA_RULES,
+  });
 
   // Leaving this layout hides it (React <Activity>) instead of unmounting it, so a finished logout
   // would stay "done" here, and the layout would show "Signing out" for ever the next time it is

@@ -23,7 +23,7 @@ list. This table is the one place to see what is finished and what is running.
 | 3     | Service worker foundation            | PWA-3        | **Done**        | 2026-12-10 |
 | 4     | Runtime caching rules                | PWA-3, 4, 5  | **Done**        | 2026-12-10 |
 | 5     | Offline experience                   | PWA-2, ERR-3 | **Done**        | 2026-12-10 |
-| 6     | Personal offline data, logout safety | PWA-4, PWA-2 | Todo            |            |
+| 6     | Personal offline data, logout safety | PWA-4, PWA-2 | **In progress** | 2026-12-11 |
 | 7     | Updates                              | PWA-7        | Todo            |            |
 | 8     | Test, audit, document                | all          | Todo            |            |
 
@@ -736,6 +736,73 @@ leaving the store after logout.
 
 **Done when:** user A views agenda and a ticket, goes offline, sees both (QR included). Logout,
 then user B logs in offline or online: B sees none of A's data. Passing as a Playwright test.
+
+**As built (2026-12-11, status `In progress`: code and tests done, two real-browser checks open)**
+
+Decisions taken (the recommendations of the explanation): **D6** the stored record also holds `me`
+(who is signed in), so the app can open offline AS that person; **D7** only `me`, the agenda list and
+the pages of "My tickets" the user opened; **D8** Log out is disabled offline with the reason
+"Logging out needs a connection" (the request would fail and leave the session open); **D9** not
+encrypted (a ticket code is readable by whoever can use the unlocked, signed-in browser).
+
+- Packages: `@tanstack/react-query-persist-client`, `@tanstack/query-async-storage-persister`,
+  `idb-keyval`. The persist client needs `@tanstack/react-query` 5.108.7 or newer, so that was bumped
+  from 5.104.x (a minor update inside v5; the whole suite passes).
+- `src/core/pwa/query-persistence.ts`: the **allow-list** as rules (`PersistRule`: name, key matcher,
+  Zod schema, `isIdentity`), `PERSIST_MAX_AGE_MS` (7 days, below the ~24 day timer limit),
+  `PERSIST_BUSTER` (`personal-v1`: bump when a stored shape changes), `shouldPersistQuery` (a query
+  with DATA, not only status success: while offline a refresh fails and the query becomes `error`
+  with its old data, and saving only successes would erase the stored copy exactly then) and
+  `keepValidStoredQueries` (what comes back from the device is UNTRUSTED: React Query parses only
+  what it fetches, so a stored shape that no longer fits its schema is dropped; a copy saved after a
+  failed refresh comes back as a plain finished query with its real `dataUpdatedAt`).
+- `src/core/pwa/personal-store.ts`: IndexedDB through `idb-keyval` (`eventsphere-personal`), one
+  record `cache:<userId>` per user plus a `current-user` pointer. A save is written only while the
+  pointer still names that user (checked at write time, inside the persister's throttle), so a save
+  that was waiting during a logout, or one from a second tab after another person signed in, is
+  dropped. `wipePersonalStore` deletes the pointer first.
+- `src/core/pwa/personal-persistence.ts`: `startPersonalPersistence` (restore, then subscribe, then
+  one first save: the subscription only sees CHANGES, and `me` had finished loading before anyone
+  knew whose data to keep), `restoreForOfflineStart`, `wipePersonalData`. One user at a time: if the
+  record belongs to someone else it is deleted first and that person's personal queries leave memory.
+  Calls run one after another. Every storage failure is swallowed (private mode, no IndexedDB):
+  nothing is kept and the app works as before; a logout never fails because of it. Restored queries
+  get `gcTime` = the max age, or they leave memory after 5 minutes and the next save drops them.
+- `src/core/pwa/usePersistPersonalData.ts`, called once in `DashboardSession` before its early
+  returns. Signed in: start. 401: wipe the store, memory untouched. Opened with no answer and nobody
+  known: restore the remembered person, then `askMeOnceWithoutRetry` (auth feature: one `/me` check
+  with no retries, so the notice and the disabled buttons do not wait for the usual 1 s + 2 s retries).
+- Rules per feature, exported from their `index.ts`: `mePersistRule` (auth), `agendaPersistRule`
+  (only `mine`, not `plannable`), `ticketsPersistRule` (every page of My tickets, the QR is drawn
+  from the stored ticket code). `useMe`, `useGetMyAgenda` and `useGetMyTickets` have `gcTime` = max age.
+- `useLogout`: waits for the wipe (store, memory) before the logout counts as done. `useLogin`: wipes
+  whatever was kept for the previous person. `Log out` is disabled offline.
+- **The pages had to be saved too.** Data on the device is useless if `/my-agenda` and `/my-tickets`
+  cannot open offline, and the worker never saved signed-in pages. Both pages read no cookie (the HTML
+  is an empty shell for everyone; checked: the HTML fetched as a guest and as the signed-in admin is
+  byte-identical), so they were added to the worker's page list (top-level only; not
+  `/my-agenda/build`).
+- **Closes the Phase 4 known limit** (an admin's richer speaker and venue lists saved by the worker):
+  `saved-public-lists.ts` deletes every saved speaker and venue list when a session ends and asks for the
+  first page of each again, so the worker saves the guest's answer. Verified in Chrome: after logging out
+  both lists were saved again.
+- Agenda: the offline banner and the sidebar now say WHEN the copy was fetched (`dataUpdatedAt`, with
+  the day spelled out when it is not today) instead of the current time; the agenda's own duplicate
+  `useIsOnline` hook is gone, the page uses the shared `useIsOffline`.
+- Tests: rules and validation, store (pointer, write guard, wipe), runtime (save, restore, user switch,
+  wipe, late save, storage failure, buster and age), hook, public-list reset, the three feature rules,
+  login and logout, the shell with the real keeping and wiping (offline open, logout, expired session,
+  a different person), agenda time. Each guard was checked to FAIL when removed. 606 suites, 8,951 tests.
+- Verified in Chrome (`next start`, the local admin signed in): the stored record holds `auth/me` with
+  the current buster; the two page shells are identical for a guest and a signed-in user and are saved;
+  with the server killed `/my-agenda` opens from the saved copy as the remembered person (Log out
+  present, no Log in); logging out through the UI wipes IndexedDB, leaves the page without a reload, and
+  the public lists are saved again.
+- **Open (not verified in a real browser):** (1) after the last fix (`askMeOnceWithoutRetry`) the offline
+  notice and the disabled Log out in real Chrome: before the fix they appeared too late (about 6 s);
+  unit and shell tests pass. (2) An attendee's agenda and tickets and the A then B switch: the only
+  account available to the script is the admin, who has neither permission. Covered by the shell
+  tests with real keeping and wiping only. Playwright (Phase 8) is the place for both.
 
 ---
 

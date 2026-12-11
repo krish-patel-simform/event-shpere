@@ -51,15 +51,23 @@ const PUBLIC_DATA_PATHS: readonly RegExp[] = [
   /^\/api\/venues$/, // the list only (see the known limit above)
 ];
 
-// Pages anyone can open. NOT on this list: everything for signed-in users (dashboard, my
-// tickets, payment history, organizer, admin...) and the checkout page. Speakers and venues:
-// the top-level list pages only, not a single speaker or venue.
+// Pages whose HTML is the SAME for everyone (it reads no cookie: the page is an empty shell and the
+// browser fetches whatever is personal afterwards). NOT on this list: the rest of the signed-in
+// pages (dashboard, payment history, organizer, admin...) and the checkout page. Speakers and
+// venues: the top-level list pages only, not a single speaker or venue.
+//
+// /my-agenda and /my-tickets are here although only a signed-in user can use them: saving their
+// HTML saves nothing personal (a test fetches them as a guest and compares), and without the page
+// the user's own agenda and tickets, which the app keeps on the device (see query-persistence.ts),
+// could not be opened offline. Not /my-agenda/build: planning needs a connection.
 const PUBLIC_PAGE_PATHS: readonly RegExp[] = [
   /^\/events$/,
   /^\/events\/[^/]+$/,
   /^\/events\/[^/]+\/sessions\/[^/]+$/,
   /^\/speakers$/,
   /^\/venues$/,
+  /^\/my-agenda$/,
+  /^\/my-tickets$/,
   /^\/privacy$/,
   /^\/terms$/,
 ];

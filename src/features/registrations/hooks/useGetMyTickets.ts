@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { ApiError } from "../../../core/api-client/base-api.service";
+import { PERSIST_MAX_AGE_MS } from "../../../core/pwa/query-persistence";
 import {
   registrationApiService,
   type ListMyTicketsParams,
@@ -20,5 +21,8 @@ export function useGetMyTickets(params: ListMyTicketsParams) {
   >({
     queryKey: registrationQueryKeys.ticketList(params),
     queryFn: () => registrationApiService.listMyTickets(params),
+    // Kept on the device (see ticketsPersistRule): not forgotten from memory before the stored copy
+    // expires, or the next save would drop it from the store.
+    gcTime: PERSIST_MAX_AGE_MS,
   });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { isNetworkError } from "../../../core/api-client/network-error";
 import { authApiService } from "../api/auth-api.service";
@@ -8,6 +8,30 @@ import { authQueryKeys } from "./useMe";
 
 /** How often "is the server back?" is asked while it cannot be reached. */
 export const NETWORK_RETRY_MS = 5_000;
+
+/**
+ * Asks the server about the user ONCE, with no retries, and keeps the query's data either way.
+ *
+ * For right after the signed-in person was restored from the device because the server did not
+ * answer: we already know it is unreachable, and the usual retries (1 s, then 2 s) would only delay
+ * the "You're offline" notice and the disabled buttons by seconds. A failure leaves the restored user
+ * in the cache with the network error on the query (the usual "known user, no connection" state);
+ * an answer replaces them. Never rejects.
+ */
+export async function askMeOnceWithoutRetry(
+  queryClient: QueryClient,
+): Promise<void> {
+  try {
+    await queryClient.fetchQuery({
+      queryKey: authQueryKeys.me,
+      queryFn: authApiService.getMe,
+      retry: false,
+      staleTime: 0,
+    });
+  } catch {
+    // The failure is on the query now, which is what the shell reads.
+  }
+}
 
 /**
  * While the server cannot be reached (`/api/auth/me` failed with no answer at all), asks again every

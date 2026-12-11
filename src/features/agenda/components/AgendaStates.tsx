@@ -102,8 +102,8 @@ export function OfflineBanner({ savedAt }: { savedAt: string }) {
     <Alert tone="warning" title="You are offline">
       <span className="inline-flex items-start gap-1.5">
         <WifiOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        Showing your agenda saved at {savedAt}. Adding, removing and reordering
-        are paused until you are back online.
+        Showing your agenda saved {savedAt}. Adding, removing and reordering are
+        paused until you are back online.
       </span>
     </Alert>
   );

@@ -50,6 +50,9 @@ describe("getCachePolicy: what the service worker may save", () => {
       "/speakers",
       "/venues",
       "/venues/",
+      // The user's own pages: the HTML is a shell for everyone, the personal data is kept apart
+      "/my-agenda",
+      "/my-tickets",
       "/privacy",
       "/terms",
     ])("%s", (path) => {
@@ -96,8 +99,8 @@ describe("getCachePolicy: what the service worker may save", () => {
       "/admin/venues/abc",
       // Signed-in pages
       "/dashboard",
-      "/my-tickets",
-      "/my-agenda",
+      // Planning needs a connection: only the two top-level personal pages are saved
+      "/my-agenda/build",
       "/payment-history",
       "/payment-history/abc",
       "/profile",
@@ -181,9 +184,16 @@ describe("isOfflinePagePath (used by the page to ask for itself to be saved)", (
     expect(isOfflinePagePath("/events/summer-fest/sessions/s1")).toBe(true);
   });
 
+  it("accepts the user's own agenda and tickets pages", () => {
+    expect(isOfflinePagePath("/my-agenda")).toBe(true);
+    expect(isOfflinePagePath("/my-tickets")).toBe(true);
+    expect(isOfflinePagePath("/my-tickets/")).toBe(true);
+  });
+
   it("rejects signed-in, checkout and unknown pages", () => {
     expect(isOfflinePagePath("/dashboard")).toBe(false);
-    expect(isOfflinePagePath("/my-tickets")).toBe(false);
+    expect(isOfflinePagePath("/my-agenda/build")).toBe(false);
+    expect(isOfflinePagePath("/payment-history")).toBe(false);
     expect(isOfflinePagePath("/events/summer-fest/checkout/p1")).toBe(false);
     expect(isOfflinePagePath("/")).toBe(false);
   });

@@ -3,11 +3,11 @@
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { useIsOffline } from "@/src/core/network/use-is-offline";
 import { Alert, Button, buttonStyles } from "@/src/core/ui";
 import { GoogleCalendarSection } from "../../calendar";
 import { useAddSessionToAgenda } from "../hooks/useAddSessionToAgenda";
 import { useGetMyAgenda } from "../hooks/useGetMyAgenda";
-import { useIsOnline } from "../hooks/useIsOnline";
 import { useRemoveSessionFromAgenda } from "../hooks/useRemoveSessionFromAgenda";
 import { useReorderAgenda } from "../hooks/useReorderAgenda";
 import { AGENDA_ROUTES } from "../routes";
@@ -30,10 +30,10 @@ import {
   addMonths,
   dayKey,
   dayStart,
-  formatClock,
   formatDayLong,
   formatDayShort,
   formatRange,
+  formatSavedAt,
 } from "../utils/agenda-time";
 import type { CardActions } from "./AgendaCard";
 import { AgendaSidebar } from "./AgendaSidebar";
@@ -71,7 +71,9 @@ export function MyAgendaPage({
   const remove = useRemoveSessionFromAgenda();
   const add = useAddSessionToAgenda();
   const reorder = useReorderAgenda();
-  const online = useIsOnline();
+  // The same fact as the app-wide offline banner and every disabled write button: the browser says
+  // offline, or the shell found the server unreachable.
+  const offline = useIsOffline();
   // Fixed for the visit: the default day and the calendar's range do not move under the person.
   const [now] = useState(() => new Date().toISOString());
 
@@ -99,7 +101,10 @@ export function MyAgendaPage({
           links={links}
           sessions={agenda.data.map(toAgendaSession)}
           now={now}
-          offline={!online}
+          // When this copy of the agenda was fetched from the server: a stored one, opened offline
+          // days later, says so (it is not "now").
+          savedAt={new Date(agenda.dataUpdatedAt).toISOString()}
+          offline={offline}
           isSaving={isSaving}
           actionError={actionError}
           onRemove={(id) => remove.mutate(id)}
@@ -133,6 +138,7 @@ export function MyAgendaView({
   links,
   sessions: agenda,
   now,
+  savedAt,
   offline = false,
   isSaving = false,
   actionError,
@@ -147,6 +153,8 @@ export function MyAgendaView({
   sessions: AgendaSession[];
   /** The current time (ISO). */
   now: string;
+  /** When this agenda was last fetched from the server (ISO). Default: `now`. */
+  savedAt?: string;
   offline?: boolean;
   /** A change is on its way to the server: a notice shows and every change is paused. */
   isSaving?: boolean;
@@ -324,7 +332,9 @@ export function MyAgendaView({
           {actionError}
         </Alert>
       )}
-      {offline && <OfflineBanner savedAt={formatClock(now)} />}
+      {offline && (
+        <OfflineBanner savedAt={formatSavedAt(savedAt ?? now, now)} />
+      )}
       {endedTitles.length > 0 && <EndedBanner eventTitles={endedTitles} />}
       {noSeatTitles.length > 0 && <NoSeatBanner sessionTitles={noSeatTitles} />}
       {(isSaving || savingOrder) && <SavingNotice />}
@@ -436,7 +446,7 @@ export function MyAgendaView({
               stats={stats}
               exportCount={exportable.length}
               exported={exported}
-              lastSynced={formatClock(now)}
+              lastSynced={formatSavedAt(savedAt ?? now, now)}
               onDownloadIcs={exportAgenda}
               ticketsHref={links.tickets}
               googleCalendar={googleCalendar}

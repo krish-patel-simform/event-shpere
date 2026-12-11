@@ -5,7 +5,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { agendaApiService } from "../../api/agenda-api.service";
-import { agendaSessions, NOW, session } from "../../__fixtures__/agenda";
+import { agendaQueryKeys } from "../../hooks/agenda-cache";
+import { agendaSessions, ist, NOW, session } from "../../__fixtures__/agenda";
 import type { AgendaLinks, AgendaSession } from "../../types/agenda.types";
 import { reorderGroup } from "../../utils/agenda-plan";
 import { MyAgendaPage, MyAgendaView } from "../MyAgendaPage";
@@ -420,6 +421,27 @@ describe("MyAgendaView: states", () => {
     ).toBeEnabled();
   });
 
+  it("says WHEN the offline copy was saved, on the banner and in the sidebar (not the current time)", () => {
+    // NOW is 7 Dec 09:00 IST; the copy is from the 5th.
+    render(<Harness offline savedAt={ist("2026-12-05", "18:20")} />);
+
+    expect(
+      screen.getByText(/Showing your agenda saved Sat 5 Dec 2026, 18:20\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Last synced Sat 5 Dec 2026, 18:20\./),
+    ).toBeInTheDocument();
+  });
+
+  it("says 'today' when the copy was saved the same day", () => {
+    render(<Harness offline savedAt={ist("2026-12-07", "08:40")} />);
+
+    expect(
+      screen.getByText(/Showing your agenda saved today, 08:40\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Last synced today, 08:40\./)).toBeInTheDocument();
+  });
+
   it("makes an ended event read only", () => {
     render(
       <Harness
@@ -505,6 +527,35 @@ describe("MyAgendaPage: reading and changing through the API", () => {
     ).toBeInTheDocument();
     expect(await screen.findByText("Talk a")).toBeInTheDocument();
     expect(api.listAgenda).toHaveBeenCalledWith();
+  });
+
+  it("offline, shows the agenda it holds and the time it was REALLY fetched (a stored copy is not new)", async () => {
+    // What a restored copy looks like: data from 1 Dec, and no answer from the server now.
+    api.listAgenda.mockRejectedValue(new Error("offline"));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(agendaQueryKeys.mine, [dto("a")], {
+      updatedAt: Date.parse("2026-12-01T05:00:00.000Z"),
+    });
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MyAgendaPage links={links} onExport={jest.fn()} />
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByText("Talk a")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Showing your agenda saved Tue 1 Dec 2026, 10:30\./),
+      ).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(navigator, "onLine");
+    }
   });
 
   it("shows an error with Try again, and reads again on it", async () => {
