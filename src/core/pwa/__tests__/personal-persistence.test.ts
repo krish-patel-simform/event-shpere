@@ -124,6 +124,27 @@ describe("startPersonalPersistence: saving", () => {
   });
 });
 
+/** A stored record that holds an agenda, for the "thrown away" tests. */
+const recordWithAnAgenda = (timestamp: number, buster: string) =>
+  JSON.stringify({
+    timestamp,
+    buster,
+    clientState: {
+      mutations: [],
+      queries: [
+        {
+          queryKey: AGENDA,
+          queryHash: JSON.stringify(AGENDA),
+          state: {
+            data: [{ id: "old-session" }],
+            dataUpdatedAt: 1,
+            status: "success",
+          },
+        },
+      ],
+    },
+  });
+
 describe("startPersonalPersistence: restoring", () => {
   async function savedByAnEarlierVisit() {
     const storage = memoryStorage();
@@ -185,27 +206,6 @@ describe("startPersonalPersistence: restoring", () => {
     const query = queryClient.getQueryCache().find({ queryKey: AGENDA })!;
     expect(query.state.dataUpdatedAt).toBeGreaterThan(0);
   });
-
-  /** A stored record that holds an agenda, for the "thrown away" tests below. */
-  const recordWithAnAgenda = (timestamp: number, buster: string) =>
-    JSON.stringify({
-      timestamp,
-      buster,
-      clientState: {
-        mutations: [],
-        queries: [
-          {
-            queryKey: AGENDA,
-            queryHash: JSON.stringify(AGENDA),
-            state: {
-              data: [{ id: "old-session" }],
-              dataUpdatedAt: 1,
-              status: "success",
-            },
-          },
-        ],
-      },
-    });
 
   it("throws away a copy made by another version of the app (the buster changed)", async () => {
     const storage = memoryStorage();
@@ -456,6 +456,25 @@ describe("restoreForOfflineStart", () => {
     expect(id).toBe("u1");
     expect(queryClient.getQueryData(ME)).toEqual({ id: "u1" });
     expect(queryClient.getQueryData(AGENDA)).toEqual([{ id: "s1" }]);
+  });
+
+  it("does not bring back a copy older than the maximum age, and deletes it from the device", async () => {
+    const storage = memoryStorage();
+    await writeCurrentUserId("u1", storage);
+    storage.data.set(
+      "cache:u1",
+      recordWithAnAgenda(
+        Date.now() - PERSIST_MAX_AGE_MS - 1_000,
+        PERSIST_BUSTER,
+      ),
+    );
+    const queryClient = new QueryClient();
+
+    await restoreForOfflineStart({ queryClient, rules, storage });
+    await flushSaves();
+
+    expect(queryClient.getQueryData(AGENDA)).toBeUndefined();
+    expect(storage.data.get("cache:u1") ?? "").not.toContain("old-session");
   });
 });
 
