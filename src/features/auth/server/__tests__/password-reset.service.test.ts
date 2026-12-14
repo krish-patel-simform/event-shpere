@@ -88,6 +88,8 @@ function setup(
     passwordResetCooldownStore: {
       claim: jest.fn().mockResolvedValue(!results.cooldownRunning),
     },
+    // "Maybe" by default; the filter test makes it answer false (certainly not registered).
+    emailFilter: { mightExist: jest.fn().mockResolvedValue(true) },
     tokenTtlMinutes: 10,
     adminCooldownSeconds: 60,
     appUrl: "https://app.test",
@@ -107,6 +109,20 @@ function tokenFromEmail(sendMock: jest.Mock): string {
 }
 
 describe("passwordResetService.requestReset", () => {
+  it("ends without a database lookup when the email is certainly not registered", async () => {
+    const { deps, service } = setup();
+    jest.mocked(deps.emailFilter.mightExist).mockResolvedValue(false);
+
+    await expect(
+      service.requestReset({ email: "nobody@acme.test" }, now),
+    ).resolves.toBeUndefined();
+
+    expect(
+      deps.passwordResetRepository.findActiveUserByEmail,
+    ).not.toHaveBeenCalled();
+    expect(deps.sendPasswordResetEmail).not.toHaveBeenCalled();
+  });
+
   it("does nothing for an email without an active account (same answer, no token, no email)", async () => {
     const { deps, service } = setup({ user: null });
 

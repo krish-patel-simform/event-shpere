@@ -18,6 +18,7 @@ import { speakerHref, SPEAKER_ROUTES } from "@/src/features/speakers";
 import { useGetPublicEvent } from "../hooks/useGetPublicEvent";
 import { useRecordRecentEvent } from "../hooks/useRecordRecentEvent";
 import { EVENT_ROUTES } from "../routes";
+import { eventShareText } from "../utils/event-share-text";
 import type { PublicEventDetailDto } from "../schemas/event-public.schemas";
 import {
   formatEventDates,
@@ -34,6 +35,7 @@ import {
 } from "../utils/public-event-display";
 import { PublicEventDetailSkeleton } from "./PublicEventDetailSkeleton";
 import { PublicEventSchedule } from "./PublicEventSchedule";
+import { ShareEventButton } from "./ShareEventButton";
 
 /** The anchors of the sections under the hero; a section without content has no link. */
 type SectionLink = { id: string; label: string };
@@ -98,6 +100,8 @@ function EventDetail({ event }: { event: PublicEventDetailDto }) {
   const speakers = eventSpeakers(event.sessions);
   const timedCount = event.sessions.filter(isTimed).length;
   const about = content ? paragraphs(content.about) : [];
+  // The same title and description the page's link preview (Open Graph tags) uses.
+  const share = eventShareText(event);
 
   const sections: SectionLink[] = [
     { id: "about", label: "About" },
@@ -146,12 +150,20 @@ function EventDetail({ event }: { event: PublicEventDetailDto }) {
             {timedCount > 0 && (
               <Badge tone="neutral">{plural(timedCount, "session")}</Badge>
             )}
-            <h1
-              id="event-title"
-              className="text-3xl font-semibold leading-tight"
-            >
-              {event.title}
-            </h1>
+            <div className="flex items-start justify-between gap-3">
+              <h1
+                id="event-title"
+                className="min-w-0 flex-1 text-3xl font-semibold leading-tight"
+              >
+                {event.title}
+              </h1>
+              {/* A cancelled event keeps its page, so it can still be shared (the card says "Cancelled"). */}
+              <ShareEventButton
+                slug={event.slug}
+                title={share.title}
+                description={share.description}
+              />
+            </div>
             {content?.tagline && (
               <p className="text-lg text-muted">{content.tagline}</p>
             )}
@@ -338,8 +350,15 @@ function EventDetail({ event }: { event: PublicEventDetailDto }) {
  * The price box holds the registration card (register, ticket, cancel). The organiser's name is
  * not built yet and carries a Static badge.
  */
-export function PublicEventDetail({ slug }: { slug: string }) {
-  const event = useGetPublicEvent(slug);
+export function PublicEventDetail({
+  slug,
+  initialEvent,
+}: {
+  slug: string;
+  /** What the server loaded for this request (page.tsx), so the page does not ask the API again. */
+  initialEvent?: PublicEventDetailDto;
+}) {
+  const event = useGetPublicEvent(slug, initialEvent);
   // Before the early returns (hooks keep their order). An event that failed to load has no data.
   useRecordRecentEvent(event.data);
 

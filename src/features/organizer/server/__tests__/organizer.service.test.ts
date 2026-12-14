@@ -141,7 +141,9 @@ function setup(overrides: Partial<OrganizerServiceDeps> = {}) {
       verifyOrganizer: jest.fn().mockResolvedValue(verifiedRow),
       findForVerify: jest.fn().mockResolvedValue(unverifiedOrganizer),
       findInviteeById: jest.fn().mockResolvedValue({ userId: user.id }),
-      deleteUnverifiedOrganizer: jest.fn().mockResolvedValue("deleted"),
+      deleteUnverifiedOrganizer: jest
+        .fn()
+        .mockResolvedValue({ result: "deleted", email: user.email }),
       findVerificationByUserId: jest.fn().mockResolvedValue({
         verifiedAt: verifiedRow.verifiedAt,
         rejectedAt: null,
@@ -167,6 +169,10 @@ function setup(overrides: Partial<OrganizerServiceDeps> = {}) {
         (token: string) =>
           `http://cms.test/admin/auth/register?registrationToken=${token}`,
       ),
+    },
+    emailFilter: {
+      add: jest.fn().mockResolvedValue(undefined),
+      remove: jest.fn().mockResolvedValue(undefined),
     },
     enqueueCmsAccessEmail: jest.fn().mockResolvedValue(undefined),
     enqueueOrganizerRejectedEmail: jest.fn().mockResolvedValue(undefined),
@@ -207,6 +213,14 @@ describe("organizerService.createOrganizer", () => {
       setupEmailQueued: true,
     });
     expect(JSON.stringify(result)).not.toContain("raw-token");
+  });
+
+  it("adds the new email to the email filter after the commit", async () => {
+    const { deps, service } = setup();
+
+    await service.createOrganizer(input);
+
+    expect(deps.emailFilter.add).toHaveBeenCalledWith(user.email);
   });
 
   it("queues the setup email with an encoded 24h link and the login link", async () => {
@@ -881,6 +895,8 @@ describe("organizerService.getOrganizerDetail", () => {
 
 describe("organizerService.deleteOrganizer", () => {
   function setupDelete(result: "deleted" | "not_found" | "already_verified") {
+    const outcome =
+      result === "deleted" ? { result, email: "junk@spam.test" } : { result };
     return setup({
       organizerRepository: {
         createOrganizerAccount: jest.fn(),
@@ -888,7 +904,7 @@ describe("organizerService.deleteOrganizer", () => {
         verifyOrganizer: jest.fn(),
         findForVerify: jest.fn(),
         findInviteeById: jest.fn(),
-        deleteUnverifiedOrganizer: jest.fn().mockResolvedValue(result),
+        deleteUnverifiedOrganizer: jest.fn().mockResolvedValue(outcome),
         findVerificationByUserId: jest.fn(),
         rejectPendingOrganizer: jest.fn(),
         reopenRejectedOrganizer: jest.fn(),
@@ -907,21 +923,32 @@ describe("organizerService.deleteOrganizer", () => {
     ).toHaveBeenCalledWith(profile.id);
   });
 
+  it("takes the deleted account's email out of the email filter", async () => {
+    const { deps, service } = setupDelete("deleted");
+
+    await service.deleteOrganizer(profile.id);
+
+    expect(deps.emailFilter.remove).toHaveBeenCalledWith("junk@spam.test");
+  });
+
   it("returns 404 for an unknown organizer", async () => {
-    const { service } = setupDelete("not_found");
+    const { deps, service } = setupDelete("not_found");
 
     await expect(service.deleteOrganizer(profile.id)).rejects.toBeInstanceOf(
       NotFoundError,
     );
+    expect(deps.emailFilter.remove).not.toHaveBeenCalled();
   });
 
   it("refuses (409) to delete an organizer who is already verified", async () => {
-    const { service } = setupDelete("already_verified");
+    const { deps, service } = setupDelete("already_verified");
 
     const error = await service
       .deleteOrganizer(profile.id)
       .catch((e: unknown) => e);
 
+    // Nothing was deleted, so the filter keeps the email.
+    expect(deps.emailFilter.remove).not.toHaveBeenCalled();
     expect(error).toBeInstanceOf(ConflictError);
     expect(error).toMatchObject({
       status: 409,

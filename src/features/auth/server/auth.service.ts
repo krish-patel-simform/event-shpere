@@ -31,6 +31,7 @@ import type {
 import { createEmailVerifyToken } from "./account-activation.service";
 import { toAuthUserDto, toSignUpDto } from "./auth.dto";
 import { authRepository, type AuthRepository } from "./auth.repository";
+import { emailFilter, type EmailFilter } from "./email-filter";
 import {
   loginFailureStore,
   type LoginFailureStore,
@@ -54,6 +55,8 @@ export type AuthServiceDeps = {
   createEmailOtp: typeof createEmailOtp;
   emailOtpStore: Pick<EmailOtpStore, "save" | "claimResend">;
   loginFailureStore: LoginFailureStore;
+  /** "Certainly not registered" shortcut in front of the users table; it never decides alone. */
+  emailFilter: Pick<EmailFilter, "mightExist" | "add">;
   sendVerificationCodeEmail: typeof sendVerificationCodeEmail;
   verificationCodeTtlMinutes: number;
   /** Base URL for the verify-email link in the email. */
@@ -83,6 +86,16 @@ export function createAuthService(deps: AuthServiceDeps) {
       emailSent: true,
       expiresInMinutes: deps.verificationCodeTtlMinutes,
     });
+
+  /**
+   * The signup pre-check. The filter answers "certainly not registered" without a query; on
+   * "maybe" the database is asked as before. Either way the INSERT's ON CONFLICT is the real
+   * guard, so a wrong "maybe" or a parallel signup still ends in the duplicate answer.
+   */
+  async function isKnownEmail(email: string): Promise<boolean> {
+    if (!(await deps.emailFilter.mightExist(email))) return false;
+    return deps.authRepository.isEmailTaken(email);
+  }
 
   /**
    * Shared by every self-signup, called only AFTER the account is committed (a rolled-back
@@ -135,7 +148,12 @@ export function createAuthService(deps: AuthServiceDeps) {
         );
       }
 
-      const user = await deps.authRepository.findUserForLogin(input.email);
+      // "Certainly not registered" skips the lookup (the unknown-email flood case). It does NOT
+      // end the request: the dummy verify below must still run, or an instant 401 would tell an
+      // attacker which emails are unknown. "Maybe" (or Redis down) does the normal lookup.
+      const user = (await deps.emailFilter.mightExist(input.email))
+        ? await deps.authRepository.findUserForLogin(input.email)
+        : null;
 
       // Always run one argon2 verify, even for an unknown email or an account without a password
       // yet (created by an admin, setup link not used): against a dummy hash, so every failed
@@ -188,7 +206,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       const passwordHash = await deps.hashPassword(input.password);
 
       // 1. A known email gets the same answer as a new one, and nothing is created or sent.
-      if (await deps.authRepository.isEmailTaken(input.email)) {
+      if (await isKnownEmail(input.email)) {
         return duplicateSignUpAnswer(input.email);
       }
 
@@ -210,6 +228,9 @@ export function createAuthService(deps: AuthServiceDeps) {
       // A parallel signup with the same email won the race between step 1 and step 4.
       if (!result.ok) return duplicateSignUpAnswer(input.email);
 
+      // After the commit, like the email: a rolled-back account must never enter the filter.
+      await deps.emailFilter.add(result.user.email);
+
       // 5. Only after the commit: code → Redis, code + link → email.
       const emailSent = await sendSignupVerification(
         result.user,
@@ -228,7 +249,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       const passwordHash = await deps.hashPassword(input.password);
 
       // A known email gets the same answer as a new one, and nothing is created or sent.
-      if (await deps.authRepository.isEmailTaken(input.email)) {
+      if (await isKnownEmail(input.email)) {
         return duplicateSignUpAnswer(input.email);
       }
 
@@ -251,6 +272,9 @@ export function createAuthService(deps: AuthServiceDeps) {
       });
       // A parallel signup with the same email won the race.
       if (!result.ok) return duplicateSignUpAnswer(input.email);
+
+      // After the commit, like the email: a rolled-back account must never enter the filter.
+      await deps.emailFilter.add(result.user.email);
 
       // Only after the commit: code → Redis, code + link → email.
       const emailSent = await sendSignupVerification(
@@ -308,6 +332,7 @@ export const authService = createAuthService({
   createEmailOtp,
   emailOtpStore,
   loginFailureStore,
+  emailFilter,
   sendVerificationCodeEmail,
   verificationCodeTtlMinutes: EMAIL_OTP_TTL_MINUTES,
   appUrl: env.APP_URL,

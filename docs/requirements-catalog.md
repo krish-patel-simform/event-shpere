@@ -53,14 +53,15 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 ## Week 2 – Search + Filtering + Event Details
 
-| ID                | Requirement                                                                            | Week | Status      |
-| ----------------- | -------------------------------------------------------------------------------------- | ---- | ----------- |
-| DISC-2            | Search by event name                                                                   | 2    | Done        |
-| DISC-3            | Filter by category, date, event type, free/paid                                        | 2    | In progress |
-| DISC-4            | Sort by date, popularity, price (server-side, indexed queries, paginated)              | 2    | Done        |
-| DET-1             | Event details page: banner, description, agenda, speakers, sessions, venue information | 2    | Done        |
-| DET-2             | Session schedule: session name, speaker, start time, end time, description             | 2    | In progress |
-| DET-3 **(added)** | Public session detail page, opened from a session on the event page                    | 2    | Done        |
+| ID                | Requirement                                                                                                                          | Week | Status      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---- | ----------- |
+| DISC-2            | Search by event name                                                                                                                 | 2    | Done        |
+| DISC-3            | Filter by category, date, event type, free/paid                                                                                      | 2    | In progress |
+| DISC-4            | Sort by date, popularity, price (server-side, indexed queries, paginated)                                                            | 2    | Done        |
+| DET-1             | Event details page: banner, description, agenda, speakers, sessions, venue information                                               | 2    | Done        |
+| DET-2             | Session schedule: session name, speaker, start time, end time, description                                                           | 2    | In progress |
+| DET-3 **(added)** | Public session detail page, opened from a session on the event page                                                                  | 2    | Done        |
+| DET-4 **(added)** | Share an event: Share button (copy link + system share sheet) and per-event Open Graph / Twitter tags with a generated preview image | 2    | In progress |
 
 ---
 

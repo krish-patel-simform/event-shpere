@@ -4,13 +4,20 @@ import type { ReactElement } from "react";
 import type { VenueListItemDto } from "@/src/features/venues";
 import { SAMPLE_VENUES } from "./event-manage";
 
-/** Renders with a fresh React Query client that never retries, so a failure shows at once. */
-export function renderWithClient(ui: ReactElement) {
+/**
+ * Renders with a fresh React Query client that never retries, so a failure shows at once.
+ * `staleTime` is 0 here (every mount refetches); pass 60_000 to behave like the app's own client
+ * (src/core/api-client/QueryProvider.tsx), e.g. for data that starts from `initialData`.
+ */
+export function renderWithClient(
+  ui: ReactElement,
+  { staleTime = 0 }: { staleTime?: number } = {},
+) {
   const client = new QueryClient({
     // A query that sets its own retry (the overview retries a transient error twice) still
     // retries here, but at once instead of after a second.
     defaultOptions: {
-      queries: { retry: false, retryDelay: 0 },
+      queries: { retry: false, retryDelay: 0, staleTime },
       mutations: { retry: false },
     },
   });

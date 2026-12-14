@@ -16,7 +16,9 @@ import {
 import {
   accountInviteService,
   createAccountSetupToken,
+  emailFilter,
   type AccountInviteService,
+  type EmailFilter,
 } from "../../auth/server";
 import {
   strapiOrganizerClient,
@@ -70,6 +72,8 @@ export type OrganizerServiceDeps = {
   createAccountSetupToken: typeof createAccountSetupToken;
   enqueueAccountSetupEmail: typeof enqueueAccountSetupEmail;
   accountInviteService: Pick<AccountInviteService, "resendAccountSetup">;
+  /** Keeps the "certainly not registered" filter in step with the users table. */
+  emailFilter: Pick<EmailFilter, "add" | "remove">;
   strapiClient: Pick<
     StrapiOrganizerClient,
     "provisionOrganizerAccess" | "registerUrl"
@@ -172,6 +176,9 @@ export function createOrganizerService(deps: OrganizerServiceDeps) {
         );
       }
 
+      // After the commit: a rolled-back account must never enter the filter (or get an email).
+      await deps.emailFilter.add(result.user.email);
+
       // Only now, after the commit: a rolled-back account must never get an email.
       // If Redis is down the account still exists; report it instead of failing (resend
       // comes with ADM-6).
@@ -214,17 +221,20 @@ export function createOrganizerService(deps: OrganizerServiceDeps) {
      * not verified: a verified organizer may already own events and a CMS account (409).
      */
     async deleteOrganizer(organizerId: string): Promise<void> {
-      const result =
+      const outcome =
         await deps.organizerRepository.deleteUnverifiedOrganizer(organizerId);
-      if (result === "not_found") {
+      if (outcome.result === "not_found") {
         throw new NotFoundError("Organizer not found");
       }
-      if (result === "already_verified") {
+      if (outcome.result === "already_verified") {
         throw new ConflictError(
           "ORGANIZER_ALREADY_VERIFIED",
           "A verified organizer cannot be deleted",
         );
       }
+
+      // After the commit. remove() only changes the filter when the email is possibly in it.
+      await deps.emailFilter.remove(outcome.email);
     },
 
     /**
@@ -466,6 +476,7 @@ export const organizerService = createOrganizerService({
   createAccountSetupToken,
   enqueueAccountSetupEmail,
   accountInviteService,
+  emailFilter,
   strapiClient: strapiOrganizerClient,
   enqueueCmsAccessEmail,
   enqueueOrganizerRejectedEmail,

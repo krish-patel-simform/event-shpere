@@ -67,6 +67,12 @@ function setup(
       registerAttempt: jest.fn().mockResolvedValue({ locked: false }),
       clear: jest.fn().mockResolvedValue(undefined),
     },
+    emailFilter: {
+      // "Maybe" by default, so the database path runs as it did before the filter existed;
+      // the filter tests make it answer false (certainly not registered).
+      mightExist: jest.fn().mockResolvedValue(true),
+      add: jest.fn().mockResolvedValue(undefined),
+    },
     sendVerificationCodeEmail: jest.fn(),
     verificationCodeTtlMinutes: 5,
     appUrl: "http://localhost:3000",
@@ -1003,6 +1009,127 @@ describe("authService.resendOtp", () => {
     expect(logged).toContain("Resend is down");
     expect(logged).not.toContain("123456");
     log.mockRestore();
+  });
+});
+
+describe("authService with the email filter", () => {
+  const createdAt = new Date("2026-10-20T10:00:00.000Z");
+  const newUser = {
+    id: "3f2a1b7e-8c1f-4f6e-9a59-0d6f2a1b7e10",
+    firstName: "Ann",
+    lastName: "Attendee",
+    email: "ann@example.test",
+    passwordHash: "$argon2id$dummy-hash",
+    emailVerifiedAt: null,
+    status: "pending" as const,
+    createdAt,
+    updatedAt: createdAt,
+  };
+  const userInput = {
+    firstName: "Ann",
+    lastName: "Attendee",
+    email: "ann@example.test",
+    password: "Str0ng-Passw0rd!",
+    confirmPassword: "Str0ng-Passw0rd!",
+    phone: "555-123-4567",
+  };
+
+  function setupFiltered(
+    mightExist: boolean,
+    signUpResult: unknown = { ok: true, user: newUser, profile: {} },
+  ) {
+    return setup(activeUser, {
+      emailFilter: {
+        mightExist: jest.fn().mockResolvedValue(mightExist),
+        add: jest.fn().mockResolvedValue(undefined),
+      },
+      authRepository: {
+        findUserForLogin: jest.fn().mockResolvedValue(activeUser),
+        resendOtpEmail: jest.fn(),
+        isEmailTaken: jest.fn().mockResolvedValue(false),
+        signUpOrganizer: jest.fn(),
+        signUpUser: jest.fn().mockResolvedValue(signUpResult),
+      },
+      createEmailOtp: jest
+        .fn()
+        .mockReturnValue({ otp: "123456", otpHash: "hashed-otp" }),
+      emailOtpStore: {
+        save: jest.fn().mockResolvedValue(undefined),
+        claimResend: jest.fn().mockResolvedValue(true),
+      },
+      sendVerificationCodeEmail: jest.fn().mockResolvedValue(undefined),
+    });
+  }
+
+  describe("login", () => {
+    it("skips the database lookup for an email that is certainly not registered, but still runs the dummy password check", async () => {
+      const { deps, service } = setupFiltered(false);
+
+      await expect(service.login(input, null)).rejects.toThrow(
+        new UnauthorizedError("Invalid email or password"),
+      );
+
+      expect(deps.authRepository.findUserForLogin).not.toHaveBeenCalled();
+      // The timing must not tell "unknown" from "wrong password": argon2 still runs once.
+      expect(deps.hashPassword).toHaveBeenCalledTimes(1);
+      expect(deps.verifyPassword).toHaveBeenCalledTimes(1);
+      expect(deps.createAuthSession).not.toHaveBeenCalled();
+    });
+
+    it("does the normal lookup when the filter says maybe", async () => {
+      const { deps, service } = setupFiltered(true);
+
+      await service.login(input, null);
+
+      expect(deps.authRepository.findUserForLogin).toHaveBeenCalledWith(
+        input.email,
+      );
+    });
+  });
+
+  describe("signUpUser", () => {
+    it("skips the duplicate-email query when the filter says certainly new, and adds the email after the commit", async () => {
+      const { deps, service } = setupFiltered(false);
+
+      await service.signUpUser(userInput);
+
+      expect(deps.authRepository.isEmailTaken).not.toHaveBeenCalled();
+      expect(deps.authRepository.signUpUser).toHaveBeenCalledTimes(1);
+      expect(deps.emailFilter.add).toHaveBeenCalledWith(newUser.email);
+    });
+
+    it("asks the database when the filter says maybe", async () => {
+      const { deps, service } = setupFiltered(true);
+
+      await service.signUpUser(userInput);
+
+      expect(deps.authRepository.isEmailTaken).toHaveBeenCalledWith(
+        userInput.email,
+      );
+    });
+
+    it("answers a known email like a new one, creates nothing and adds nothing", async () => {
+      const { deps, service } = setupFiltered(true);
+      jest.mocked(deps.authRepository.isEmailTaken).mockResolvedValue(true);
+
+      await service.signUpUser(userInput);
+
+      expect(deps.authRepository.signUpUser).not.toHaveBeenCalled();
+      expect(deps.emailFilter.add).not.toHaveBeenCalled();
+    });
+
+    it("still ends in the duplicate answer when the filter was wrong and the INSERT conflicts", async () => {
+      // The filter said "certainly new", a parallel signup won: ON CONFLICT is the real guard.
+      const { deps, service } = setupFiltered(false, {
+        ok: false,
+        reason: "EMAIL_TAKEN",
+      });
+
+      await expect(service.signUpUser(userInput)).resolves.toBeDefined();
+
+      expect(deps.emailFilter.add).not.toHaveBeenCalled();
+      expect(deps.sendVerificationCodeEmail).not.toHaveBeenCalled();
+    });
   });
 });
 
