@@ -99,7 +99,33 @@ const cancelledInHallB = {
   speakers: [],
 };
 
+// The fixture sessions are on 11–12 Dec 2026 and a session that has started cannot be moved, so
+// "now" is fixed to before them: the test gives the same answer on any day. Only the clock is
+// faked (every timer function stays real), so waiting for async rendering still works.
+function fixTheClock() {
+  jest.useFakeTimers({
+    now: new Date("2026-12-10T00:00:00.000Z"),
+    doNotFake: [
+      "nextTick",
+      "setImmediate",
+      "clearImmediate",
+      "setInterval",
+      "clearInterval",
+      "setTimeout",
+      "clearTimeout",
+      "queueMicrotask",
+      "requestAnimationFrame",
+      "cancelAnimationFrame",
+      "requestIdleCallback",
+      "cancelIdleCallback",
+      "performance",
+      "hrtime",
+    ],
+  });
+}
+
 beforeEach(() => {
+  fixTheClock();
   jest.resetAllMocks();
   hasPermission.mockReturnValue(true);
   events.getOverview.mockResolvedValue(overviewOf(FINTECH_ID));
@@ -110,6 +136,10 @@ beforeEach(() => {
     cancelledInHallB,
     cancelledKeynote,
   ]);
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 async function renderSchedule() {
