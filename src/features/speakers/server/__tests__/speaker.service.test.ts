@@ -130,6 +130,7 @@ function setup({ repo, strapi, media, ...overrides }: SetupOverrides = {}) {
       deleteFile: jest.fn().mockResolvedValue(undefined),
       ...media,
     },
+    emailFilter: { add: jest.fn().mockResolvedValue(undefined) },
     createSlug: jest.fn().mockReturnValue("ankit-sharma-3f9a1c"),
     appUrl: "http://localhost:3000",
     // An approved organizer by default; tests for the pending case make it throw.
@@ -164,6 +165,14 @@ describe("speakerService.createSpeaker", () => {
         expiresAt: setupToken.expiresAt,
       },
     });
+  });
+
+  it("adds the new email to the email filter after the commit", async () => {
+    const { deps, service } = setup();
+
+    await service.createSpeaker(input, inviter);
+
+    expect(deps.emailFilter.add).toHaveBeenCalledWith(user.email);
   });
 
   it("returns a pending speaker without secrets or CMS ids", async () => {

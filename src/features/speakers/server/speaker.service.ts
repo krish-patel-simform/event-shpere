@@ -20,7 +20,9 @@ import {
 import {
   accountInviteService,
   createAccountSetupToken,
+  emailFilter,
   type AccountInviteService,
+  type EmailFilter,
 } from "../../auth/server";
 import type { CmsSpeaker, StrapiSpeakerUpdate } from "../../cms";
 import {
@@ -78,6 +80,8 @@ export type SpeakerServiceDeps = {
   createAccountSetupToken: typeof createAccountSetupToken;
   enqueueAccountSetupEmail: typeof enqueueAccountSetupEmail;
   accountInviteService: Pick<AccountInviteService, "resendAccountSetup">;
+  /** Keeps the "certainly not registered" filter in step with the users table. */
+  emailFilter: Pick<EmailFilter, "add">;
   strapiClient: Pick<
     StrapiSpeakerClient,
     | "createSpeaker"
@@ -339,6 +343,9 @@ export function createSpeakerService(deps: SpeakerServiceDeps) {
         throw emailTaken();
       }
 
+      // After the commit: a rolled-back account must never enter the filter (or get an email).
+      await deps.emailFilter.add(result.user.email);
+
       // Only now, after the commit: a rolled-back account must never get an email.
       // If Redis is down the account still exists; report it instead of failing.
       let setupEmailQueued = true;
@@ -553,6 +560,7 @@ export const speakerService = createSpeakerService({
   createAccountSetupToken,
   enqueueAccountSetupEmail,
   accountInviteService,
+  emailFilter,
   strapiClient: strapiSpeakerClient,
   mediaClient: strapiMediaClient,
   createSlug: createSpeakerSlug,

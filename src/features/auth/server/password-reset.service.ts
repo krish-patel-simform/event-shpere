@@ -30,6 +30,7 @@ import type {
   ResetPasswordBody,
   SendResetLinkResponseDto,
 } from "../schemas/auth.schemas";
+import { emailFilter, type EmailFilter } from "./email-filter";
 import {
   passwordResetRepository,
   type PasswordResetRepository,
@@ -56,6 +57,8 @@ export type PasswordResetServiceDeps = {
   sendPasswordResetEmail: typeof sendPasswordResetEmail;
   /** One "forgot password" request per address per minute (the route is public). */
   passwordResetCooldownStore: Pick<PasswordResetCooldownStore, "claim">;
+  /** "Certainly not registered" shortcut: ends the public request without a database lookup. */
+  emailFilter: Pick<EmailFilter, "mightExist">;
   tokenTtlMinutes: number;
   /** Minimum wait between two links an admin sends to the same person. */
   adminCooldownSeconds: number;
@@ -118,6 +121,9 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps) {
       now = new Date(),
     ): Promise<void> {
       if (!(await deps.passwordResetCooldownStore.claim(input.email))) return;
+
+      // Certainly not registered: the same quiet answer as an unknown email below, no lookup.
+      if (!(await deps.emailFilter.mightExist(input.email))) return;
 
       const user = await deps.passwordResetRepository.findActiveUserByEmail(
         input.email,
@@ -268,6 +274,7 @@ export const passwordResetService = createPasswordResetService({
   verifyPassword,
   sendPasswordResetEmail,
   passwordResetCooldownStore,
+  emailFilter,
   tokenTtlMinutes: PASSWORD_RESET_TOKEN_TTL_MINUTES,
   adminCooldownSeconds: PASSWORD_RESET_ADMIN_COOLDOWN_SECONDS,
   appUrl: env.APP_URL,

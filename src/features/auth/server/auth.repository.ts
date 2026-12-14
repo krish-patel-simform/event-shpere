@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt, gte } from "drizzle-orm";
 import { db } from "../../../db/dbClient";
 import {
   authTokensTable,
@@ -52,6 +52,33 @@ export const authRepository = {
       .from(usersTable)
       .where(eq(usersTable.email, email));
     return row ?? null;
+  },
+
+  /**
+   * One page of every email (any status: pending and suspended accounts exist too), in email
+   * order, for rebuilding the email filter. Keyset paging (`email > after`) uses the unique
+   * index and stays fast at any depth; OFFSET would rescan all earlier rows on each page.
+   */
+  async listEmailsAfter(
+    after: string | null,
+    limit: number,
+  ): Promise<string[]> {
+    const rows = await db
+      .select({ email: usersTable.email })
+      .from(usersTable)
+      .where(after === null ? undefined : gt(usersTable.email, after))
+      .orderBy(asc(usersTable.email))
+      .limit(limit);
+    return rows.map((row) => row.email);
+  },
+
+  /** Emails of accounts created at or after `since`: the rebuild's catch-up for new signups. */
+  async listEmailsCreatedSince(since: Date): Promise<string[]> {
+    const rows = await db
+      .select({ email: usersTable.email })
+      .from(usersTable)
+      .where(gte(usersTable.createdAt, since));
+    return rows.map((row) => row.email);
   },
 
   /**

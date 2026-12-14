@@ -396,7 +396,11 @@ export const organizerRepository = {
    */
   async deleteUnverifiedOrganizer(
     organizerId: string,
-  ): Promise<"deleted" | "not_found" | "already_verified"> {
+  ): Promise<
+    | { result: "deleted"; email: string }
+    | { result: "not_found" }
+    | { result: "already_verified" }
+  > {
     return db.transaction(async (tx) => {
       const [organizer] = await tx
         .select({
@@ -407,11 +411,18 @@ export const organizerRepository = {
         .where(eq(organizerProfilesTable.id, organizerId))
         .for("update");
 
-      if (!organizer) return "not_found";
-      if (organizer.verifiedAt) return "already_verified";
+      if (!organizer) return { result: "not_found" };
+      if (organizer.verifiedAt) return { result: "already_verified" };
 
-      await tx.delete(usersTable).where(eq(usersTable.id, organizer.userId));
-      return "deleted";
+      // RETURNING gives the email back in the same query: the service needs it to take the
+      // address out of the email filter after the commit.
+      const [deleted] = await tx
+        .delete(usersTable)
+        .where(eq(usersTable.id, organizer.userId))
+        .returning({ email: usersTable.email });
+      return deleted
+        ? { result: "deleted", email: deleted.email }
+        : { result: "not_found" };
     });
   },
 
