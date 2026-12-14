@@ -178,6 +178,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         access: "SPEAKER_MANAGE_OWN",
       },
       {
+        // The polls of the sessions the speaker presents (events → sessions → their polls).
+        label: "Polls",
+        href: POLL_ROUTES.speaker,
+        icon: Vote,
+        access: "POLL_MANAGE_ASSIGNED",
+      },
+      {
         label: "Edit my profile",
         href: SPEAKER_PROFILE_ROUTE,
         icon: UserCog,

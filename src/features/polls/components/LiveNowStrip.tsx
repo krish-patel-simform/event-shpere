@@ -2,9 +2,10 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { formatCount } from "@/src/core/format/format-number";
 import { Badge } from "@/src/core/ui";
-import { sessionPollsHref } from "../routes";
+import { overviewSessionHref } from "../routes";
 import type {
   OverviewEvent,
+  OverviewRole,
   OverviewSession,
 } from "../types/polls-overview.types";
 import { liveNow, pollsBreakdown } from "../utils/polls-overview";
@@ -15,7 +16,13 @@ import { PollStatusBadge } from "./PollStatusBadge";
  * one link to that session's Polls tab: the numbers here are only a hint, the poll itself (its
  * options and results) is on the tab. Nothing is drawn when no session is live.
  */
-export function LiveNowStrip({ events }: { events: readonly OverviewEvent[] }) {
+export function LiveNowStrip({
+  events,
+  role,
+}: {
+  events: readonly OverviewEvent[];
+  role: OverviewRole;
+}) {
   const live = liveNow(events);
   if (live.length === 0) return null;
 
@@ -36,7 +43,7 @@ export function LiveNowStrip({ events }: { events: readonly OverviewEvent[] }) {
           <li key={session.id}>
             <LiveSessionCard
               session={session}
-              href={sessionPollsHref(event.id, session.id)}
+              href={overviewSessionHref(role, event.id, session.id)}
             />
           </li>
         ))}

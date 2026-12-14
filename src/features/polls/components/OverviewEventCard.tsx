@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { formatCount } from "@/src/core/format/format-number";
 import { Badge } from "@/src/core/ui";
-import { sessionPollsHref } from "../routes";
+import { overviewSessionHref } from "../routes";
 import type {
   OverviewEvent,
   OverviewRole,
@@ -95,7 +95,7 @@ export function OverviewEventCard({
             <li key={session.id}>
               <SessionRow
                 session={session}
-                href={sessionPollsHref(event.id, session.id)}
+                href={overviewSessionHref(role, event.id, session.id)}
               />
             </li>
           ))}

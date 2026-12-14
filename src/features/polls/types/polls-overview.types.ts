@@ -1,9 +1,10 @@
 // The polls overview pages (organizer, admin): the events with their sessions and, for each
 // session, how many polls it has and what they collected. Only numbers: the polls themselves, their
-// options and their results are on the session's own Polls tab. Built on sample data for now; the
-// overview API will answer with this shape.
+// options and their results are on the session's own Polls tab. These are the labels the screens
+// draw: the API answers with ISO times, and `toOverviewEvents` turns them into this shape.
 
-export type OverviewRole = "organizer" | "admin";
+/** Who is looking: the words and the links change, the data comes from the same API. */
+export type OverviewRole = "organizer" | "admin" | "speaker";
 
 /** Where an event or a session stands in time. */
 export type OverviewStatus = "live" | "upcoming" | "ended";
@@ -60,7 +61,11 @@ export type OverviewEvent = {
   sessions: OverviewSession[];
 };
 
-export type OverviewSessionFilter = "all" | OverviewStatus;
+/**
+ * The tab: by the session's time (live, upcoming) or by its polls (closed = at least one closed
+ * poll). The badge on a card and a row (`OverviewStatus`) is always about time.
+ */
+export type OverviewSessionFilter = "all" | "live" | "upcoming" | "closed";
 
 export type OverviewFilters = {
   status: OverviewSessionFilter;

@@ -1,15 +1,13 @@
 import type {
   OverviewEvent,
   OverviewFilters,
-  OverviewOrganizer,
   OverviewPollCounts,
   OverviewSession,
   OverviewSessionFilter,
-  OverviewStatus,
 } from "../types/polls-overview.types";
 
-// What the overview pages work out from the events they are given: the figures of the KPI cards,
-// the sessions running now, the status counts, the filters and the words of a session row. All
+// What the overview pages work out from the events they are given: the figures of one event's
+// card, the sessions running now, the filters and the words of a session row. All
 // pure, so none of it needs a screen to be tested.
 
 export const DEFAULT_OVERVIEW_FILTERS: OverviewFilters = {
@@ -25,7 +23,7 @@ export const OVERVIEW_STATUS_TABS: readonly {
   { key: "all", label: "All sessions" },
   { key: "live", label: "Live now" },
   { key: "upcoming", label: "Upcoming" },
-  { key: "ended", label: "Ended" },
+  { key: "closed", label: "Closed" },
 ];
 
 export const pollCount = (counts: OverviewPollCounts): number =>
@@ -95,53 +93,8 @@ export function liveNow(
   );
 }
 
-export function countBySessionStatus(
-  events: readonly OverviewEvent[],
-): Record<OverviewSessionFilter, number> {
-  const sessions = events.flatMap((event) => event.sessions);
-  const count = (status: OverviewStatus) =>
-    sessions.filter((session) => session.status === status).length;
-  return {
-    all: sessions.length,
-    live: count("live"),
-    upcoming: count("upcoming"),
-    ended: count("ended"),
-  };
-}
-
-const STATUS_ORDER: Record<OverviewStatus, number> = {
-  live: 0,
-  upcoming: 1,
-  ended: 2,
-};
-
-/**
- * What the page lists: the events that pass the event and organizer filters, with only the
- * sessions that pass the status filter, live events first, then upcoming, then ended. With a
- * status chosen, an event left with no session is dropped; with "All sessions" an event with no
- * session at all still shows (so an event that never used polls is not hidden).
- */
-export function filterOverview(
-  events: readonly OverviewEvent[],
-  filters: OverviewFilters,
-): OverviewEvent[] {
-  return events
-    .filter(
-      (event) =>
-        (filters.eventId === "all" || event.id === filters.eventId) &&
-        (filters.organizerId === "all" ||
-          event.organizer?.id === filters.organizerId),
-    )
-    .map((event) => ({
-      ...event,
-      sessions:
-        filters.status === "all"
-          ? event.sessions
-          : event.sessions.filter((s) => s.status === filters.status),
-    }))
-    .filter((event) => filters.status === "all" || event.sessions.length > 0)
-    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
-}
+// Which events and sessions the page lists (the status tab, the event, the organizer) and how many
+// each tab holds are decided by the API, in SQL; the page only keeps the choices.
 
 export function hasActiveOverviewFilters(filters: OverviewFilters): boolean {
   return (
@@ -149,17 +102,6 @@ export function hasActiveOverviewFilters(filters: OverviewFilters): boolean {
     filters.eventId !== "all" ||
     filters.organizerId !== "all"
   );
-}
-
-/** The organizers of the given events, once each, for the admin's filter. */
-export function organizersOf(
-  events: readonly OverviewEvent[],
-): OverviewOrganizer[] {
-  const seen = new Map<string, OverviewOrganizer>();
-  for (const event of events) {
-    if (event.organizer) seen.set(event.organizer.id, event.organizer);
-  }
-  return [...seen.values()];
 }
 
 /** "1 poll", "5 polls". */
