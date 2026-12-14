@@ -22,6 +22,8 @@ const ORGANIZER_PROFILE = "44444444-4444-4444-8444-444444444444";
 const ctx = {
   sessionId: SESSION_ID,
   sessionStatus: "scheduled" as const,
+  // The session ended an hour before the service's "now" (12:00): polls may close until 13:00.
+  sessionEndAt: new Date("2026-12-03T11:00:00Z"),
   eventId: EVENT_ID,
   organizerId: ORGANIZER_PROFILE,
   eventStatus: "published" as const,
@@ -695,6 +697,41 @@ describe("openPoll / closePoll / deletePoll", () => {
     );
   });
 
+  it("accepts a closing time up to exactly 2 hours after the session ends", async () => {
+    const { service, repository } = setup(draft());
+    await service.openPoll(
+      POLL_ID,
+      { closedAt: "2026-12-03T13:00:00.000Z" },
+      speaker,
+    );
+    expect(repository.open).toHaveBeenLastCalledWith(
+      POLL_ID,
+      new Date("2026-12-03T12:00:00Z"),
+      new Date("2026-12-03T13:00:00Z"),
+    );
+
+    const preset = setup(draft());
+    await preset.service.openPoll(POLL_ID, { closesInMinutes: 60 }, speaker);
+    expect(preset.repository.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a closing time later than 2 hours after the session ends (400) and opens nothing", async () => {
+    for (const body of [
+      { closedAt: "2026-12-03T13:00:01.000Z" }, // one second over
+      { closedAt: "2099-01-01T00:00:00.000Z" }, // far away
+      { closesInMinutes: 61 }, // a length that lands one minute over
+    ]) {
+      const { service, repository, changeSignal } = setup(draft());
+
+      await expect(
+        service.openPoll(POLL_ID, body, speaker),
+      ).rejects.toBeInstanceOf(ValidationError);
+
+      expect(repository.open).not.toHaveBeenCalled();
+      expect(changeSignal.bumpPoll).not.toHaveBeenCalled();
+    }
+  });
+
   it("refuses a closing time that is now or in the past (400) and opens nothing", async () => {
     for (const closedAt of [
       "2026-12-03T12:00:00.000Z", // equal to now
@@ -955,6 +992,50 @@ describe("castVote", () => {
 
     expect(repository.castVotes).not.toHaveBeenCalled();
     expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
+  });
+
+  it("closes nothing for a caller who may not see the poll (a due poll is settled only after the access check)", async () => {
+    const due = poll({ closedAt: new Date("2026-12-03T11:59:00Z") });
+
+    // No seat in the session: reading, voting and taking a vote back are all refused.
+    const noSeat = setup(due);
+    noSeat.repository.hasActiveSessionRegistration.mockResolvedValue(false);
+    await expect(
+      noSeat.service.getPoll(POLL_ID, attendee),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      noSeat.service.castVote(POLL_ID, { optionIds: [OPT_A] }, attendee),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      noSeat.service.removeVote(POLL_ID, attendee),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(noSeat.repository.closeDue).not.toHaveBeenCalled();
+
+    // Not a speaker of this session: managing it is refused.
+    const notSpeaker = setup(due);
+    notSpeaker.repository.isSpeakerOfSession.mockResolvedValue(false);
+    await expect(
+      notSpeaker.service.closePoll(POLL_ID, speaker),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(notSpeaker.repository.closeDue).not.toHaveBeenCalled();
+    expect(notSpeaker.changeSignal.bumpPoll).not.toHaveBeenCalled();
+  });
+
+  it("closes a due poll for a caller who may see it", async () => {
+    const planned = new Date("2026-12-03T11:59:00Z");
+    const due = poll({ closedAt: planned });
+    const { service, repository } = setup(due);
+    repository.findPollById
+      .mockResolvedValueOnce(due)
+      .mockResolvedValue(poll({ status: "closed", closedAt: planned }));
+    repository.closeDue.mockResolvedValue([
+      { id: POLL_ID, sessionId: SESSION_ID },
+    ]);
+
+    const detail = await service.getPoll(POLL_ID, attendee);
+
+    expect(repository.closeDue).toHaveBeenCalledTimes(1);
+    expect(detail).toMatchObject({ status: "closed" });
   });
 
   it("answers 409 when the deadline passes between the check and the vote", async () => {

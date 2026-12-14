@@ -67,6 +67,12 @@ const MANAGE_SCOPE: PollPermissionScope = {
 
 type PollAudienceRole = "manager" | "attendee";
 
+/**
+ * The last moment a poll may be set to close: this long after its session ends, so people can
+ * still answer once the session is over. This is the only limit on a closing time.
+ */
+const CLOSE_GRACE_AFTER_SESSION_MS = 2 * 60 * 60 * 1000;
+
 const SESSION_NOT_FOUND = "Session not found";
 const POLL_NOT_FOUND = "Poll not found";
 
@@ -444,7 +450,8 @@ export function createPollService(deps: PollServiceDeps) {
     /**
      * draft → open. A session may have several open polls. The poll closes by itself after
      * `body.closesInMinutes` (counted on the server clock) or at `body.closedAt`, which must be
-     * after now (400 otherwise). Without either the poll stays open until someone closes it.
+     * after now (400 otherwise). Either way it may be at most 2 hours after the session ends
+     * (400 otherwise). Without either the poll stays open until someone closes it.
      */
     async openPoll(
       pollId: string,
@@ -470,6 +477,23 @@ export function createPollService(deps: PollServiceDeps) {
       if (closedAt && closedAt.getTime() <= openedAt.getTime()) {
         throw new ValidationError("Invalid request", {
           fieldErrors: { closedAt: ["Choose a closing time after now"] },
+        });
+      }
+      // Whatever way it was given, it may be at most 2 hours after the session ends.
+      if (
+        closedAt &&
+        ctx.sessionEndAt &&
+        closedAt.getTime() >
+          ctx.sessionEndAt.getTime() + CLOSE_GRACE_AFTER_SESSION_MS
+      ) {
+        const field =
+          body.closesInMinutes !== undefined ? "closesInMinutes" : "closedAt";
+        throw new ValidationError("Invalid request", {
+          fieldErrors: {
+            [field]: [
+              "Choose a closing time no later than 2 hours after the session ends",
+            ],
+          },
         });
       }
       if (!(await repository.open(pollId, openedAt, closedAt))) {

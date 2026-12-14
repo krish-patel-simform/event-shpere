@@ -23,8 +23,10 @@ export function pollErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return "Something went wrong. Try again.";
   const known = MESSAGES[error.code];
   if (known) return known;
-  // The closing time was refused (it passed while the form was open): say which field.
-  const closingTime = error.fieldErrors.closedAt?.[0];
+  // The closing time was refused (it passed while the form was open, or it is later than 2 hours
+  // after the session ends): say why. A chosen length is refused as `closesInMinutes`.
+  const closingTime =
+    error.fieldErrors.closedAt?.[0] ?? error.fieldErrors.closesInMinutes?.[0];
   if (closingTime) return `${closingTime}.`;
   if (error.status === 403) return "You can't do this in this session.";
   if (error.status === 404) return "We couldn't find this poll or session.";

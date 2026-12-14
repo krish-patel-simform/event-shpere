@@ -32,6 +32,8 @@ import {
 export type PollSessionContext = {
   sessionId: string;
   sessionStatus: "draft" | "scheduled" | "cancelled";
+  /** When the session ends; null only for a session that is not scheduled yet. */
+  sessionEndAt: Date | null;
   eventId: string;
   /** events.organizer_id: an organizer PROFILE id, not a user id. */
   organizerId: string;
@@ -228,6 +230,7 @@ export const pollRepository = {
       .select({
         sessionId: sessionsTable.id,
         sessionStatus: sessionsTable.status,
+        sessionEndAt: sessionsTable.endAt,
         eventId: eventsTable.id,
         organizerId: eventsTable.organizerId,
         eventStatus: eventsTable.status,

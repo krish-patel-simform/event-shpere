@@ -34,6 +34,18 @@ describe("pollErrorMessage", () => {
     expect(pollErrorMessage(refused)).toBe("Choose a closing time after now.");
   });
 
+  it("says why a chosen length was refused (too late after the session)", () => {
+    const refused = new ApiError(400, "VALIDATION_ERROR", "Invalid request", {
+      closesInMinutes: [
+        "Choose a closing time no later than 2 hours after the session ends",
+      ],
+    });
+
+    expect(pollErrorMessage(refused)).toBe(
+      "Choose a closing time no later than 2 hours after the session ends.",
+    );
+  });
+
   it("falls back to a sentence for a 403 or 404 it has no code for", () => {
     expect(pollErrorMessage(failure(403, "FORBIDDEN"))).toBe(
       "You can't do this in this session.",
