@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback } from "react";
 import type { ChartPalette } from "@/src/core/charts/chart-palette";
-import type { WeeklySignups } from "../../types/admin-overview";
+import type { WeeklySignups } from "../../schemas/admin-dashboard.schemas";
 import {
   buildWeeklySignupsOption,
   formatWeekLabel,

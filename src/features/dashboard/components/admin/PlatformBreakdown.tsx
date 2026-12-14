@@ -3,7 +3,7 @@ import type {
   EventStatus,
   EventStatusCounts,
   RoleCounts,
-} from "../../types/admin-overview";
+} from "../../schemas/admin-dashboard.schemas";
 import { roleLabel } from "@/src/core/auth/role-label";
 import { formatCount } from "@/src/core/format/format-number";
 

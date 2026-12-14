@@ -6,7 +6,7 @@ import type {
 } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 import type { ChartPalette } from "@/src/core/charts/chart-palette";
-import type { WeeklySignups } from "../types/admin-overview";
+import type { WeeklySignups } from "../schemas/admin-dashboard.schemas";
 
 // Pure option builders: data + theme colours in, ECharts option out. No DOM, so they are
 // unit-tested directly; the EChart component only draws what they return.
