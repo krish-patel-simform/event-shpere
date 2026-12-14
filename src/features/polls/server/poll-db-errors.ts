@@ -3,7 +3,6 @@ import { DrizzleQueryError } from "drizzle-orm";
 
 // Pure (no database client), so the service and its tests can use it without a connection.
 
-export const POLL_ONE_OPEN_CONSTRAINT = "polls_one_open_per_session";
 export const POLL_SINGLE_VOTE_CONSTRAINT = "poll_votes_single_choice_unique";
 const POLL_VOTE_PK = "poll_votes_poll_id_user_id_option_id_pk";
 

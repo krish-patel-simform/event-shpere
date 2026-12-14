@@ -422,18 +422,35 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 
 Built and verified on branch `feature/pooling` (reviewed 2026-12-07): tables and migration
 `0021_polls`, 9 routes (create, list, get, update, open, close, delete, vote, remove vote, plus
-the SSE stream and `/api/me/polls`), service rules (booked session seat to vote, one open poll
-per session, cancelled session or event blocks edit, delete, open and vote), session Polls tab,
+the SSE stream and `/api/me/polls`), service rules (booked session seat to vote, cancelled
+session or event blocks edit, delete, open and vote), session Polls tab,
 attendee `/live-polls`, charts. The live stream now reads Redis change counters instead of
 Postgres every few seconds, and the tally is two queries for any number of polls. Catalog:
 POLL-1, 2, 5 Done; POLL-3 and ORG-4 In progress. Single choice is built: the service takes exactly
 one option for a single-choice poll (`poll.service.ts`) and the partial unique index
 `poll_votes_single_choice_unique` backs it in the database.
 
+Added 2026-12-10 (migration `0024`): **several polls can be open in one session** (the
+`polls_one_open_per_session` index and `POLL_ALREADY_OPEN` are gone) and **"Close automatically"**.
+`POST /api/polls/[pollId]/open` takes an optional `{ closedAt }` that must be after now (400
+otherwise; the editor and the new "Open poll" dialog check it too). On an open poll `closed_at` is
+that planned time; when it passes, `closeDue` turns the row into `closed` (keeping the planned time
+as `closed_at`) wherever a poll is read or voted on, and the live stream re-reads at that moment.
+A hand-close sets `closed_at = now`, replacing a planned time that has not come; a poll already
+closed answers 409 `POLL_NOT_OPEN`. No cron is involved (the project's cron runs daily).
+
+- [ ] **Apply migration `0024_odd_loki.sql`** (`pnpm db:migrate`) before trying auto-close: the
+      new CHECK allows an open poll with a `closed_at`, and the old unique index is dropped there.
+- [ ] The overview pages (`LiveNowStrip`, `PollsOverview`, sample data) still show "one open poll
+      per session". Revisit when they get their real API.
+- [ ] Extending or removing the closing time of an open poll is not possible (an open poll only
+      edits `showResults`); decide if it is needed.
+
 What is left (from the 2026-12-07 review; the number is the review finding):
 
 - [ ] **Repository tests against a real Postgres (#2).** The service tests mock the repository, so
-      nothing proves `polls_one_open_per_session`, `poll_votes_single_choice_unique`, the `FOR SHARE`
+      nothing proves `closeDue`, the deadline check in the vote lock, the new `polls_status_matches_times`
+      CHECK, `poll_votes_single_choice_unique`, the `FOR SHARE`
       vote lock or the grouped tally SQL. The project has no test-database setup yet (no
       `docker-compose.yml` in the folder, no repository tests): decide real Postgres (Docker) or
       PGlite, apply `drizzle/*.sql`, then cover double open, concurrent double vote, vote after
@@ -450,10 +467,10 @@ What is left (from the 2026-12-07 review; the number is the review finding):
       options and a multiple-choice voter may pick 1 to all of them. If the requirement means "at most
       N choices per voter", add a nullable `max_choices` column with a CHECK and move POLL-4 back to
       In progress until then. Not decided yet.
-- [ ] Route tests are missing for `POST /api/polls/[pollId]/open`, `/close` and
-      `GET`/`POST /api/sessions/[sessionId]/polls`.
+- [ ] Route tests are missing for `GET`/`POST /api/sessions/[sessionId]/polls` (open and close now
+      have theirs).
 - [ ] Add the poll routes to the API collection (`/api-collection`) and seed a few polls (BE-3).
-- [ ] Not decided, left as is: `max_choices` aside, the design's "auto close", default chart,
+- [ ] Not decided, left as is: `max_choices` aside, the design's default chart,
       "only organizers and speakers" results, CSV export and Q&A tab are not built (Static badge or
       out of scope).
 - [ ] When the PR is opened (`/pr`): this branch also carries PAY-1 (payout schedule), the PWA

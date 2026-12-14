@@ -90,6 +90,7 @@ export function GoogleCalendarPanel({
   status,
   isLoading,
   loadFailed,
+  offline = false,
   onRetry,
   returned,
   busy,
@@ -104,6 +105,8 @@ export function GoogleCalendarPanel({
   status: CalendarStatusDto | undefined;
   isLoading: boolean;
   loadFailed: boolean;
+  /** There is no connection: a failed status check is then "needs a connection", not an error. */
+  offline?: boolean;
   onRetry: () => void;
   /** How the person's trip to Google ended, when they just came back. */
   returned: CalendarCallbackResult | null;
@@ -137,6 +140,13 @@ export function GoogleCalendarPanel({
     body = (
       <p role="status" className="text-sm text-muted">
         Checking Google Calendar…
+      </p>
+    );
+  } else if ((loadFailed || !status) && offline) {
+    // Not an error: nothing is wrong with Google Calendar, there is just no connection.
+    body = (
+      <p role="status" className="text-sm text-muted">
+        You&apos;re offline. Google Calendar needs a connection.
       </p>
     );
   } else if (loadFailed || !status) {

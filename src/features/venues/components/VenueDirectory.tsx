@@ -13,7 +13,9 @@ import type { VenueSort } from "../schemas/venue.schemas";
 import { SORT_OPTIONS } from "../utils/venue-display";
 import { VenueCard } from "./VenueCard";
 
-const PAGE_SIZE = 12;
+// Also the first address the service worker saves while it installs (WARM_UP_DATA in
+// core/pwa/sw-routes.ts, checked by warm-up-urls.test.tsx): change both together.
+const PAGE_SIZE = 10;
 const SEARCH_DELAY_MS = 300;
 
 /**

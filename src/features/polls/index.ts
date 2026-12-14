@@ -30,6 +30,7 @@ export {
 export {
   castVoteBodySchema,
   createPollBodySchema,
+  openPollBodySchema,
   pollDtoSchema,
   pollListResponseSchema,
   pollParams,
@@ -38,6 +39,8 @@ export {
   updatePollBodySchema,
   type CastVoteBody,
   type CreatePollBody,
+  type OpenPollBody,
+  type OpenPollRequest,
   type PollDto,
   type PollResultsDto,
   type UpdatePollBody,

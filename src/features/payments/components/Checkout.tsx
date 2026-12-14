@@ -3,6 +3,8 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { NeedsConnectionNote } from "@/src/core/network/NeedsConnectionNote";
+import { useIsOffline } from "@/src/core/network/use-is-offline";
 import { Alert, Button, Card } from "@/src/core/ui";
 import { useTrackHoldTime } from "../hooks/useTrackHoldTime";
 import { PAYMENT_ROUTES } from "../routes";
@@ -91,6 +93,8 @@ export function Checkout({
   );
   const [unsure, setUnsure] = useState(false);
   const { secondsLeft, ended } = useTrackHoldTime(payment.expiresAt, onHoldEnd);
+  // Paying needs Stripe and our server: switched off offline, with the reason under the button.
+  const offline = useIsOffline();
 
   const serverKind = checkoutKindOf(payment);
   const total = formatMoney(payment.totalAmount);
@@ -216,10 +220,11 @@ export function Checkout({
                 fullWidth
                 onClick={handlePay}
                 isPending={processing}
-                disabled={!selected || !canPay}
+                disabled={!selected || !canPay || offline}
               >
                 {processing ? "Processing payment…" : `Pay ${total}`}
               </Button>
+              <NeedsConnectionNote action="pay" />
               <p className="text-center text-sm text-muted">
                 {processing
                   ? "Do not refresh or press Back."

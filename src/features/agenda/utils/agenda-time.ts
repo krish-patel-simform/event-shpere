@@ -48,6 +48,17 @@ export function formatDayShort(iso: string): string {
 }
 
 /** "Wed 9 Dec 2026" */
+/**
+ * When a saved copy was made, for "saved today, 10:30" or "saved Wed 9 Dec 2026, 10:30". The day
+ * is spelled out when it is not today (an agenda opened days later, offline, must not look new).
+ */
+export function formatSavedAt(savedAtIso: string, nowIso: string): string {
+  const clock = formatClock(savedAtIso);
+  return formatDayLong(savedAtIso) === formatDayLong(nowIso)
+    ? `today, ${clock}`
+    : `${formatDayLong(savedAtIso)}, ${clock}`;
+}
+
 export function formatDayLong(iso: string): string {
   const get = parts(iso, {
     weekday: "short",

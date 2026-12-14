@@ -4,7 +4,10 @@ import { CircleCheck, Lock } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { isNetworkError } from "@/src/core/api-client/network-error";
 import { formatZonedDateTime } from "@/src/core/format/format-zoned";
+import { NeedsConnectionNote } from "@/src/core/network/NeedsConnectionNote";
+import { useIsOffline } from "@/src/core/network/use-is-offline";
 import { Alert, Button, buttonStyles, Spinner } from "@/src/core/ui";
 import { AUTH_ROUTES } from "@/src/features/auth";
 import {
@@ -74,12 +77,16 @@ export function EventRegistrationCard({
   const register = useRegisterForEvent(event.id);
   const cancel = useCancelRegistration(event.id);
   const [dialog, setDialog] = useState<"ticket" | "cancel" | null>(null);
+  // Registering and cancelling change the server: disabled offline, with the reason under them.
+  const offline = useIsOffline();
 
   const state = registrationCardState({
     event,
     viewer,
     standing: standing.data,
-    standingFailed: standing.isError,
+    // A refresh that failed for lack of network keeps the registration we already have.
+    standingFailed:
+      standing.isError && !(standing.data && isNetworkError(standing.error)),
     registerError: register.error,
     cancelError: cancel.error,
     now: new Date(),
@@ -113,9 +120,27 @@ export function EventRegistrationCard({
   }
 
   const registerButton = (label: string) => (
-    <Button fullWidth onClick={startRegister} isPending={register.isPending}>
+    <Button
+      fullWidth
+      onClick={startRegister}
+      isPending={register.isPending}
+      disabled={offline}
+    >
       {register.isPending ? "Registering…" : label}
     </Button>
+  );
+
+  /** No connection and nothing to show from the server: say so, with register switched off. */
+  const offlineBody = (
+    <>
+      <Status title="Registration needs a connection">
+        Your registration cannot be checked while you are offline.
+      </Status>
+      <DisabledRegister
+        paid={event.ticketPrice > 0}
+        note="Reconnect to register."
+      />
+    </>
   );
 
   function body(current: RegistrationCardState): ReactNode {
@@ -128,6 +153,7 @@ export function EventRegistrationCard({
           </p>
         );
       case "account_error":
+        if (offline) return offlineBody;
         return (
           <Alert tone="error" title="We couldn't check your account">
             <Button variant="secondary" className="mt-2" onClick={retryAccount}>
@@ -136,6 +162,7 @@ export function EventRegistrationCard({
           </Alert>
         );
       case "standing_error":
+        if (offline) return offlineBody;
         return (
           <Alert tone="error" title="We couldn't load your registration">
             {standing.error?.message}
@@ -217,14 +244,16 @@ export function EventRegistrationCard({
               <div className="space-y-1">
                 <button
                   type="button"
+                  disabled={offline}
                   onClick={() => {
                     cancel.reset();
                     setDialog("cancel");
                   }}
-                  className="text-sm font-semibold text-danger hover:underline"
+                  className="text-sm font-semibold text-danger hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
                 >
                   Cancel registration
                 </button>
+                <NeedsConnectionNote action="cancel" />
                 <p className="text-xs text-muted">
                   You can cancel until {at(current.cancelUntil)}.
                   {current.paidTicket &&
@@ -356,6 +385,7 @@ export function EventRegistrationCard({
                   ? "Register and pay"
                   : "Register for free",
             )}
+            <NeedsConnectionNote action="register" />
             <p className="text-sm text-muted">
               {register.isPending
                 ? "Please wait. Do not close this page."

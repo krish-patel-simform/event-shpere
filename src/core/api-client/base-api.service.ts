@@ -169,7 +169,7 @@ export async function apiRequest(
 }
 
 // The `meta` next to `data` in every list response (core/http `paginated`).
-const pageMetaSchema = z.object({
+export const pageMetaSchema = z.object({
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1),
   /** All rows matching the filters, not just this page. */

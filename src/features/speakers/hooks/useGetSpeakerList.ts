@@ -30,5 +30,8 @@ export function useGetSpeakerList(params: ListSpeakersParams) {
   return useQuery({
     queryKey: speakerQueryKeys.list(params),
     queryFn: () => speakersApiService.list(params),
+    // The list may be answered by the service worker's saved copy even when the browser says it is
+    // offline (see useGetVenueList): send the request once instead of pausing it.
+    networkMode: "offlineFirst",
   });
 }

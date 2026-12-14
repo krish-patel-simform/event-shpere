@@ -1,26 +1,46 @@
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { ApiError } from "./base-api.service";
+import { shouldRetryQuery } from "./retry-policy";
+
+/**
+ * React Query starts as "online" and only changes when the browser fires an `online` or `offline`
+ * event. A page opened while offline (a reload, or the service worker's fallback) gets no such
+ * event, so React Query would think it is online: its requests would fail instead of pausing, and
+ * the later `online` event would change nothing (online to online), so nothing would be refetched
+ * when the connection came back. Starting from the browser's own flag fixes both.
+ *
+ * Done when the client is made, not in an effect: effects of the children (the queries) run before
+ * the effects of this component, so they would already have asked.
+ */
+function syncOnlineState() {
+  if (typeof navigator !== "undefined") {
+    onlineManager.setOnline(navigator.onLine);
+  }
+}
 
 function makeQueryClient() {
+  syncOnlineState();
   return new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 60_000,
-        // Retry only failures that may pass next time (network, 5xx), never a 4xx (a 429 is one)
-        // and never a 503: that is the server asking for time, so an instant retry only adds load.
-        retry: (failureCount, error) =>
-          failureCount < 2 &&
-          !(
-            error instanceof ApiError &&
-            ((error.status >= 400 && error.status < 500) ||
-              error.status === 503)
-          ),
+        // Which failures are retried: see shouldRetryQuery.
+        retry: shouldRetryQuery,
       },
-      // A mutation (login, set password) must never be silently sent twice.
-      mutations: { retry: false },
+      mutations: {
+        // A mutation (login, set password) must never be silently sent twice.
+        retry: false,
+        // Never queued: by default a mutation clicked offline is PAUSED and sent when the
+        // connection returns, so a seat could be booked or a ticket cancelled minutes later, with
+        // nobody watching. Sent at once, it fails at once with a network error the page shows.
+        networkMode: "always",
+      },
     },
   });
 }

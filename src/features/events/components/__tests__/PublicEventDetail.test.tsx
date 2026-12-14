@@ -3,6 +3,10 @@ import "@testing-library/jest-dom";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/src/core/api-client/base-api.service";
+import {
+  parseRecentEvents,
+  RECENT_EVENTS_KEY,
+} from "@/src/core/pwa/recently-viewed";
 import { renderWithClient } from "../../__fixtures__/render";
 import { eventApiService } from "../../api/event-api.service";
 import { EVENT_ROUTES } from "../../routes";
@@ -408,5 +412,43 @@ describe("PublicEventDetail: not found, error", () => {
 
     await screen.findByRole("heading", { level: 1 });
     expect(api.getPublic).toHaveBeenCalledTimes(2);
+  });
+
+  describe("recently viewed (listed on the /offline page)", () => {
+    afterEach(() => localStorage.clear());
+
+    const stored = () =>
+      parseRecentEvents(localStorage.getItem(RECENT_EVENTS_KEY));
+
+    it("remembers an event once it has loaded", async () => {
+      renderWithClient(<PublicEventDetail slug="summit" />);
+      await screen.findByRole("heading", { level: 1 });
+
+      expect(stored()).toEqual([
+        expect.objectContaining({
+          slug: "product-engineering-summit-2026",
+          title: "Product Engineering Summit 2026",
+        }),
+      ]);
+    });
+
+    it("does not remember an event that is still loading", () => {
+      api.getPublic.mockReturnValue(new Promise(() => {}));
+      renderWithClient(<PublicEventDetail slug="summit" />);
+
+      expect(stored()).toEqual([]);
+    });
+
+    it("does not remember an event that could not be loaded (unknown link, draft, no connection)", async () => {
+      api.getPublic.mockRejectedValue(
+        new ApiError(404, "NOT_FOUND", "Event not found"),
+      );
+      renderWithClient(<PublicEventDetail slug="nope" />);
+      await screen.findByRole("heading", {
+        name: "We couldn't find that event",
+      });
+
+      expect(stored()).toEqual([]);
+    });
   });
 });

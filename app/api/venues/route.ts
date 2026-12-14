@@ -5,8 +5,8 @@ import {
   paginated,
   parseBody,
   parseQuery,
-  PER_USER_HEADERS,
   route,
+  viewerDependentHeaders,
 } from "@/src/core/http";
 import {
   createVenueBodySchema,
@@ -18,17 +18,19 @@ import { venueService } from "@/src/features/venues/server";
 
 // Public: a page of venues, with search (name or city), status, sort and paging. Guests only get
 // active venues; a signed-in admin with VENUE_MANAGE sees inactive ones too (and can filter them).
-// The answer depends on the cookie, so no cache may keep it.
+// The answer depends on the cookie: the admin's answer is `no-store` (the service worker never
+// saves it), the plain one may be saved for offline use.
 export const GET = route(
   { auth: "public", rateLimit: "public-read-ip" },
   async ({ req }) => {
     const query = parseQuery(req, venueListQuerySchema);
     const user = await getCurrentUser();
+    const canManage = user?.permissions.has(PERMISSION.VENUE_MANAGE) ?? false;
     const { items, meta } = await venueService.listVenues(query, {
-      canManage: user?.permissions.has(PERMISSION.VENUE_MANAGE) ?? false,
+      canManage,
     });
     return paginated(venueListResponseSchema.parse(items), meta, {
-      headers: PER_USER_HEADERS,
+      headers: viewerDependentHeaders(canManage),
     });
   },
 );

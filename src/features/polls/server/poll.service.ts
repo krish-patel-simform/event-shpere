@@ -21,6 +21,7 @@ import type {
 import type {
   CastVoteBody,
   CreatePollBody,
+  OpenPollBody,
   PollDto,
   UpdatePollBody,
 } from "../schemas/poll.schemas";
@@ -31,11 +32,7 @@ import {
   toPollResultsDto,
 } from "./poll.dto";
 import { pollChangeSignal, type PollChangeSignal } from "./poll-change-signal";
-import {
-  POLL_ONE_OPEN_CONSTRAINT,
-  isDuplicateVote,
-  isUniqueViolation,
-} from "./poll-db-errors";
+import { isDuplicateVote } from "./poll-db-errors";
 import {
   pollRepository,
   type PollRepository,
@@ -69,6 +66,12 @@ const MANAGE_SCOPE: PollPermissionScope = {
 };
 
 type PollAudienceRole = "manager" | "attendee";
+
+/**
+ * The last moment a poll may be set to close: this long after its session ends, so people can
+ * still answer once the session is over. This is the only limit on a closing time.
+ */
+const CLOSE_GRACE_AFTER_SESSION_MS = 2 * 60 * 60 * 1000;
 
 const SESSION_NOT_FOUND = "Session not found";
 const POLL_NOT_FOUND = "Poll not found";
@@ -175,10 +178,45 @@ export function createPollService(deps: PollServiceDeps) {
     return ctx;
   }
 
-  async function getPollOrThrow(pollId: string) {
-    const poll = await repository.findPollById(pollId);
-    if (!poll) throw new NotFoundError(POLL_NOT_FOUND);
-    return { poll, ctx: await getSessionOrThrow(poll.sessionId) };
+  /**
+   * An open poll whose planned closing time has come. Its row still says "open" until
+   * `settleDue` runs, but it is closed for every purpose: nobody can vote or change it.
+   */
+  const isDue = (poll: Pick<PollWithOptions, "status" | "closedAt">) =>
+    poll.status === "open" &&
+    poll.closedAt !== null &&
+    poll.closedAt.getTime() <= now().getTime();
+
+  /**
+   * Turns the due polls into closed ones (the planned time is kept as the closing time) and tells
+   * the live stream. One session, or all of them. Nothing runs on a timer: this is called where a
+   * poll is read, so a poll never looks open past its time, and the live stream calls it when the
+   * next planned time passes.
+   */
+  async function settleDue(sessionId?: string): Promise<void> {
+    const closed = await repository.closeDue(now(), sessionId);
+    await Promise.all(closed.map((row) => changeSignal.bumpPoll(row.id)));
+  }
+
+  /**
+   * The poll and its session. `authorize` runs first (it throws when the caller may not touch this
+   * poll, and its answer comes back as `access`). Only then is a poll that is due settled, so
+   * callers see it closed, and a caller who has no access never causes a write.
+   */
+  async function getPollOrThrow<Access>(
+    pollId: string,
+    authorize: (ctx: PollSessionContext) => Promise<Access>,
+  ) {
+    const found = await repository.findPollById(pollId);
+    if (!found) throw new NotFoundError(POLL_NOT_FOUND);
+    const ctx = await getSessionOrThrow(found.sessionId);
+    const access = await authorize(ctx);
+    let poll = found;
+    if (isDue(poll)) {
+      await settleDue(poll.sessionId);
+      poll = await reloadPollOrThrow(pollId);
+    }
+    return { poll, ctx, access };
   }
 
   function assertSessionActive(ctx: PollSessionContext) {
@@ -298,10 +336,13 @@ export function createPollService(deps: PollServiceDeps) {
     async listPolls(sessionId: string, actor: PollActor): Promise<PollDto[]> {
       const ctx = await getSessionOrThrow(sessionId);
       const role = await resolvePollAudienceRole(actor, ctx);
-      const polls = await repository.listBySession(
-        sessionId,
-        role === "manager",
-      );
+      const includeDrafts = role === "manager";
+      let polls = await repository.listBySession(sessionId, includeDrafts);
+      // Only write when something is actually due (this also runs for every live stream).
+      if (polls.some(isDue)) {
+        await settleDue(sessionId);
+        polls = await repository.listBySession(sessionId, includeDrafts);
+      }
       return toPollDtos(polls, actor, role);
     },
 
@@ -319,6 +360,9 @@ export function createPollService(deps: PollServiceDeps) {
       if (!hasPermission(actor, PERMISSION.POLL_VIEW)) {
         throw new ForbiddenError();
       }
+      // The list is filtered by status in SQL, so a poll that is due must be closed first or it
+      // would still be listed (and counted) as open. Every session at once: it is one statement.
+      await settleDue();
       const { groups, totalEvents, totalSessions, totalPolls } =
         await repository.listMyPollEvents({
           userId: actor.id,
@@ -347,8 +391,9 @@ export function createPollService(deps: PollServiceDeps) {
      * session, or a manager of it; a draft does not exist for an attendee.
      */
     async getPoll(pollId: string, actor: PollActor): Promise<PollDetailDto> {
-      const { poll, ctx } = await getPollOrThrow(pollId);
-      const role = await resolvePollAudienceRole(actor, ctx);
+      const { poll, access: role } = await getPollOrThrow(pollId, (found) =>
+        resolvePollAudienceRole(actor, found),
+      );
       if (role === "attendee" && poll.status === "draft") {
         throw new NotFoundError(POLL_NOT_FOUND);
       }
@@ -370,8 +415,9 @@ export function createPollService(deps: PollServiceDeps) {
       body: UpdatePollBody,
       actor: PollActor,
     ): Promise<PollDto> {
-      const { poll, ctx } = await getPollOrThrow(pollId);
-      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      const { poll, ctx } = await getPollOrThrow(pollId, (found) =>
+        assertCanManagePollsInSession(actor, found, MANAGE_SCOPE),
+      );
       assertSessionActive(ctx);
 
       if (poll.status === "closed") throw pollNotDraftError();
@@ -401,23 +447,57 @@ export function createPollService(deps: PollServiceDeps) {
       );
     },
 
-    /** draft → open. One open poll per session: a second one is a 409. */
-    async openPoll(pollId: string, actor: PollActor): Promise<PollDto> {
-      const { poll, ctx } = await getPollOrThrow(pollId);
-      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+    /**
+     * draft → open. A session may have several open polls. The poll closes by itself after
+     * `body.closesInMinutes` (counted on the server clock) or at `body.closedAt`, which must be
+     * after now (400 otherwise). Either way it may be at most 2 hours after the session ends
+     * (400 otherwise). Without either the poll stays open until someone closes it.
+     */
+    async openPoll(
+      pollId: string,
+      body: OpenPollBody,
+      actor: PollActor,
+    ): Promise<PollDto> {
+      const { poll, ctx } = await getPollOrThrow(pollId, (found) =>
+        assertCanManagePollsInSession(actor, found, MANAGE_SCOPE),
+      );
       assertSessionCanOpenPoll(ctx);
       if (poll.status !== "draft") throw pollNotDraftError();
 
-      try {
-        if (!(await repository.open(pollId, now()))) throw pollNotDraftError();
-      } catch (error) {
-        if (isUniqueViolation(error, POLL_ONE_OPEN_CONSTRAINT)) {
-          throw new ConflictError(
-            "POLL_ALREADY_OPEN",
-            "Another poll of this session is open. Close it before opening this one",
-          );
-        }
-        throw error;
+      // One reading of the clock for both times: the closing time is after the opening time.
+      // "Close in N minutes" is added to THIS clock, so it can never be in the past; only an
+      // exact time typed by the person can be.
+      const openedAt = now();
+      const closedAt =
+        body.closesInMinutes !== undefined
+          ? new Date(openedAt.getTime() + body.closesInMinutes * 60_000)
+          : body.closedAt
+            ? new Date(body.closedAt)
+            : null;
+      if (closedAt && closedAt.getTime() <= openedAt.getTime()) {
+        throw new ValidationError("Invalid request", {
+          fieldErrors: { closedAt: ["Choose a closing time after now"] },
+        });
+      }
+      // Whatever way it was given, it may be at most 2 hours after the session ends.
+      if (
+        closedAt &&
+        ctx.sessionEndAt &&
+        closedAt.getTime() >
+          ctx.sessionEndAt.getTime() + CLOSE_GRACE_AFTER_SESSION_MS
+      ) {
+        const field =
+          body.closesInMinutes !== undefined ? "closesInMinutes" : "closedAt";
+        throw new ValidationError("Invalid request", {
+          fieldErrors: {
+            [field]: [
+              "Choose a closing time no later than 2 hours after the session ends",
+            ],
+          },
+        });
+      }
+      if (!(await repository.open(pollId, openedAt, closedAt))) {
+        throw pollNotDraftError();
       }
       // Attendees did not see the draft: for them the poll appears now (session counter) and
       // its own state changed (poll counter).
@@ -432,10 +512,16 @@ export function createPollService(deps: PollServiceDeps) {
       );
     },
 
-    /** open → closed. Closing twice is a 409; nobody can vote or take a vote back after it. */
+    /**
+     * open → closed by hand: the closing time becomes now, replacing a planned time that has not
+     * come yet. A poll that is not open (a draft, one already closed by hand, or one whose planned
+     * time has passed, which counts as closed) is a 409 and keeps the time it has. Nobody can
+     * vote or take a vote back after it.
+     */
     async closePoll(pollId: string, actor: PollActor): Promise<PollDto> {
-      const { poll, ctx } = await getPollOrThrow(pollId);
-      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      const { poll } = await getPollOrThrow(pollId, (found) =>
+        assertCanManagePollsInSession(actor, found, MANAGE_SCOPE),
+      );
       if (poll.status !== "open" || !(await repository.close(pollId, now()))) {
         throw pollNotOpenError();
       }
@@ -452,8 +538,9 @@ export function createPollService(deps: PollServiceDeps) {
      * or event, like every other change to its polls except closing.
      */
     async deletePoll(pollId: string, actor: PollActor): Promise<void> {
-      const { poll, ctx } = await getPollOrThrow(pollId);
-      await assertCanManagePollsInSession(actor, ctx, MANAGE_SCOPE);
+      const { poll, ctx } = await getPollOrThrow(pollId, (found) =>
+        assertCanManagePollsInSession(actor, found, MANAGE_SCOPE),
+      );
       assertSessionActive(ctx);
       if (poll.status !== "draft" || !(await repository.deleteDraft(pollId))) {
         throw new ConflictError(
@@ -473,8 +560,9 @@ export function createPollService(deps: PollServiceDeps) {
       body: CastVoteBody,
       actor: PollActor,
     ): Promise<PollDto> {
-      const { poll, ctx } = await getPollOrThrow(pollId);
-      await assertCanVote(actor, ctx);
+      const { poll } = await getPollOrThrow(pollId, (found) =>
+        assertCanVote(actor, found),
+      );
       // A draft is not public yet: it does not exist for an attendee.
       if (poll.status === "draft") throw new NotFoundError(POLL_NOT_FOUND);
       if (poll.status !== "open") throw pollNotOpenError();
@@ -493,6 +581,7 @@ export function createPollService(deps: PollServiceDeps) {
           pollId,
           userId: actor.id,
           optionIds: body.optionIds,
+          now: now(),
         });
       } catch (error) {
         if (!isDuplicateVote(error)) throw error;
@@ -515,13 +604,15 @@ export function createPollService(deps: PollServiceDeps) {
 
     /** Takes the caller's answer back, only while the poll is open. */
     async removeVote(pollId: string, actor: PollActor): Promise<PollDto> {
-      const { poll, ctx } = await getPollOrThrow(pollId);
-      await assertCanVote(actor, ctx);
+      const { poll } = await getPollOrThrow(pollId, (found) =>
+        assertCanVote(actor, found),
+      );
       if (poll.status === "draft") throw new NotFoundError(POLL_NOT_FOUND);
 
       const outcome = await repository.removeVotes({
         pollId,
         userId: actor.id,
+        now: now(),
       });
       if (outcome === "not_open") {
         throw pollNotOpenError(

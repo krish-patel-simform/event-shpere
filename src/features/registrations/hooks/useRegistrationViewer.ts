@@ -1,5 +1,6 @@
 "use client";
 
+import { isNetworkError } from "@/src/core/api-client/network-error";
 import { useMe, usePermissions } from "@/src/features/auth";
 import type { RegistrationViewer } from "../utils/registration-card-state";
 
@@ -18,7 +19,11 @@ export function useRegistrationViewer(): {
   const retry = () => void me.refetch();
   if (isLoading) return { viewer: "loading", retry };
   if (isGuest) return { viewer: "guest", retry };
-  if (me.isError) return { viewer: "unknown", retry };
+  // A failed refresh for lack of network keeps the user we already know (the shell polls /me while
+  // offline); only "never loaded" is unknown.
+  if (me.isError && !(me.data && isNetworkError(me.error))) {
+    return { viewer: "unknown", retry };
+  }
   return {
     viewer: hasPermission("REGISTRATION_CREATE") ? "attendee" : "staff",
     retry,

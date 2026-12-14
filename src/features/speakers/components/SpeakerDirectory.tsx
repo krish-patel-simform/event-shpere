@@ -17,7 +17,9 @@ import { CreateSpeakerDialog } from "./CreateSpeakerDialog";
 import { InviteNotice, type InviteResult } from "./InviteNotice";
 import { SpeakerCard } from "./SpeakerCard";
 
-const PAGE_SIZE = 12;
+// Also the first address the service worker saves while it installs (WARM_UP_DATA in
+// core/pwa/sw-routes.ts, checked by warm-up-urls.test.tsx): change both together.
+const PAGE_SIZE = 10;
 
 /**
  * The speakers everyone can browse (GET /api/speakers): cards A–Z, searched by name and paged by

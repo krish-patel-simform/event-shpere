@@ -14,6 +14,22 @@ export const PER_USER_HEADERS = {
 } as const;
 
 /**
+ * The answer of a public GET that shows MORE to a manager (an admin) than to everyone else, for
+ * the viewer it is built for. A manager's answer is marked `no-store` (PER_USER_HEADERS), which the
+ * service worker takes as "never save this copy". Everyone else gets the same plain answer, which
+ * is safe to save for offline use; `private` still keeps shared caches (the CDN) from keeping it,
+ * because the URL is the same for the manager.
+ */
+export function viewerDependentHeaders(canManage: boolean) {
+  return canManage
+    ? PER_USER_HEADERS
+    : ({
+        "Cache-Control": "private, max-age=0, must-revalidate",
+        Vary: "Cookie",
+      } as const);
+}
+
+/**
  * For a public GET whose answer is the SAME for everyone (no cookie, no role changes it): the
  * CDN may keep it for 30 seconds and serve a slightly older copy for 60 more while it fetches a
  * fresh one, so 10,000 people opening one event page cost one database query, not 10,000. The

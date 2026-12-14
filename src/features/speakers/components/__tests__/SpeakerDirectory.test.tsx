@@ -93,14 +93,14 @@ describe("SpeakerDirectory: list", () => {
     expect(screen.getByRole("heading", { name: "3 speakers" })).toBeVisible();
   });
 
-  it("asks the server for the first page of 12, with no search", async () => {
+  it("asks the server for the first page of 10, with no search", async () => {
     renderPage();
     await screen.findByRole("link", { name: "Ananya Rao" });
 
     expect(api.list).toHaveBeenCalledWith({
       search: "",
       page: 1,
-      pageSize: 12,
+      pageSize: 10,
     });
   });
 
@@ -370,19 +370,19 @@ describe("SpeakerDirectory: paging", () => {
     renderPage();
     await screen.findByRole("link", { name: "Speaker00 Test" });
     const pagination = screen.getByRole("navigation", { name: "Pagination" });
-    expect(pagination).toHaveTextContent("Showing 1–12 of 14");
+    expect(pagination).toHaveTextContent("Showing 1–10 of 14");
 
     await userEvent.click(
       within(pagination).getByRole("button", { name: "Next" }),
     );
 
     expect(
-      await screen.findByRole("link", { name: "Speaker12 Test" }),
+      await screen.findByRole("link", { name: "Speaker10 Test" }),
     ).toBeInTheDocument();
     expect(lastListCall()).toEqual(expect.objectContaining({ page: 2 }));
     expect(
       screen.getByRole("navigation", { name: "Pagination" }),
-    ).toHaveTextContent("Showing 13–14 of 14");
+    ).toHaveTextContent("Showing 11–14 of 14");
   });
 
   it("a new search starts again from page 1", async () => {
@@ -390,7 +390,7 @@ describe("SpeakerDirectory: paging", () => {
     renderPage();
     await screen.findByRole("link", { name: "Speaker00 Test" });
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await screen.findByRole("link", { name: "Speaker12 Test" });
+    await screen.findByRole("link", { name: "Speaker10 Test" });
 
     await searchFor("speaker0");
 

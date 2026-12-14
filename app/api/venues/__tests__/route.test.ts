@@ -37,11 +37,22 @@ describe("GET /api/venues", () => {
 
   beforeEach(() => service.listVenues.mockResolvedValue({ items, meta }));
 
-  it("answers a guest a page of venues that no cache may keep", async () => {
+  it("answers a guest a page of venues that the worker may save and no shared cache may keep", async () => {
     const res = await call(GET, "GET", PATH);
 
     expect(res.status).toBe(200);
     expect(await body(res)).toEqual({ data: items, meta });
+    expect(res.headers.get("cache-control")).toBe(
+      "private, max-age=0, must-revalidate",
+    );
+    expect(res.headers.get("vary")).toBe("Cookie");
+  });
+
+  it("marks the manage view no-store, so the worker never saves an admin's copy", async () => {
+    signInAs(venueManager);
+
+    const res = await call(GET, "GET", PATH);
+
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("vary")).toBe("Cookie");
   });

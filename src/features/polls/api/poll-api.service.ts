@@ -18,6 +18,7 @@ import {
   pollDtoSchema,
   pollListResponseSchema,
   type CreatePollRequest,
+  type PollClosing,
   type PollDto,
   type UpdatePollRequest,
 } from "../schemas/poll.schemas";
@@ -105,15 +106,27 @@ export const pollApiService = {
     );
   },
 
-  /** draft → open. 409 `POLL_ALREADY_OPEN` when the session has an open poll already. */
-  open(pollId: string): Promise<PollDto> {
+  /**
+   * draft → open. A session may have several open polls. `closing` makes the poll close by
+   * itself: `{ closesInMinutes }` counts from the server clock, `{ closedAt }` is an exact ISO time
+   * (after now, else 400). Leave it out and the poll stays open until someone closes it. Then
+   * `closedAt` of the answer is that planned time.
+   */
+  open(pollId: string, closing?: PollClosing | null): Promise<PollDto> {
     return apiRequest(
-      { method: "POST", url: `${pollUrl(pollId)}/open` },
+      {
+        method: "POST",
+        url: `${pollUrl(pollId)}/open`,
+        data: closing ?? undefined,
+      },
       pollDtoSchema,
     );
   },
 
-  /** open → closed (final). 409 `POLL_NOT_OPEN` when it is not open. */
+  /**
+   * open → closed by hand: `closedAt` becomes now, replacing a planned time. 409 `POLL_NOT_OPEN`
+   * when it is not open (a poll whose planned time has passed counts as closed).
+   */
   close(pollId: string): Promise<PollDto> {
     return apiRequest(
       { method: "POST", url: `${pollUrl(pollId)}/close` },

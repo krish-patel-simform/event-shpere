@@ -80,10 +80,16 @@ const hall = {
   },
 };
 
-/** The five routes, each called the way Next calls it. */
+const NO_STORE = "private, no-store";
+// The plain answer of the two lists, which the service worker may save for offline use (a shared
+// cache still may not keep it). Only the admin's answer of these two is `no-store`.
+const SAVABLE_FOR_GUEST = "private, max-age=0, must-revalidate";
+
+/** The five routes, each called the way Next calls it, and what a guest is sent. */
 const routes = [
   {
     name: "GET /api/speakers",
+    guestCacheControl: SAVABLE_FOR_GUEST,
     call: () =>
       getSpeakers(new NextRequest("http://localhost/api/speakers"), {
         params: Promise.resolve({}),
@@ -91,6 +97,7 @@ const routes = [
   },
   {
     name: "GET /api/speakers/[slug]",
+    guestCacheControl: NO_STORE,
     call: () =>
       getSpeaker(
         new NextRequest(`http://localhost/api/speakers/${ananya.slug}`),
@@ -99,6 +106,7 @@ const routes = [
   },
   {
     name: "GET /api/venues",
+    guestCacheControl: SAVABLE_FOR_GUEST,
     call: () =>
       getVenues(new NextRequest("http://localhost/api/venues"), {
         params: Promise.resolve({}),
@@ -106,6 +114,7 @@ const routes = [
   },
   {
     name: "GET /api/venues/[venueId]",
+    guestCacheControl: NO_STORE,
     call: () =>
       getVenue(new NextRequest(`http://localhost/api/venues/${venueId}`), {
         params: Promise.resolve({ venueId }),
@@ -113,6 +122,7 @@ const routes = [
   },
   {
     name: "GET /api/venues/[venueId]/halls/[hallId]",
+    guestCacheControl: NO_STORE,
     call: () =>
       getHall(
         new NextRequest(
@@ -148,22 +158,22 @@ beforeEach(() => {
   jest.mocked(stateService.listStates).mockResolvedValue([]);
 });
 
-describe.each(routes)("$name", ({ call }) => {
-  it("for a guest: 200 with Cache-Control private, no-store and Vary: Cookie", async () => {
+describe.each(routes)("$name", ({ call, guestCacheControl }) => {
+  it("for a guest: 200 with its Cache-Control (never a public one) and Vary: Cookie", async () => {
     const res = await call();
 
     expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("Cache-Control")).toBe(guestCacheControl);
     expect(res.headers.get("Vary")).toBe("Cookie");
   });
 
-  it("for an admin: the same two headers (they must not depend on who asks)", async () => {
+  it("for an admin: private, no-store and Vary: Cookie (the service worker never saves it)", async () => {
     signInAsAdmin();
 
     const res = await call();
 
     expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("Cache-Control")).toBe(NO_STORE);
     expect(res.headers.get("Vary")).toBe("Cookie");
   });
 

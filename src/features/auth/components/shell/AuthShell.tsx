@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { OfflineBanner } from "@/src/core/network/OfflineBanner";
 import { Logo, ThemeToggle } from "@/src/core/ui";
 import { SITE_ROUTES } from "../../routes";
 
@@ -23,7 +24,14 @@ type AuthShellProps = {
  * Two-column layout shared by every auth screen: brand panel on the left (lg and up),
  * form column on the right. Below lg the panel is hidden and a compact logo is shown.
  */
-export function AuthShell({ panel, backLink, headerLink, width = "narrow", supportPrompt = "Having trouble?", children }: AuthShellProps) {
+export function AuthShell({
+  panel,
+  backLink,
+  headerLink,
+  width = "narrow",
+  supportPrompt = "Having trouble?",
+  children,
+}: AuthShellProps) {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[minmax(0,40fr)_minmax(0,60fr)]">
       {/* Sticky + viewport height: the panel stays put while a long form scrolls. If the panel
@@ -50,7 +58,10 @@ export function AuthShell({ panel, backLink, headerLink, width = "narrow", suppo
             {headerLink && (
               <p className="text-right text-sm text-muted">
                 {headerLink.prompt}{" "}
-                <Link href={headerLink.href} className="font-semibold text-link underline">
+                <Link
+                  href={headerLink.href}
+                  className="font-semibold text-link underline"
+                >
                   {headerLink.label}
                 </Link>
               </p>
@@ -59,8 +70,20 @@ export function AuthShell({ panel, backLink, headerLink, width = "narrow", suppo
           </div>
         </header>
 
+        {/* These screens have no shell, so they get the notice here. Without it a failed log in
+            would look like a wrong password rather than a missing connection. */}
+        <OfflineBanner className="mx-4 sm:mx-8">
+          Logging in, signing up and resetting a password all need a connection.
+        </OfflineBanner>
+
         <main className="flex flex-1 items-center justify-center px-4 py-4 sm:px-8">
-          <div className={width === "wide" ? "w-full max-w-2xl" : "w-full max-w-md"}>{children}</div>
+          <div
+            className={
+              width === "wide" ? "w-full max-w-2xl" : "w-full max-w-md"
+            }
+          >
+            {children}
+          </div>
         </main>
 
         <footer className="px-4 py-4 text-center text-sm text-muted sm:px-8">

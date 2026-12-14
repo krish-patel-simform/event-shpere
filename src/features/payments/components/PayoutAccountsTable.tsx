@@ -1,6 +1,13 @@
 import { Check, Landmark, X } from "lucide-react";
 import Link from "next/link";
 import { Avatar, Badge, cn } from "@/src/core/ui";
+import {
+  RESPONSIVE_CELL,
+  RESPONSIVE_ROW,
+  RESPONSIVE_TABLE,
+  RESPONSIVE_TBODY,
+  RESPONSIVE_THEAD,
+} from "@/src/core/ui/responsive-table";
 import { adminOrganizerHref } from "@/src/features/organizer";
 import type { AdminPayoutAccountDto } from "../schemas/stripe-payout-account.schema";
 import {
@@ -48,10 +55,10 @@ export function PayoutAccountsTable({
   }
 
   return (
-    // Wide table: it scrolls inside the card on phones, not the whole page.
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
+    // A table from `md` up; on phones each row is a card (see responsive-table.ts).
+    <div className="md:overflow-x-auto">
+      <table className={RESPONSIVE_TABLE}>
+        <thead className={RESPONSIVE_THEAD}>
           <tr>
             <th scope="col" className={TH}>
               Organizer
@@ -79,13 +86,13 @@ export function PayoutAccountsTable({
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className={RESPONSIVE_TBODY}>
           {accounts.map((account) => {
             const status = adminPayoutStateOf(account);
             const { reason, effect } = reasonAndEffect(account, status);
             return (
-              <tr key={account.organizerId} className="border-t border-line">
-                <td className="px-4 py-3">
+              <tr key={account.organizerId} className={RESPONSIVE_ROW}>
+                <td className={RESPONSIVE_CELL}>
                   <div className="flex items-center gap-3">
                     <Avatar name={account.organizationName} />
                     <div className="min-w-0">
@@ -98,7 +105,7 @@ export function PayoutAccountsTable({
                     </div>
                   </div>
                 </td>
-                <td className="px-4 py-3">
+                <td className={RESPONSIVE_CELL} data-label="Stripe account">
                   {account.stripeAccountId ? (
                     <code className="rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-xs">
                       {account.stripeAccountId}
@@ -107,25 +114,28 @@ export function PayoutAccountsTable({
                     <span className="text-muted">—</span>
                   )}
                 </td>
-                <td className="px-4 py-3">
+                <td className={RESPONSIVE_CELL} data-label="Status">
                   <Badge tone={ADMIN_STATE_TONE(status)}>
                     {ADMIN_STATE_LABEL[status]}
                   </Badge>
                 </td>
-                <td className="px-4 py-3">
+                <td className={RESPONSIVE_CELL} data-label="Details">
                   <YesNo value={account.detailsSubmitted} />
                 </td>
-                <td className="px-4 py-3">
+                <td className={RESPONSIVE_CELL} data-label="Transfers">
                   <YesNo value={account.transfersEnabled} />
                 </td>
-                <td className="px-4 py-3">
+                <td className={RESPONSIVE_CELL} data-label="Payouts">
                   <YesNo value={account.payoutsEnabled} />
                 </td>
-                <td className="max-w-xs px-4 py-3">
+                <td
+                  className={cn(RESPONSIVE_CELL, "md:max-w-xs")}
+                  data-label="Reason and effect"
+                >
                   <div>{reason}</div>
                   <div className="text-muted">{effect}</div>
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className={cn(RESPONSIVE_CELL, "md:text-right")}>
                   <Link
                     href={adminOrganizerHref(account.organizerId)}
                     className="font-semibold text-link hover:underline"

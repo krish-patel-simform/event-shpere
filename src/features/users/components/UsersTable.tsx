@@ -9,6 +9,14 @@ import {
   TablePagination,
   type ActionMenuItem,
 } from "@/src/core/ui";
+import {
+  RESPONSIVE_ACTIONS_CELL,
+  RESPONSIVE_CELL,
+  RESPONSIVE_ROW,
+  RESPONSIVE_TABLE,
+  RESPONSIVE_TBODY,
+  RESPONSIVE_THEAD,
+} from "@/src/core/ui/responsive-table";
 import type { UserListItemDto } from "../schemas/users.schema";
 import { adminUserHref } from "../routes";
 import { roleBadge, statusBadge, userFullName } from "../utils/user-display";
@@ -47,9 +55,10 @@ export function UsersTable({
 
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
+      {/* A table from `md` up; on phones each row is a card (see responsive-table.ts). */}
+      <div className="md:overflow-x-auto">
+        <table className={RESPONSIVE_TABLE}>
+          <thead className={RESPONSIVE_THEAD}>
             <tr>
               <th scope="col" className={TH}>
                 User
@@ -71,7 +80,7 @@ export function UsersTable({
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className={RESPONSIVE_TBODY}>
             {users.map((user) => {
               const name = userFullName(user);
               const role = roleBadge(user.role);
@@ -79,9 +88,9 @@ export function UsersTable({
               return (
                 <ClickableRow
                   key={user.id}
-                  className="border-t border-line align-middle"
+                  className={cn(RESPONSIVE_ROW, "align-middle")}
                 >
-                  <td className="px-4 py-3">
+                  <td className={cn(RESPONSIVE_CELL, "max-md:pr-10")}>
                     <div className="flex items-center gap-3">
                       <Avatar name={name} />
                       <div className="min-w-0">
@@ -99,17 +108,17 @@ export function UsersTable({
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={RESPONSIVE_CELL} data-label="Role">
                     <Badge tone={role.tone}>{role.label}</Badge>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={RESPONSIVE_CELL} data-label="Email">
                     {user.emailVerified ? (
                       <Badge tone="success">Verified</Badge>
                     ) : (
                       <Badge tone="warning">Not verified</Badge>
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={RESPONSIVE_CELL} data-label="Status">
                     <Badge tone={status.tone} className="gap-1.5">
                       <span
                         aria-hidden="true"
@@ -118,10 +127,13 @@ export function UsersTable({
                       {status.label}
                     </Badge>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3">
+                  <td
+                    className={cn(RESPONSIVE_CELL, "md:whitespace-nowrap")}
+                    data-label="Joined"
+                  >
                     {formatDate(user.createdAt)}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className={cn(RESPONSIVE_CELL, RESPONSIVE_ACTIONS_CELL)}>
                     <ActionMenu
                       label={`Actions for ${name}`}
                       items={menuItems(user)}

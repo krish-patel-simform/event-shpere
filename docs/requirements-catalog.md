@@ -167,11 +167,11 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 | ID    | Requirement                                    | Week | Status |
 | ----- | ---------------------------------------------- | ---- | ------ |
-| PWA-1 | Installable application                        | 8    | Todo   |
-| PWA-2 | Offline mode                                   | 8    | Todo   |
-| PWA-3 | Cached assets                                  | 8    | Todo   |
-| PWA-4 | Cached schedules                               | 8    | Todo   |
-| PWA-5 | Previously viewed event data available offline | 8    | Todo   |
+| PWA-1 | Installable application                        | 8    | Done   |
+| PWA-2 | Offline mode                                   | 8    | Done   |
+| PWA-3 | Cached assets                                  | 8    | Done   |
+| PWA-4 | Cached schedules                               | 8    | Done   |
+| PWA-5 | Previously viewed event data available offline | 8    | Done   |
 
 ### Testing, deployment, deliverables
 
@@ -195,7 +195,7 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 | STATE-1 | Redux Toolkit for auth, profile, events, registrations, notifications, polling, dashboard; no excessive prop drilling                                                                                                        | all  | Todo   |
 | ERR-1   | Handle API failures                                                                                                                                                                                                          | all  | Todo   |
 | ERR-2   | Handle invalid form submissions                                                                                                                                                                                              | all  | Todo   |
-| ERR-3   | Handle network interruptions                                                                                                                                                                                                 | all  | Todo   |
+| ERR-3   | Handle network interruptions                                                                                                                                                                                                 | all  | Done   |
 | ERR-4   | Handle missing data; meaningful error messages everywhere                                                                                                                                                                    | all  | Todo   |
 | MON-1   | Sentry captures JS exceptions                                                                                                                                                                                                | all  | Todo   |
 | MON-2   | Sentry captures unhandled promise rejections                                                                                                                                                                                 | all  | Todo   |

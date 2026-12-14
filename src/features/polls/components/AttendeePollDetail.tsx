@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { formatTime } from "@/src/core/format/format-india";
 import { formatCount } from "@/src/core/format/format-number";
+import { NeedsConnectionNote } from "@/src/core/network/NeedsConnectionNote";
+import { useIsOffline } from "@/src/core/network/use-is-offline";
 import {
   Alert,
   Breadcrumb,
@@ -38,6 +40,8 @@ export function AttendeePollDetail({ pollId }: { pollId: string }) {
   const query = useGetPoll(pollId);
   const cast = useCastVote(pollId);
   const remove = useRemoveVote(pollId);
+  // Voting and taking a vote back are requests: switched off offline, with the reason shown.
+  const offline = useIsOffline();
 
   // The stream runs only while the poll is open: once it closes there is nothing left to watch.
   usePollsStream(query.data?.sessionId ?? "", query.data?.status === "open");
@@ -142,6 +146,10 @@ export function AttendeePollDetail({ pollId }: { pollId: string }) {
               {poll.openedAt &&
                 open &&
                 ` · Opened ${formatTime(poll.openedAt)}`}
+              {/* On an open poll `closedAt` is the planned closing time. */}
+              {poll.closedAt &&
+                open &&
+                ` · Closes ${formatTime(poll.closedAt)}`}
               {poll.closedAt &&
                 !open &&
                 ` · Closed ${formatTime(poll.closedAt)}`}
@@ -176,7 +184,7 @@ export function AttendeePollDetail({ pollId }: { pollId: string }) {
                 <Button
                   variant="secondary"
                   isPending={remove.isPending}
-                  disabled={busy}
+                  disabled={busy || offline}
                   onClick={() => {
                     cast.reset();
                     remove.mutate();
@@ -184,6 +192,9 @@ export function AttendeePollDetail({ pollId }: { pollId: string }) {
                 >
                   Remove my vote
                 </Button>
+              )}
+              {open && state === "voted" && (
+                <NeedsConnectionNote action="remove your vote" />
               )}
               <BackLink />
             </div>

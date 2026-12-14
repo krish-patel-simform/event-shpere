@@ -12,11 +12,15 @@ import { NAV_SECTIONS, type NavAccess } from "../nav-items";
  */
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { isGuest, hasPermission } = usePermissions();
+  const { isGuest, isSessionUnknown, hasPermission } = usePermissions();
 
+  // "signed-in" is not shown when we cannot tell who is here (the user could not be loaded, for
+  // example offline): nobody is shown as signed in on a guess.
   const canSee = (access: NavAccess) =>
     access === "public" ||
-    (access === "signed-in" ? !isGuest : hasPermission(access));
+    (access === "signed-in"
+      ? !isGuest && !isSessionUnknown
+      : hasPermission(access));
 
   // A section whose links are all hidden is dropped, so no empty heading is left.
   const sections = NAV_SECTIONS.map((section) => ({

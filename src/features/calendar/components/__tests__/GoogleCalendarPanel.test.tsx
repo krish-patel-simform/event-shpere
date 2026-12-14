@@ -61,6 +61,26 @@ describe("GoogleCalendarPanel: loading and failing", () => {
     await userEvent.click(button("Try again"));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("offline, says it needs a connection instead of showing an error with a pointless retry", () => {
+    setup({ status: undefined, loadFailed: true, offline: true });
+
+    expect(
+      screen.getByText("You're offline. Google Calendar needs a connection."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("We could not check Google Calendar"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Try again" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offline but with a status already known, still shows the status (the offline note is only for a failed check)", () => {
+    setup({ status: connected, offline: true });
+
+    expect(screen.queryByText(/needs a connection/)).not.toBeInTheDocument();
+  });
 });
 
 describe("GoogleCalendarPanel: not connected", () => {

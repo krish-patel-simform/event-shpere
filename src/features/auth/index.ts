@@ -33,6 +33,12 @@ export {
 export { AUTH_ROUTES } from "./routes";
 // A "use client" module, so importing this barrel from a route handler never evaluates it.
 export { authQueryKeys, useMe } from "./hooks/useMe";
+export {
+  askMeOnceWithoutRetry,
+  useRetryMeWhileUnreachable,
+} from "./hooks/useRetryMeWhileUnreachable";
+// What of the signed-in user the device may keep for offline use (see core/pwa/query-persistence).
+export { mePersistRule } from "./persist-rule";
 export { useLogout } from "./hooks/useLogout";
 export {
   PermissionProvider,

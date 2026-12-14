@@ -118,6 +118,52 @@ function deferred() {
 const payButton = () =>
   screen.getByRole("button", { name: /^Pay |Processing/ });
 
+describe("Checkout: offline", () => {
+  afterEach(() => Reflect.deleteProperty(navigator, "onLine"));
+
+  it("switches Pay off with the reason under it, and sends nothing", async () => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    const { onPay } = renderCheckout();
+
+    expect(payButton()).toBeDisabled();
+    expect(
+      screen.getByText("You're offline. Reconnect to pay."),
+    ).toBeInTheDocument();
+    await userEvent.click(payButton());
+    expect(onPay).not.toHaveBeenCalled();
+  });
+
+  it("enables Pay again, and removes the reason, when the connection returns", () => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    renderCheckout();
+    expect(payButton()).toBeDisabled();
+
+    act(() => {
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: true,
+      });
+      window.dispatchEvent(new Event("online"));
+    });
+
+    expect(payButton()).toBeEnabled();
+    expect(screen.queryByText(/You're offline/)).toBeNull();
+  });
+
+  it("leaves Pay on while online", () => {
+    renderCheckout();
+
+    expect(payButton()).toBeEnabled();
+    expect(screen.queryByText(/You're offline/)).toBeNull();
+  });
+});
+
 describe("Checkout: the form", () => {
   it("shows the heading, what is paid, the countdown and the order summary", () => {
     renderCheckout();

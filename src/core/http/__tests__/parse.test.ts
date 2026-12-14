@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PayloadTooLargeError, ValidationError } from "../errors";
-import { JSON_BODY_MAX_BYTES, parseBody } from "../parse";
+import { JSON_BODY_MAX_BYTES, parseBody, parseOptionalBody } from "../parse";
 
 const schema = z.object({ note: z.string() });
 
@@ -119,5 +119,54 @@ describe("parseBody", () => {
     await expect(parseBody(jsonRequest(text), schema)).rejects.toBeInstanceOf(
       PayloadTooLargeError,
     );
+  });
+});
+
+describe("parseOptionalBody", () => {
+  const optional = z.strictObject({ note: z.string().optional() });
+
+  it("reads no body as an empty object", async () => {
+    const request = new Request("http://localhost/api/test", {
+      method: "POST",
+    });
+
+    await expect(parseOptionalBody(request, optional)).resolves.toEqual({});
+  });
+
+  it("reads a body of only spaces as an empty object", async () => {
+    await expect(
+      parseOptionalBody(jsonRequest("  \n "), optional),
+    ).resolves.toEqual({});
+  });
+
+  it("still validates a body that is there", async () => {
+    await expect(
+      parseOptionalBody(jsonRequest('{"note":"hi"}'), optional),
+    ).resolves.toEqual({ note: "hi" });
+    await expect(
+      parseOptionalBody(jsonRequest('{"note":1}'), optional),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      parseOptionalBody(jsonRequest("{not json"), optional),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("applies the schema to the empty object (a required field is a 400)", async () => {
+    const request = new Request("http://localhost/api/test", {
+      method: "POST",
+    });
+
+    await expect(parseOptionalBody(request, schema)).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+  });
+
+  it("refuses a body over the limit with a 413", async () => {
+    await expect(
+      parseOptionalBody(
+        jsonRequest(jsonOfSize(JSON_BODY_MAX_BYTES + 1)),
+        optional,
+      ),
+    ).rejects.toBeInstanceOf(PayloadTooLargeError);
   });
 });

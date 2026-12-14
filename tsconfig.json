@@ -30,5 +30,6 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  // app/sw.ts runs in a service worker, not in the page: it is checked by tsconfig.sw.json.
+  "exclude": ["node_modules", "app/sw.ts"]
 }

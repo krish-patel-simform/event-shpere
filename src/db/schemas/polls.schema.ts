@@ -41,10 +41,11 @@ const updatedAt = () =>
  * A question asked in one session. Created by the session's speaker, the event's organizer or an
  * admin; answered by people registered for the event.
  *
- * Time check: a draft has no times, an open poll has only opened_at, and a closed poll has both
- * with closed_at >= opened_at, so status and times can never disagree.
- * One open poll per session: a partial unique index. To allow several live polls later, drop it
- * (no data change); adding it later could fail on existing data, so it starts strict.
+ * Time check: a draft has no times. An open poll has opened_at, and may have a closed_at: the
+ * time it is planned to close (always after opened_at; empty = the organizer closes it by hand).
+ * A closed poll has both, with closed_at >= opened_at: the moment it really closed (the planned
+ * time when it closed by itself, "now" when it was closed by hand). So status and times can never
+ * disagree. A session may have several open polls at the same time.
  */
 export const pollsTable = pgTable(
   "polls",
@@ -70,15 +71,16 @@ export const pollsTable = pgTable(
   },
   (t) => [
     index("polls_session_status_idx").on(t.sessionId, t.status),
-    uniqueIndex("polls_one_open_per_session")
-      .on(t.sessionId)
-      .where(sql`${t.status} = 'open'`),
+    // Finds the open polls whose planned close time has passed (the "settle" statement).
+    index("polls_open_due_idx")
+      .on(t.closedAt)
+      .where(sql`${t.status} = 'open' AND ${t.closedAt} IS NOT NULL`),
     // Target of poll_votes' composite foreign key: a vote's copy of the type cannot drift.
     uniqueIndex("polls_id_type_unique").on(t.id, t.type),
     check(
       "polls_status_matches_times",
       sql`(${t.status} = 'draft' AND ${t.openedAt} IS NULL AND ${t.closedAt} IS NULL)
-        OR (${t.status} = 'open' AND ${t.openedAt} IS NOT NULL AND ${t.closedAt} IS NULL)
+        OR (${t.status} = 'open' AND ${t.openedAt} IS NOT NULL AND (${t.closedAt} IS NULL OR ${t.closedAt} > ${t.openedAt}))
         OR (${t.status} = 'closed' AND ${t.openedAt} IS NOT NULL AND ${t.closedAt} IS NOT NULL AND ${t.closedAt} >= ${t.openedAt})`,
     ),
     check("polls_question_not_blank", sql`length(btrim(${t.question})) > 0`),

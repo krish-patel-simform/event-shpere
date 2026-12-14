@@ -46,7 +46,16 @@ const nextConfig: NextConfig = {
   // Do not tell everyone which framework this is (the X-Powered-By header).
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      {
+        // The service worker file must never be served from a cache (the browser's or a CDN's):
+        // otherwise a fix or a new version would not reach users for hours. `no-cache` means
+        // "ask the server every time" and costs one small revalidation request.
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache" }],
+      },
+    ];
   },
   experimental: {
     agentFeedback: true,

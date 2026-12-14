@@ -8,6 +8,14 @@ import {
   cn,
   type ActionMenuItem,
 } from "@/src/core/ui";
+import {
+  RESPONSIVE_ACTIONS_CELL,
+  RESPONSIVE_CELL,
+  RESPONSIVE_ROW,
+  RESPONSIVE_TABLE,
+  RESPONSIVE_TBODY,
+  RESPONSIVE_THEAD,
+} from "@/src/core/ui/responsive-table";
 import { adminVenueHref, VENUE_ROUTES } from "../routes";
 import type { VenueListItemDto } from "../schemas/venue.schemas";
 import {
@@ -59,10 +67,10 @@ export function VenuesTable({
   }
 
   return (
-    // Wide table: it scrolls inside the card on phones, not the whole page.
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
+    // A table from `md` up; on phones each row is a card (see responsive-table.ts).
+    <div className="md:overflow-x-auto">
+      <table className={RESPONSIVE_TABLE}>
+        <thead className={RESPONSIVE_THEAD}>
           <tr>
             <th scope="col" className={TH}>
               Venue
@@ -87,7 +95,7 @@ export function VenuesTable({
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className={RESPONSIVE_TBODY}>
           {venues.map((venue) => (
             <VenueRow
               key={venue.id}
@@ -144,8 +152,8 @@ function VenueRow({
   ];
 
   return (
-    <ClickableRow className="border-t border-line align-middle">
-      <td className="px-4 py-3.5">
+    <ClickableRow className={cn(RESPONSIVE_ROW, "align-middle")}>
+      <td className={cn(RESPONSIVE_CELL, "max-md:pr-10")}>
         <Link
           href={adminVenueHref(venue.id)}
           data-row-link
@@ -155,21 +163,25 @@ function VenueRow({
         </Link>
         <p className="text-muted">{venue.addressLine}</p>
       </td>
-      <td className={cn("px-4 py-3.5", dim)}>
+      <td className={cn(RESPONSIVE_CELL, dim)} data-label="City">
         <p>{venue.city}</p>
         <p className="text-muted">
           {[venue.state, venue.country].filter(Boolean).join(", ")}
         </p>
       </td>
-      <td className={cn("px-4 py-3.5", dim)}>
+      <td className={cn(RESPONSIVE_CELL, dim)} data-label="Halls">
         <p>{pluralHalls(venue.hallCount)}</p>
         <p className="text-muted">
           {activeHallsLabel(venue.hallsOn, venue.hallCount)}
         </p>
       </td>
-      <td className={cn("px-4 py-3.5", dim)}>{venue.totalSeats}</td>
-      <td className="px-4 py-3.5 text-muted">{venue.timezone}</td>
-      <td className="px-4 py-3.5">
+      <td className={cn(RESPONSIVE_CELL, dim)} data-label="Seats">
+        {venue.totalSeats}
+      </td>
+      <td className={cn(RESPONSIVE_CELL, "text-muted")} data-label="Time zone">
+        {venue.timezone}
+      </td>
+      <td className={RESPONSIVE_CELL} data-label="Status">
         <Badge tone={venue.isActive ? "success" : "neutral"}>
           <span
             aria-hidden="true"
@@ -178,7 +190,7 @@ function VenueRow({
           {statusLabel(venue.isActive)}
         </Badge>
       </td>
-      <td className="px-4 py-3.5 text-right">
+      <td className={cn(RESPONSIVE_CELL, RESPONSIVE_ACTIONS_CELL)}>
         <ActionMenu label={`Actions for ${venue.name}`} items={items} />
       </td>
     </ClickableRow>

@@ -3,6 +3,7 @@
 import { Ticket } from "lucide-react";
 import Link from "next/link";
 import { useLayoutEffect, useState } from "react";
+import { showsStoredCopy } from "@/src/core/api-client/network-error";
 import {
   Alert,
   Button,
@@ -162,7 +163,9 @@ export function MyTickets() {
               <div key={row} className="h-20 rounded bg-surface-subtle" />
             ))}
           </div>
-        ) : list.isError ? (
+        ) : list.isError && !showsStoredCopy(list) ? (
+          // A failed refresh that is not just "no connection" (a 500, a 403...): the error. With no
+          // connection the copy kept on the device is shown below.
           <div className="p-5">
             <Alert tone="error" title="We couldn't load your tickets">
               {list.error.message}

@@ -156,7 +156,10 @@ export function registrationCardState({
   const ended = isPast(event.endAt, now) || registerConflict === "EVENT_ENDED";
 
   if (viewer === "loading") return { kind: "loading" };
-  if (viewer === "unknown") return { kind: "account_error" };
+  // An ended event is over for everyone, so it is said even when the account is not known (offline:
+  // a disabled "Register" under an event that already ended would only mislead).
+  if (viewer === "unknown")
+    return ended ? { kind: "event_ended" } : { kind: "account_error" };
   // Guests and staff cannot register at all; an ended event says so first.
   if (viewer === "guest")
     return ended ? { kind: "event_ended" } : { kind: "signed_out" };
