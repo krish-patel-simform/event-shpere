@@ -10,6 +10,35 @@ export {
   OrganizerReviewStatus,
   type OrganizerApplication,
 } from "./components/OrganizerReviewStatus";
+// The admin dashboard's API contract: one schema per block, read by one route each.
+export {
+  ADMIN_DASHBOARD_DEFAULT_PERIOD_DAYS,
+  ADMIN_DASHBOARD_LIST_LIMIT,
+  ADMIN_DASHBOARD_PERIODS,
+  ADMIN_DASHBOARD_SIGNUP_WEEKS,
+  accountsByRoleSchema,
+  adminChartsSchema,
+  adminKpisQuerySchema,
+  adminKpisSchema,
+  adminPendingOrganizersMetaSchema,
+  adminPendingOrganizersResponseSchema,
+  adminUpcomingEventsResponseSchema,
+  eventsByStatusSchema,
+  pendingOrganizerSchema,
+  upcomingEventSchema,
+  weeklySignupsSchema,
+  type AdminChartsDto,
+  type AdminKpisDto,
+  type AdminKpisQuery,
+  type AdminKpisRequest,
+  type AdminPendingOrganizersMeta,
+  type EventStatus,
+  type EventStatusCounts,
+  type PendingOrganizerDto,
+  type RoleCounts,
+  type UpcomingEventDto,
+  type WeeklySignups,
+} from "./schemas/admin-dashboard.schemas";
 // Role home screens (static sample data for now; each takes its data as an optional prop).
 export { AttendeeHome } from "./components/attendee/AttendeeHome";
 export { SpeakerHome } from "./components/speaker/SpeakerHome";
