@@ -99,6 +99,8 @@ export {
   type PublicMediaDto,
   type PublicSessionDto,
 } from "./schemas/event-public.schemas";
+// Other features read the event list through this service (the admin's session filters).
+export { eventApiService } from "./api/event-api.service";
 export {
   eventDisplayStatusSchema,
   eventOverviewSchema,

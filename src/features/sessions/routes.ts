@@ -11,7 +11,7 @@ export const SESSION_ROUTES = {
   list: "/speaker/sessions",
   /** The "Submit a session" form. `new` is matched before the [sessionId] segment. */
   create: "/speaker/sessions/new",
-  /** The admin's "Manage sessions": every session of every event (sample data until its API). */
+  /** The admin's "Manage sessions": every session of every event, read-only (GET /api/admin/sessions). */
   manage: "/admin/sessions",
 } as const;
 

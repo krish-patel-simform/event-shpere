@@ -12,6 +12,10 @@ import {
   pollListResponseSchema,
   type CreatePollRequest,
 } from "../../schemas/poll.schemas";
+import {
+  pollOverviewMetaSchema,
+  pollOverviewResponseSchema,
+} from "../../schemas/polls-overview.schemas";
 import { pollApiService } from "../poll-api.service";
 
 jest.mock("../../../../core/api-client/base-api.service", () => ({
@@ -60,6 +64,44 @@ describe("pollApiService", () => {
       { method: "GET", url: "/me/polls", params: {} },
       myPollsResponseSchema,
       myPollsMetaSchema,
+    );
+  });
+
+  it("getOverview reads the polls overview with the query string and parses the page", () => {
+    pollApiService.getOverview({
+      status: "live",
+      eventId: sessionId,
+      organizerId: pollId,
+      withPolls: "true",
+      page: 2,
+      pageSize: 5,
+    });
+
+    expect(apiRequestPage).toHaveBeenCalledWith(
+      {
+        method: "GET",
+        url: "/polls/overview",
+        params: {
+          status: "live",
+          eventId: sessionId,
+          organizerId: pollId,
+          withPolls: "true",
+          page: 2,
+          pageSize: 5,
+        },
+      },
+      pollOverviewResponseSchema,
+      pollOverviewMetaSchema,
+    );
+  });
+
+  it("getOverview sends no query at all when none is given", () => {
+    pollApiService.getOverview();
+
+    expect(apiRequestPage).toHaveBeenCalledWith(
+      { method: "GET", url: "/polls/overview", params: {} },
+      pollOverviewResponseSchema,
+      pollOverviewMetaSchema,
     );
   });
 

@@ -1,52 +1,32 @@
+import { dataDay, summit } from "../../__fixtures__/polls-overview";
 import {
-  countBySessionStatus,
   DEFAULT_OVERVIEW_FILTERS,
-  filterOverview,
   hasActiveOverviewFilters,
   liveNow,
-  organizersOf,
   overviewTotals,
   pollCount,
   pollsBreakdown,
   pollsHeadline,
 } from "../polls-overview";
-import { sampleOverview } from "../polls-overview.sample";
+import { toOverviewEvents } from "../polls-overview-map";
 
-const admin = sampleOverview("admin");
-const organizer = sampleOverview("organizer");
+const [summitEvent, dataEvent] = toOverviewEvents([summit, dataDay]);
 
-describe("sampleOverview", () => {
-  it("gives each role only what it may see", () => {
-    expect(admin.map((event) => event.id)).toEqual([
-      "evt-summit",
-      "evt-data",
-      "evt-cloud",
-      "evt-design",
-      "evt-futures",
-    ]);
-    // The organizer runs two of them.
-    expect(organizer.map((event) => event.id)).toEqual([
-      "evt-summit",
-      "evt-design",
-    ]);
-  });
-});
-
-describe("overviewTotals", () => {
-  it("adds up the admin's figures", () => {
-    expect(overviewTotals(admin)).toEqual({
-      sessions: 16,
-      sessionsWithPolls: 15,
-      polls: 38,
+describe("overviewTotals (one event's card)", () => {
+  it("adds up an event's sessions, polls, votes and reach", () => {
+    expect(overviewTotals([summitEvent])).toEqual({
+      sessions: 2,
+      sessionsWithPolls: 1,
+      polls: 5,
       openPolls: 1,
       sessionsWithOpenPoll: 1,
       eventsWithOpenPoll: 1,
-      votes: 5_721,
-      averageReach: 78,
-      liveSessions: 3,
-      events: 5,
-      eventsUsingPolls: 5,
-      organizers: 4,
+      votes: 532,
+      averageReach: 81,
+      liveSessions: 1,
+      events: 1,
+      eventsUsingPolls: 1,
+      organizers: 1,
     });
   });
 
@@ -60,8 +40,8 @@ describe("overviewTotals", () => {
 
   it("counts an event as using polls only when one of its sessions has a poll", () => {
     const noPolls = {
-      ...admin[0],
-      sessions: admin[0].sessions.map((session) => ({
+      ...summitEvent,
+      sessions: summitEvent.sessions.map((session) => ({
         ...session,
         polls: { open: 0, closed: 0, draft: 0 },
       })),
@@ -71,98 +51,36 @@ describe("overviewTotals", () => {
   });
 });
 
-describe("liveNow / countBySessionStatus", () => {
+describe("liveNow", () => {
   it("lists the sessions running now, with their event", () => {
-    const live = liveNow(admin);
+    const live = liveNow([summitEvent, dataEvent]);
 
-    expect(live.map(({ session }) => session.id)).toEqual([
-      "ses-keynote",
-      "a1f3c9d2-1b7e-4c55-9a10-5d2f6e8b0a01",
-      "ses-devex",
+    expect(live.map(({ session }) => session.title)).toEqual([
+      "Opening Keynote",
     ]);
-    expect(live.every(({ event }) => event.id === "evt-summit")).toBe(true);
+    expect(live[0].event.id).toBe(summit.id);
   });
 
-  it("counts the sessions of each status", () => {
-    expect(countBySessionStatus(admin)).toEqual({
-      all: 16,
-      live: 3,
-      upcoming: 6,
-      ended: 7,
-    });
+  it("lists nothing when no session is live", () => {
+    expect(liveNow([dataEvent])).toEqual([]);
   });
 });
 
-describe("filterOverview", () => {
-  it("keeps everything with the default filters, live events first", () => {
-    const shown = filterOverview(admin, DEFAULT_OVERVIEW_FILTERS);
-
-    expect(shown.map((event) => event.status)).toEqual([
-      "live",
-      "upcoming",
-      "ended",
-      "ended",
-      "ended",
-    ]);
-  });
-
-  it("keeps only the sessions of the chosen status and drops events left empty", () => {
-    const shown = filterOverview(admin, {
-      ...DEFAULT_OVERVIEW_FILTERS,
-      status: "live",
-    });
-
-    expect(shown).toHaveLength(1);
-    expect(shown[0].sessions.map((session) => session.status)).toEqual([
-      "live",
-      "live",
-      "live",
-    ]);
-  });
-
-  it("narrows to one event, or to one organizer's events", () => {
-    expect(
-      filterOverview(admin, {
-        ...DEFAULT_OVERVIEW_FILTERS,
-        eventId: "evt-data",
-      }),
-    ).toHaveLength(1);
-
-    const kinetic = filterOverview(admin, {
-      ...DEFAULT_OVERVIEW_FILTERS,
-      organizerId: "org-kinetic",
-    });
-    expect(kinetic.map((event) => event.id)).toEqual([
-      "evt-summit",
-      "evt-design",
-    ]);
-  });
-
-  it("does not hide an event that has sessions but no polls when all sessions are shown", () => {
-    const quiet = { ...admin[0], sessions: [] };
-
-    expect(filterOverview([quiet], DEFAULT_OVERVIEW_FILTERS)).toHaveLength(1);
-    expect(
-      filterOverview([quiet], { ...DEFAULT_OVERVIEW_FILTERS, status: "live" }),
-    ).toHaveLength(0);
-  });
-
+describe("hasActiveOverviewFilters", () => {
   it("says when any filter is on", () => {
     expect(hasActiveOverviewFilters(DEFAULT_OVERVIEW_FILTERS)).toBe(false);
     expect(
       hasActiveOverviewFilters({ ...DEFAULT_OVERVIEW_FILTERS, status: "live" }),
     ).toBe(true);
-  });
-});
-
-describe("organizersOf", () => {
-  it("lists each organizer once", () => {
-    expect(organizersOf(admin).map((o) => o.name)).toEqual([
-      "Kinetic Events",
-      "Orbit Community",
-      "Cloudnine Meetups",
-      "Brightside Events",
-    ]);
+    expect(
+      hasActiveOverviewFilters({ ...DEFAULT_OVERVIEW_FILTERS, eventId: "e-1" }),
+    ).toBe(true);
+    expect(
+      hasActiveOverviewFilters({
+        ...DEFAULT_OVERVIEW_FILTERS,
+        organizerId: "o-1",
+      }),
+    ).toBe(true);
   });
 });
 

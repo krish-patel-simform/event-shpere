@@ -15,6 +15,12 @@ export const sessionQueryKeys = {
    */
   mine: (query: object) => ["sessions", "mine", query] as const,
   mineAll: ["sessions", "mine"] as const,
+  /**
+   * The admin's "Manage sessions": one entry per combination of tab, search, event, organizer,
+   * format, type and page. Every one of them starts with `["sessions", "admin"]`.
+   */
+  admin: (query: object) => ["sessions", "admin", query] as const,
+  adminAll: ["sessions", "admin"] as const,
   /** One of the speaker's own sessions: their session page. Also under `mineAll`. */
   mineDetail: (sessionId: string) =>
     ["sessions", "mine", "detail", sessionId] as const,
@@ -60,6 +66,8 @@ export function invalidateSession(
     queryClient.invalidateQueries({ queryKey: sessionQueryKeys.list(eventId) }),
     // The speaker's own list shows every session's title, time, hall and status.
     queryClient.invalidateQueries({ queryKey: sessionQueryKeys.mineAll }),
+    // The admin's list across events shows them too.
+    queryClient.invalidateQueries({ queryKey: sessionQueryKeys.adminAll }),
     sessionId
       ? queryClient.invalidateQueries({
           queryKey: sessionQueryKeys.detail(eventId, sessionId),

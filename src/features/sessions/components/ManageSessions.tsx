@@ -1,38 +1,91 @@
 "use client";
 
 import { Download } from "lucide-react";
-import Link from "next/link";
-import { useId } from "react";
-import { formatCount } from "@/src/core/format/format-number";
-import { Alert, Badge, Button, cn, SourceBadge } from "@/src/core/ui";
-import { EVENT_ROUTES } from "@/src/features/events";
-import { ADMIN_SESSIONS_SAMPLE } from "../sample/admin-sessions-sample";
+import { useState } from "react";
+import { useDebouncedValue } from "@/src/core/hooks/use-debounced-value";
+import { useLastDefined } from "@/src/core/hooks/use-last-defined";
+import { useNow } from "@/src/core/hooks/use-now";
+import { Alert, Button, SourceBadge, tabId, Tabs } from "@/src/core/ui";
+import { useGetAdminSessionList } from "../hooks/useGetAdminSessionList";
+import { useGetSessionFilterOptions } from "../hooks/useGetSessionFilterOptions";
+import { listAdminSessionsQuerySchema } from "../schemas/admin-sessions.schemas";
+import type { MySessionStatus } from "../schemas/my-sessions.schemas";
 import {
-  SESSION_MODE_LABELS,
-  SESSION_STATUS_META,
-  SESSION_TYPE_LABELS,
-} from "../utils/organizer-session-display";
+  DEFAULT_ADMIN_SESSION_FILTERS,
+  isFilteringAdminSessions,
+  type AdminSessionFilters as Filters,
+} from "../utils/admin-session-display";
+import { MY_SESSION_TABS } from "../utils/my-session-display";
+import { AdminSessionFilters } from "./AdminSessionFilters";
+import { AdminSessionsTable } from "./AdminSessionsTable";
+import { SessionListSkeleton } from "./SessionListSkeleton";
 
-const TH = "px-4 py-2.5 font-semibold";
-const STATIC_SELECT_CLASS =
-  "rounded-md border border-field bg-surface px-3 py-2 text-sm disabled:text-muted";
-
-const STATIC_FILTERS = [
-  { key: "status", label: "Status", option: "All statuses" },
-  { key: "event", label: "Event", option: "All events" },
-  { key: "organizer", label: "Organizer", option: "Any organizer" },
-  { key: "format", label: "Format", option: "Any format" },
-  { key: "type", label: "Type", option: "Any type" },
-] as const;
+const PANEL_ID = "admin-sessions-panel";
+const PAGE_SIZE = 10;
+const SEARCH_DELAY_MS = 300;
 
 /**
- * The admin's "Manage sessions" page (design board AdminSessions): every session of every event.
- * There is no API that lists sessions across events yet, so the whole page is STATIC: sample
- * rows, switched-off filters, and rows that open nothing (their ids are not real). The way to a
- * real session today is Manage events → an event → Sessions, which the notice links to.
+ * The value of a select as the API's own enum, or undefined for "all" (and for anything the API
+ * would not accept): the schema decides, so no cast is needed.
+ */
+const parseMode = (value: string) =>
+  listAdminSessionsQuerySchema.shape.mode.safeParse(value).data;
+const parseType = (value: string) =>
+  listAdminSessionsQuerySchema.shape.type.safeParse(value).data;
+
+/**
+ * The admin's "Manage sessions" page (design board AdminSessions): every session of every event,
+ * READ-ONLY. The tab, the search, the event, organizer, format and type selects and the page are
+ * all asked of the server (GET /api/admin/sessions); the answer also carries the count of every
+ * tab. The Event and Organizer choices come from their own APIs, fetched in parallel. While a new
+ * choice loads the page shows the skeleton, never the rows of the previous one (only the counts
+ * stay, so they do not flicker). A row (or its View button) opens the session's own page.
  */
 export function ManageSessions() {
-  const filterId = useId();
+  const [tab, setTab] = useState<MySessionStatus>("all");
+  const [filters, setFilters] = useState<Filters>(
+    DEFAULT_ADMIN_SESSION_FILTERS,
+  );
+  const [page, setPage] = useState(1);
+  const now = useNow(60_000).getTime();
+
+  // The box updates at once; the API is asked once the user stops typing.
+  const term = useDebouncedValue(filters.search.trim(), SEARCH_DELAY_MS);
+
+  const list = useGetAdminSessionList({
+    status: tab,
+    search: term || undefined,
+    eventId: filters.eventId === "all" ? undefined : filters.eventId,
+    organizerId:
+      filters.organizerId === "all" ? undefined : filters.organizerId,
+    mode: parseMode(filters.mode),
+    type: parseType(filters.type),
+    page,
+    pageSize: PAGE_SIZE,
+  });
+
+  // The select choices come from the events and organizers APIs, asked at the same time as the
+  // list (neither waits for the other). Without them the selects just offer "all".
+  const options = useGetSessionFilterOptions();
+
+  // The counts come with the list's own answer. The meta is the query's own object (its identity
+  // only changes when the answer does), which is what useLastDefined compares.
+  const around = useLastDefined(list.data?.meta);
+
+  // A new tab or filter starts again from the first page.
+  function changeTab(next: MySessionStatus) {
+    setTab(next);
+    setPage(1);
+  }
+  function changeFilters(patch: Partial<Filters>) {
+    setFilters((current) => ({ ...current, ...patch }));
+    setPage(1);
+  }
+  function clearFilters() {
+    setTab("all");
+    setFilters(DEFAULT_ADMIN_SESSION_FILTERS);
+    setPage(1);
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -52,119 +105,75 @@ export function ManageSessions() {
         </div>
       </header>
 
-      <Alert tone="info" title="Sample data">
-        <span className="flex flex-wrap items-center gap-2">
-          <SourceBadge source="static" />
-          These rows are examples: there is no API that lists every session yet.
-          To open a real session and see who booked it, go to{" "}
-          <Link href={EVENT_ROUTES.manage} className="font-semibold underline">
-            Manage events
-          </Link>
-          , open an event, then its Sessions tab.
-        </span>
+      <Alert tone="info">
+        Sessions are created by organizers. Open a session to see its details
+        and who booked a seat.
       </Alert>
 
-      <div role="search" className="flex flex-wrap items-center gap-2.5">
-        {STATIC_FILTERS.map((filter) => (
-          <span key={filter.key}>
-            <label htmlFor={`${filterId}-${filter.key}`} className="sr-only">
-              {filter.label}
-            </label>
-            <select
-              id={`${filterId}-${filter.key}`}
-              disabled
-              className={STATIC_SELECT_CLASS}
-            >
-              <option>{filter.option}</option>
-            </select>
-          </span>
-        ))}
-        <SourceBadge source="static" />
-      </div>
+      <Tabs
+        label="Filter sessions by status"
+        tabs={MY_SESSION_TABS}
+        counts={around?.counts}
+        value={tab}
+        onChange={changeTab}
+        panelId={PANEL_ID}
+      />
 
-      <div className="overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <caption className="sr-only">
-              Sample sessions from every event (static)
-            </caption>
-            <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
-              <tr>
-                <th scope="col" className={TH}>
-                  Session
-                </th>
-                <th scope="col" className={TH}>
-                  Event
-                </th>
-                <th scope="col" className={TH}>
-                  Where
-                </th>
-                <th scope="col" className={cn(TH, "whitespace-nowrap")}>
-                  Time
-                </th>
-                <th scope="col" className={cn(TH, "whitespace-nowrap")}>
-                  Seats taken
-                </th>
-                <th scope="col" className={TH}>
-                  Status
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {ADMIN_SESSIONS_SAMPLE.map((session) => {
-                const status = SESSION_STATUS_META[session.status];
-                const full =
-                  session.seats !== null &&
-                  session.seats.taken >= session.seats.of;
-                return (
-                  <tr
-                    key={session.id}
-                    className="border-t border-line align-middle"
-                  >
-                    <td className="min-w-64 px-4 py-3">
-                      <p className="font-semibold">{session.title}</p>
-                      <p className="text-muted">
-                        {SESSION_TYPE_LABELS[session.type]} ·{" "}
-                        {SESSION_MODE_LABELS[session.mode]}
-                      </p>
-                    </td>
-                    <td className="min-w-48 px-4 py-3">
-                      <p>{session.event}</p>
-                      <p className="text-muted">{session.organizer}</p>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      {session.where ?? (
-                        <span className="text-muted">Not placed</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      {session.when ?? (
-                        <span className="text-muted">Not scheduled</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      {session.seats === null ? (
-                        <span className="text-muted">—</span>
-                      ) : (
-                        <span className="inline-flex items-center gap-2">
-                          {formatCount(session.seats.taken)} /{" "}
-                          {formatCount(session.seats.of)}
-                          {full && <Badge tone="warning">Full</Badge>}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={status.tone}>{status.label}</Badge>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p className="border-t border-line px-4 py-3 text-sm text-muted">
-          {ADMIN_SESSIONS_SAMPLE.length} sample sessions
+      <AdminSessionFilters
+        filters={filters}
+        events={options.data?.events ?? []}
+        organizers={options.data?.organizers ?? []}
+        onChange={changeFilters}
+      />
+      {options.isError && (
+        <p role="alert" className="text-sm text-muted">
+          The event and organizer filters could not be loaded.{" "}
+          <button
+            type="button"
+            onClick={() => void options.refetch()}
+            className="font-semibold underline"
+          >
+            Try again
+          </button>
         </p>
+      )}
+
+      <div
+        role="tabpanel"
+        id={PANEL_ID}
+        aria-labelledby={tabId(PANEL_ID, tab)}
+        className="overflow-hidden rounded-lg border border-line bg-surface"
+      >
+        {list.isPending ? (
+          <SessionListSkeleton />
+        ) : list.isError ? (
+          <div className="p-5">
+            <Alert tone="error" title="We couldn't load the sessions">
+              {list.error.message}
+              <Button
+                variant="secondary"
+                onClick={() => void list.refetch()}
+                className="mt-3"
+              >
+                Try again
+              </Button>
+            </Alert>
+          </div>
+        ) : (
+          <AdminSessionsTable
+            sessions={list.data.items}
+            total={list.data.meta.total}
+            page={page}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+            isFiltered={isFilteringAdminSessions(tab, {
+              ...filters,
+              search: term,
+            })}
+            onClearFilters={clearFilters}
+            now={now}
+          />
+        )}
       </div>
     </div>
   );

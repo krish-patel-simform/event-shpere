@@ -41,6 +41,16 @@ export {
   type UpdateSessionContentRequest,
 } from "./schemas/session-content.schemas";
 export {
+  adminSessionSchema,
+  adminSessionsMetaSchema,
+  adminSessionsResponseSchema,
+  listAdminSessionsQuerySchema,
+  type AdminSessionDto,
+  type AdminSessionsMeta,
+  type ListAdminSessionsQuery,
+  type ListAdminSessionsRequest,
+} from "./schemas/admin-sessions.schemas";
+export {
   listMySessionsQuerySchema,
   mySessionDetailSchema,
   mySessionParams,

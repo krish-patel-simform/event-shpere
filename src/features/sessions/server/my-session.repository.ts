@@ -51,7 +51,7 @@ export type MySessionDetailRow = MySessionRow & {
  * Which sessions a tab holds, by the database clock. A scheduled session always has times (a
  * check constraint), so `end_at` is set for both `scheduled` and `past`.
  */
-function statusCondition(status: MySessionStatus): SQL | undefined {
+export function statusCondition(status: MySessionStatus): SQL | undefined {
   switch (status) {
     case "all":
       return undefined;
@@ -77,7 +77,7 @@ function statusCondition(status: MySessionStatus): SQL | undefined {
  * function of `at` and not a constant: a hold that has ended must stop counting, so the moment is
  * taken on every request, never once when the module loads.
  */
-const bookedAt = (at: Date) => sql<number>`(
+export const bookedAt = (at: Date) => sql<number>`(
   select count(*)::int from ${sessionRegistrationsTable}
   where ${sessionRegistrationsTable.sessionId} = ${sessionsTable.id}
     and (${sessionRegistrationsTable.status} = 'registered'
@@ -101,7 +101,7 @@ end`;
  * row is null or not null together, so the other groups' columns never decide the order. id
  * breaks ties, so paging never shows a session twice or skips one.
  */
-const byDate = [
+export const byDate = [
   asc(dateGroup),
   asc(sql`case when ${dateGroup} = 0 then ${sessionsTable.startAt} end`),
   desc(sql`case when ${dateGroup} = 2 then ${sessionsTable.startAt} end`),

@@ -4,8 +4,8 @@ import { ManageSessions } from "@/src/features/sessions";
 
 export const metadata: Metadata = { title: "Manage sessions" };
 
-// Admin only (EVENT_MANAGE_ALL, like Manage events). The page shows sample data until an API
-// lists every session; the real sessions are reached through Manage events.
+// Admin only (EVENT_MANAGE_ALL, like Manage events). Read-only: it lists every session through
+// GET /api/admin/sessions, and a row opens the session's own page. The API checks again.
 export default function AdminSessionsPage() {
   return (
     <PermissionGate permissions={["EVENT_MANAGE_ALL"]}>

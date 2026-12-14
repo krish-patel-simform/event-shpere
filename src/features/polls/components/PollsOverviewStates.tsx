@@ -35,6 +35,15 @@ export function OverviewError({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
+const EMPTY_TEXT: Record<OverviewRole, string> = {
+  organizer:
+    "No session of your events has a poll yet. Open a session of a published event and use its Polls tab to create one.",
+  admin:
+    "No session on the platform has a poll yet. Sessions appear here once a speaker, an organizer or an admin creates a poll in one.",
+  speaker:
+    "Polls belong to a session. They appear here once a session you present is scheduled in a published event.",
+};
+
 /** There is nothing to list at all (not "nothing matches the filters"). */
 export function OverviewEmpty({
   role,
@@ -52,12 +61,10 @@ export function OverviewEmpty({
   return (
     <StateMessage
       icon={Vote}
-      title="No events with sessions yet"
-      text={
-        role === "organizer"
-          ? "Polls belong to a session. Create an event with a session, then use its Polls tab."
-          : "Polls belong to a session. They appear here once an organizer schedules one."
+      title={
+        role === "speaker" ? "No events with sessions yet" : "No polls yet"
       }
+      text={EMPTY_TEXT[role]}
       action={link}
       className="rounded-lg border border-line bg-surface"
     />

@@ -1,4 +1,6 @@
 // Client-safe public API of the organizer feature. Never export anything from ./server here.
+// Other features read the organizer list through this service (the admin's session filters).
+export { organizerApiService } from "./api/organizer-api.service";
 export { AdminOrganizerReview } from "./components/AdminOrganizerReview";
 export { AdminOrganizers } from "./components/AdminOrganizers";
 export { adminOrganizerHref, ORGANIZER_ROUTES } from "./routes";

@@ -14,6 +14,13 @@ export const pollQueryKeys = {
    */
   mine: (status: string, order: string) =>
     ["polls", "mine", status, order] as const,
+  /**
+   * The polls overview of the organizer, the admin or the speaker (every loaded page lives in one
+   * entry). The status tab, the event and the organizer are in the key, so a new choice is a new
+   * query: it shows its skeleton, never the rows of the previous one. Under `all`, so a change to
+   * any poll refreshes it.
+   */
+  overview: (filters: object) => ["polls", "overview", filters] as const,
   /** One poll with its event and session: the attendee's poll page (also written by the stream and by a vote). */
   detail: (pollId: string) => ["polls", "detail", pollId] as const,
 };
