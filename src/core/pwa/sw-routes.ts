@@ -36,12 +36,12 @@ export const CACHE_NAMES = {
 // - One speaker (/api/speakers/[slug]) and one venue with its halls (/api/venues/[id], .../halls):
 //   only the TOP-LEVEL lists below are supported offline for these two areas.
 //
-// KNOWN LIMIT of the speaker and venue lists: the route answers an admin with more from the same
-// URL (inactive venues, hall counts that include inactive halls, each speaker's account state), and
-// the worker cannot see who is signed in. If an admin opens the page, the copy saved from THEIR
-// answer can later be shown, offline only, to someone else on the same browser. The worker prefers
-// the network, so this only matters with no connection. Closing it needs the logout step of
-// Phase 6 (clear this cache when the session ends) or a public-only variant of the routes.
+// The speaker and venue lists: the route answers an admin with more from the same URL (inactive
+// venues, hall counts that include inactive halls, each speaker's account state), and the worker
+// cannot see who is signed in. So the route marks the admin's answer `Cache-Control: no-store`
+// (viewerDependentHeaders) and the worker refuses to save a response with that mark
+// (isSavableResponse): only the plain answer, the same for everyone, is ever saved. The logout
+// reset of the saved lists (saved-public-lists.ts) stays as a second safety net.
 const PUBLIC_DATA_PATHS: readonly RegExp[] = [
   /^\/api\/events$/, // the list (its filters are in the query string)
   /^\/api\/events\/slug\/[^/]+$/, // one event, with its scheduled sessions
@@ -90,6 +90,18 @@ export const WARM_UP_DATA: readonly string[] = [
   "/api/venues?page=1&pageSize=10&status=active&sort=name",
   "/api/speakers?page=1&pageSize=10",
 ];
+
+/**
+ * May the worker keep this answer? Not when the server marked it `no-store`: that is how a route
+ * says "this copy is for one viewer only" (an admin's view of a public list). Used by app/sw.ts.
+ */
+export function isSavableResponse(cacheControl: string | null): boolean {
+  if (!cacheControl) return true;
+  return !cacheControl
+    .toLowerCase()
+    .split(",")
+    .some((directive) => directive.trim() === "no-store");
+}
 
 function withoutTrailingSlash(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith("/")

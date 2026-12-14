@@ -24,6 +24,7 @@ import {
 import {
   CACHE_NAMES,
   getCachePolicy,
+  isSavableResponse,
   type CachePolicy,
 } from "../src/core/pwa/sw-routes";
 import { refreshSavedPages } from "../src/core/pwa/refresh-saved-pages";
@@ -63,6 +64,14 @@ const publicData = new NetworkFirst({
   networkTimeoutSeconds: 3,
   plugins: [
     saveOnlyOk(),
+    // A response the server marked `no-store` is one viewer's copy (an admin's speaker or venue
+    // list): returning null means "do not save it".
+    {
+      cacheWillUpdate: async ({ response }) =>
+        isSavableResponse(response.headers.get("Cache-Control"))
+          ? response
+          : null,
+    },
     new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 7 * DAY }),
   ],
 });

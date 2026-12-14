@@ -1,6 +1,7 @@
 import {
   getCachePolicy,
   isOfflinePagePath,
+  isSavableResponse,
   type CachePolicy,
   type RequestFacts,
 } from "../sw-routes";
@@ -174,6 +175,20 @@ describe("getCachePolicy: what the service worker may save", () => {
     expect(policyOf("/events", {}, "https://other.example.com")).toBe(
       "network-only",
     );
+  });
+});
+
+describe("isSavableResponse (an admin's copy of a public list is never saved)", () => {
+  it("refuses an answer marked no-store, as the admin's speaker and venue lists are", () => {
+    expect(isSavableResponse("private, no-store")).toBe(false);
+    expect(isSavableResponse("No-Store")).toBe(false);
+    expect(isSavableResponse("max-age=0, NO-STORE , private")).toBe(false);
+  });
+
+  it("accepts the plain answer and an answer with no Cache-Control", () => {
+    expect(isSavableResponse("private, max-age=0, must-revalidate")).toBe(true);
+    expect(isSavableResponse("public, max-age=0, must-revalidate")).toBe(true);
+    expect(isSavableResponse(null)).toBe(true);
   });
 });
 
