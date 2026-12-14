@@ -151,11 +151,21 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
       `proxy.ts`. Still open: the vote routes (with POLL-1), and a check by hand that a blocked
       request answers 429.
 - [ ] **ADM-6 to ADM-9** are marked In progress in the catalog: verify and close them.
-- [ ] **Admin dashboard on real data**: `DashboardHome` still uses `ADMIN_OVERVIEW_SAMPLE`. Wire the
-      approval queue to `useGetOrganizerList({ verification: "pending" })` and add
-      `GET /api/admin/stats` (users, new users, approved and pending organizers, suspended,
-      weekly sign-ups; the route does not exist). Published and draft events and registrations can
-      use the events and registration tables now.
+- [ ] **Admin dashboard on real data** (2026-12-14, feature `dashboard`): four live blocks, four
+      requests sent together on mount, each with its own skeleton / error / retry. The sample file
+      `admin-overview.sample.ts` is gone: `GET /api/admin/dashboard/charts` (the sign-ups chart,
+      events by status and accounts by role in ONE request, `Promise.all` in the service; 8 weeks
+      starting on Monday UTC, empty weeks and unused roles filled with zeros) completes the page.
+      The other three:
+      `GET /api/admin/dashboard/kpis` (all five KPI cards in ONE request; the service counts them
+      with `Promise.all`; `?periodDays=7|30|90`, default 30), `GET /api/admin/dashboard/pending-organizers`
+      (max 5 oldest + `meta.total`; a row's **View** link opens `/admin/organizers/[id]`, the decision
+      stays there) and `GET /api/admin/dashboard/upcoming-events` (next 5 live or upcoming events,
+      cancelled and completed never listed). Backend and UI are built and tested. Not run against a
+      real database yet (no Docker here): open `/dashboard` as the admin once and check the numbers.
+      Open: the period select of the design (the KPI API already takes it; the chart is fixed at 8 weeks);
+      "suspended this month" was dropped because `users` has no `suspended_at` column; the design's
+      "Recent activity" was left out on purpose.
 - [ ] **Organizer review screen** `app/(app)/dashboard/page.tsx` still uses `SAMPLE_APPLICATION`:
       load `GET /api/me/organizer-application` (the route exists). Known gap: an attendee with a
       pending or rejected application sees the attendee home instead of the review screen until this
