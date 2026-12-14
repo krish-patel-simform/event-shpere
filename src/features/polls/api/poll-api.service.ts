@@ -18,6 +18,7 @@ import {
   pollDtoSchema,
   pollListResponseSchema,
   type CreatePollRequest,
+  type PollClosing,
   type PollDto,
   type UpdatePollRequest,
 } from "../schemas/poll.schemas";
@@ -106,16 +107,17 @@ export const pollApiService = {
   },
 
   /**
-   * draft → open. A session may have several open polls. `closedAt` (an ISO time after now, else
-   * 400) makes the poll close by itself then; leave it out and the poll stays open until someone
-   * closes it. Then `closedAt` of the answer is that planned time.
+   * draft → open. A session may have several open polls. `closing` makes the poll close by
+   * itself: `{ closesInMinutes }` counts from the server clock, `{ closedAt }` is an exact ISO time
+   * (after now, else 400). Leave it out and the poll stays open until someone closes it. Then
+   * `closedAt` of the answer is that planned time.
    */
-  open(pollId: string, closedAt?: string | null): Promise<PollDto> {
+  open(pollId: string, closing?: PollClosing | null): Promise<PollDto> {
     return apiRequest(
       {
         method: "POST",
         url: `${pollUrl(pollId)}/open`,
-        data: closedAt ? { closedAt } : undefined,
+        data: closing ?? undefined,
       },
       pollDtoSchema,
     );

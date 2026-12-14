@@ -23,6 +23,7 @@ import { usePollsStream } from "../hooks/usePollsStream";
 import { useUpdatePoll } from "../hooks/useUpdatePoll";
 import type {
   CreatePollBody,
+  PollClosing,
   PollDto,
   UpdatePollRequest,
 } from "../schemas/poll.schemas";
@@ -138,7 +139,7 @@ export function SessionPollsPanel({
   const save = (
     body: CreatePollBody,
     then: "save" | "open",
-    closedAt: string | null,
+    closing: PollClosing | null,
     existing?: PollDto,
   ) =>
     attempt(async () => {
@@ -156,7 +157,7 @@ export function SessionPollsPanel({
         return;
       }
       try {
-        await openPoll.mutateAsync({ pollId: saved.id, closedAt });
+        await openPoll.mutateAsync({ pollId: saved.id, closing });
       } catch (error) {
         // It is saved; only opening failed (the session was cancelled, the closing time passed...).
         backToList();
@@ -166,7 +167,7 @@ export function SessionPollsPanel({
         return;
       }
       backToList(
-        closedAt
+        closing
           ? "The poll is open. It closes by itself at the time you chose."
           : "The poll is open. Attendees can vote now.",
       );
@@ -186,12 +187,12 @@ export function SessionPollsPanel({
   };
 
   /** Runs "Open poll" from the dialog: the dialog closes, a failure is shown on the page. */
-  const openConfirmed = (pollId: string, closedAt: string | null) => {
+  const openConfirmed = (pollId: string, closing: PollClosing | null) => {
     setOpening(null);
     void attempt(async () => {
-      await openPoll.mutateAsync({ pollId, closedAt });
+      await openPoll.mutateAsync({ pollId, closing });
       setNotice(
-        closedAt
+        closing
           ? "The poll is open. It closes by itself at the time you chose."
           : "The poll is open. Attendees can vote now.",
       );
@@ -267,7 +268,7 @@ export function SessionPollsPanel({
         openBlockedReason={openBlockedReason(context)}
         isPending={busy}
         submitError={problem}
-        onSave={(body, then, closedAt) => void save(body, then, closedAt)}
+        onSave={(body, then, closing) => void save(body, then, closing)}
         onCancel={() => backToList()}
       />
     );
@@ -286,8 +287,8 @@ export function SessionPollsPanel({
         openBlockedReason={openBlockedReason(context)}
         isPending={busy}
         submitError={problem}
-        onSave={(body, then, closedAt) =>
-          void save(body, then, closedAt, selected)
+        onSave={(body, then, closing) =>
+          void save(body, then, closing, selected)
         }
         onCancel={() => backToList()}
       />
@@ -325,7 +326,7 @@ export function SessionPollsPanel({
             poll={selected}
             timeZone={context.timeZone}
             isPending={busy}
-            onConfirm={(closedAt) => openConfirmed(selected.id, closedAt)}
+            onConfirm={(closing) => openConfirmed(selected.id, closing)}
             onClose={() => setOpening(null)}
           />
         )}

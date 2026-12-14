@@ -685,6 +685,16 @@ describe("openPoll / closePoll / deletePoll", () => {
     );
   });
 
+  it("counts 'closes in N minutes' from the server clock when it opens the poll", async () => {
+    const { service, repository } = setup(draft());
+    await service.openPoll(POLL_ID, { closesInMinutes: 5 }, speaker);
+    expect(repository.open).toHaveBeenCalledWith(
+      POLL_ID,
+      new Date("2026-12-03T12:00:00Z"),
+      new Date("2026-12-03T12:05:00Z"),
+    );
+  });
+
   it("refuses a closing time that is now or in the past (400) and opens nothing", async () => {
     for (const closedAt of [
       "2026-12-03T12:00:00.000Z", // equal to now

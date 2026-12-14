@@ -14,24 +14,41 @@ const NOW = new Date("2026-12-10T08:35:30.000Z");
 describe("resolveAutoClose", () => {
   it("has no closing time for 'never'", () => {
     expect(resolveAutoClose(NO_AUTO_CLOSE, ZONE, NOW)).toEqual({
-      closedAt: null,
+      closing: null,
       error: null,
     });
   });
 
-  it("counts a preset from now", () => {
-    expect(resolveAutoClose({ choice: "10", at: "" }, ZONE, NOW).closedAt).toBe(
-      "2026-12-10T08:45:30.000Z",
-    );
-    expect(resolveAutoClose({ choice: "60", at: "" }, ZONE, NOW).closedAt).toBe(
-      "2026-12-10T09:35:30.000Z",
-    );
+  it("turns a preset into a length, which the server counts from its own clock", () => {
+    expect(
+      resolveAutoClose({ choice: "10", at: "" }, ZONE, NOW).closing,
+    ).toEqual({ closesInMinutes: 10 });
+    expect(
+      resolveAutoClose({ choice: "60", at: "" }, ZONE, NOW).closing,
+    ).toEqual({ closesInMinutes: 60 });
+  });
+
+  it("gives the same length whatever this device's clock says", () => {
+    const behind = new Date("2020-01-01T00:00:00.000Z");
+    const ahead = new Date("2099-01-01T00:00:00.000Z");
+
+    expect(resolveAutoClose({ choice: "5", at: "" }, ZONE, behind)).toEqual({
+      closing: { closesInMinutes: 5 },
+      error: null,
+    });
+    expect(resolveAutoClose({ choice: "5", at: "" }, ZONE, ahead)).toEqual({
+      closing: { closesInMinutes: 5 },
+      error: null,
+    });
   });
 
   it("reads a typed time on the clock of the session's zone", () => {
     expect(
       resolveAutoClose({ choice: "custom", at: "2026-12-10T15:00" }, ZONE, NOW),
-    ).toEqual({ closedAt: "2026-12-10T09:30:00.000Z", error: null });
+    ).toEqual({
+      closing: { closedAt: "2026-12-10T09:30:00.000Z" },
+      error: null,
+    });
   });
 
   it("asks for a time when 'At a set time' is empty", () => {

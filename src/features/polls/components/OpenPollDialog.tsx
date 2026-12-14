@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button, Dialog, DialogBody, DialogFooter } from "@/src/core/ui";
-import type { PollDto } from "../schemas/poll.schemas";
+import type { PollClosing, PollDto } from "../schemas/poll.schemas";
 import {
   NO_AUTO_CLOSE,
   resolveAutoClose,
@@ -14,8 +14,8 @@ type OpenPollDialogProps = {
   poll: Pick<PollDto, "question">;
   timeZone: string;
   isPending?: boolean;
-  /** `closedAt` is when the poll closes by itself (an ISO time after now), or null. */
-  onConfirm: (closedAt: string | null) => void;
+  /** `closing` is how the poll closes by itself (a length, or a typed time), or null. */
+  onConfirm: (closing: PollClosing | null) => void;
   onClose: () => void;
 };
 
@@ -41,7 +41,7 @@ export function OpenPollDialog({
       setError(resolved.error);
       return;
     }
-    onConfirm(resolved.closedAt);
+    onConfirm(resolved.closing);
   };
 
   return (

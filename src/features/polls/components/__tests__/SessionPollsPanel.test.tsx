@@ -62,13 +62,19 @@ beforeEach(() => {
   jest.resetAllMocks();
   server = sampleSessionPolls(SESSION_ID);
   api.listForSession.mockImplementation(async () => server);
-  api.open.mockImplementation(async (id, closedAt) =>
+  api.open.mockImplementation(async (id, closing) =>
     withPoll(id, (poll) => ({
       ...poll,
       status: "open",
       openedAt: AT,
-      // On an open poll `closedAt` is the planned closing time.
-      closedAt: closedAt ?? null,
+      // On an open poll `closedAt` is the planned closing time (the server works a length out).
+      closedAt: !closing
+        ? null
+        : "closedAt" in closing
+          ? closing.closedAt
+          : new Date(
+              Date.parse(AT) + closing.closesInMinutes * 60_000,
+            ).toISOString(),
       results: {
         voters: 0,
         options: poll.options.map((option) => ({
@@ -417,7 +423,6 @@ describe("SessionPollsPanel: open, close and delete", () => {
       within(dialog).getByLabelText("Close automatically"),
       "After 10 minutes",
     );
-    const before = Date.now();
     await user.click(within(dialog).getByRole("button", { name: "Open poll" }));
 
     expect(
@@ -425,9 +430,10 @@ describe("SessionPollsPanel: open, close and delete", () => {
         "The poll is open. It closes by itself at the time you chose.",
       ),
     ).toBeInTheDocument();
-    const closedAt = Date.parse(String(api.open.mock.calls[0][1]));
-    expect(closedAt).toBeGreaterThanOrEqual(before + 10 * 60_000);
-    expect(closedAt).toBeLessThanOrEqual(Date.now() + 10 * 60_000);
+    // Only the length is sent: the server adds it to its own clock, never the device's.
+    expect(api.open).toHaveBeenCalledWith("sp-codebase", {
+      closesInMinutes: 10,
+    });
   });
 
   it("refuses a closing time in the past in the dialog, and sends nothing", async () => {
@@ -484,10 +490,9 @@ describe("SessionPollsPanel: open, close and delete", () => {
 
     // 15:30 in India is 10:00 UTC.
     await waitFor(() =>
-      expect(api.open).toHaveBeenCalledWith(
-        "sp-codebase",
-        "2099-06-01T10:00:00.000Z",
-      ),
+      expect(api.open).toHaveBeenCalledWith("sp-codebase", {
+        closedAt: "2099-06-01T10:00:00.000Z",
+      }),
     );
   });
 
@@ -637,7 +642,6 @@ describe("SessionPollsPanel: create poll", () => {
       "After 5 minutes",
     );
 
-    const before = Date.now();
     await user.click(screen.getByRole("button", { name: "Open now" }));
 
     expect(
@@ -645,9 +649,7 @@ describe("SessionPollsPanel: create poll", () => {
         "The poll is open. It closes by itself at the time you chose.",
       ),
     ).toBeInTheDocument();
-    const closedAt = Date.parse(String(api.open.mock.calls[0][1]));
-    expect(closedAt).toBeGreaterThanOrEqual(before + 5 * 60_000);
-    expect(closedAt).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+    expect(api.open.mock.calls[0][1]).toEqual({ closesInMinutes: 5 });
   });
 
   it("does not create anything while the closing time is in the past", async () => {

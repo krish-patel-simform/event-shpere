@@ -66,14 +66,36 @@ export const updatePollBodySchema = z
 export type UpdatePollBody = z.infer<typeof updatePollBodySchema>;
 export type UpdatePollRequest = z.input<typeof updatePollBodySchema>;
 
+/** The longest "close after N minutes" the server accepts (one day). */
+export const MAX_CLOSES_IN_MINUTES = 24 * 60;
+
 /**
- * What opening a poll may carry (the body can be left out entirely): `closedAt`, the moment the
- * poll closes by itself. Empty = it stays open until someone closes it. The format is checked
- * here; that it is after "now" is the service's rule (it owns the clock).
+ * What opening a poll may carry (the body can be left out entirely), to make it close by itself.
+ * Empty = it stays open until someone closes it. At most one of:
+ * - `closesInMinutes`: close N minutes after the poll opens. The SERVER adds it to its own clock,
+ *   so a device with a wrong clock cannot send a time that is already past.
+ * - `closedAt`: an exact moment the person typed (ISO). That it is after "now" is the service's
+ *   rule (it owns the clock).
  */
-export const openPollBodySchema = z.strictObject({
-  closedAt: z.iso.datetime("Choose a valid closing time").optional(),
-});
+export const openPollBodySchema = z
+  .strictObject({
+    closedAt: z.iso.datetime("Choose a valid closing time").optional(),
+    closesInMinutes: z
+      .number("Choose a valid closing time")
+      .int("Choose a valid closing time")
+      .min(1, "Choose a valid closing time")
+      .max(MAX_CLOSES_IN_MINUTES, "Choose a closing time within a day")
+      .optional(),
+  })
+  .refine(
+    (body) => body.closedAt === undefined || body.closesInMinutes === undefined,
+    {
+      message: "Send a closing time or a number of minutes, not both",
+      path: ["closedAt"],
+    },
+  );
+/** When an opened poll closes by itself, as the client sends it: one of the two, never both. */
+export type PollClosing = { closesInMinutes: number } | { closedAt: string };
 export type OpenPollBody = z.infer<typeof openPollBodySchema>;
 export type OpenPollRequest = z.input<typeof openPollBodySchema>;
 

@@ -63,6 +63,38 @@ describe("POST /api/polls/[pollId]/open", () => {
     );
   });
 
+  it("passes on a length in minutes, which the service counts from its own clock", async () => {
+    const res = await call(POST, "POST", PATH, {
+      params,
+      body: { closesInMinutes: 10 },
+    });
+
+    expect(res.status).toBe(200);
+    expect(service.openPoll).toHaveBeenCalledWith(
+      POLL_ID,
+      { closesInMinutes: 10 },
+      users.user,
+    );
+  });
+
+  it("rejects a bad length, and a length together with a time (400)", async () => {
+    for (const body of [
+      { closesInMinutes: 0 },
+      { closesInMinutes: -5 },
+      { closesInMinutes: 2.5 },
+      { closesInMinutes: "10" },
+      { closesInMinutes: 24 * 60 + 1 },
+      {
+        closesInMinutes: 10,
+        closedAt: "2026-12-03T10:30:00.000Z",
+      },
+    ]) {
+      const res = await call(POST, "POST", PATH, { params, body });
+      expect(res.status).toBe(400);
+    }
+    expect(service.openPoll).not.toHaveBeenCalled();
+  });
+
   it("rejects a closing time that is not a date, and fields it does not know (400)", async () => {
     const notADate = await call(POST, "POST", PATH, {
       params,

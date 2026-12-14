@@ -365,14 +365,11 @@ describe("the poll mutations", () => {
       () =>
         result.current.mutateAsync({
           pollId: "p-2",
-          closedAt: "2026-12-10T10:00:00.000Z",
+          closing: { closesInMinutes: 10 },
         }),
       queryClient,
     );
-    expect(api.open).toHaveBeenLastCalledWith(
-      "p-2",
-      "2026-12-10T10:00:00.000Z",
-    );
+    expect(api.open).toHaveBeenLastCalledWith("p-2", { closesInMinutes: 10 });
   });
 
   it("useDeletePoll takes the poll's id", async () => {

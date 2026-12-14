@@ -140,13 +140,26 @@ describe("pollApiService", () => {
   });
 
   it("open sends the time the poll closes by itself when it is given one", () => {
-    pollApiService.open(pollId, "2026-12-10T10:00:00.000Z");
+    pollApiService.open(pollId, { closedAt: "2026-12-10T10:00:00.000Z" });
 
     expect(apiRequest).toHaveBeenCalledWith(
       {
         method: "POST",
         url: `/polls/${pollId}/open`,
         data: { closedAt: "2026-12-10T10:00:00.000Z" },
+      },
+      pollDtoSchema,
+    );
+  });
+
+  it("open sends only the length for a preset, never a time from this device", () => {
+    pollApiService.open(pollId, { closesInMinutes: 5 });
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      {
+        method: "POST",
+        url: `/polls/${pollId}/open`,
+        data: { closesInMinutes: 5 },
       },
       pollDtoSchema,
     );

@@ -21,7 +21,11 @@ import {
   type PollEditorValues,
 } from "../schemas/poll-editor.schema";
 import { POLL_MAX_OPTIONS, POLL_MIN_OPTIONS } from "../schemas/poll-limits";
-import type { CreatePollBody, PollDto } from "../schemas/poll.schemas";
+import type {
+  CreatePollBody,
+  PollClosing,
+  PollDto,
+} from "../schemas/poll.schemas";
 import type { SessionPollContext } from "../types/session-polls.types";
 import {
   NO_AUTO_CLOSE,
@@ -44,13 +48,13 @@ type PollEditorProps = {
   submitError?: string | null;
   /**
    * "save" keeps it as a draft (or saves the change), "open" saves it and opens it to the room.
-   * `closedAt` is when an opened poll closes by itself (an ISO time after now), or null; it is
+   * `closing` is how an opened poll closes by itself (a length, or a typed time), or null; it is
    * always null for "save".
    */
   onSave: (
     body: CreatePollBody,
     then: "save" | "open",
-    closedAt: string | null,
+    closing: PollClosing | null,
   ) => void;
   onCancel: () => void;
 };
@@ -103,7 +107,7 @@ export function PollEditor({
   const submitAs = (then: "save" | "open") =>
     handleSubmit((values) => {
       // Only "Open now" uses the closing time; a draft is saved without one.
-      let closedAt: string | null = null;
+      let closing: PollClosing | null = null;
       if (then === "open") {
         // Checked against the clock now: a time that was fine when typed may have passed.
         const resolved = resolveAutoClose(autoClose, context.timeZone);
@@ -111,11 +115,11 @@ export function PollEditor({
           setAutoCloseError(resolved.error);
           return;
         }
-        closedAt = resolved.closedAt;
+        closing = resolved.closing;
       }
       setAutoCloseError(null);
       setSent(then);
-      onSave(toPollBody(values), then, closedAt);
+      onSave(toPollBody(values), then, closing);
     });
   const optionsError = errors.options?.root?.message ?? errors.options?.message;
   const votes = poll?.results?.options.map((row) => row.votes);

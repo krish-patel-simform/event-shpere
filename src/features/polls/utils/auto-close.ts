@@ -2,10 +2,12 @@ import {
   toZonedLocalInput,
   zonedLocalToDate,
 } from "@/src/core/format/zoned-local";
+import type { PollClosing } from "../schemas/poll.schemas";
 
-// "Close automatically": what the person picks when they open a poll, and the closing time it
-// turns into (the `closedAt` of POST /polls/:id/open). The server checks the same rule (the time
-// must be after now) and has the last word; this only stops the request before it is sent.
+// "Close automatically": what the person picks when they open a poll, and what it turns into in
+// POST /polls/:id/open: a preset is sent as a LENGTH (`closesInMinutes`, the server adds it to its
+// own clock, so a wrong device clock cannot make it past), a typed time as `closedAt`. The server
+// checks that a typed time is after now and has the last word; this only stops the request early.
 
 export const AUTO_CLOSE_CHOICES = [
   { value: "never", label: "Never, I will close it myself" },
@@ -42,30 +44,31 @@ export function earliestClosingInput(now: Date, timeZone: string): string {
 }
 
 /**
- * The closing time (an ISO string, UTC) a choice means at `now`, or the reason it has none.
- * "Never" is a valid answer with no time. A preset counts from `now`, so it is always in the
- * future; a typed time is checked against `now`, because it can have passed while the form was
- * open.
+ * What a choice means when the poll opens, or the reason it has none. "Never" is a valid answer
+ * with no closing. A preset is only a length (no clock is read here, so it is never in the past);
+ * a typed time is checked against `now`, because it can have passed while the form was open.
  */
 export function resolveAutoClose(
   value: AutoCloseValue,
   timeZone: string,
   now: Date = new Date(),
-): { closedAt: string | null; error: string | null } {
-  if (value.choice === "never") return { closedAt: null, error: null };
+): { closing: PollClosing | null; error: string | null } {
+  if (value.choice === "never") return { closing: null, error: null };
 
   if (value.choice !== "custom") {
-    const closesAt = new Date(now.getTime() + Number(value.choice) * 60_000);
-    return { closedAt: closesAt.toISOString(), error: null };
+    return {
+      closing: { closesInMinutes: Number(value.choice) },
+      error: null,
+    };
   }
 
   if (value.at.trim() === "") {
-    return { closedAt: null, error: CLOSING_TIME_REQUIRED };
+    return { closing: null, error: CLOSING_TIME_REQUIRED };
   }
   const closesAt = zonedLocalToDate(value.at, timeZone);
-  if (!closesAt) return { closedAt: null, error: CLOSING_TIME_INVALID };
+  if (!closesAt) return { closing: null, error: CLOSING_TIME_INVALID };
   if (closesAt.getTime() <= now.getTime()) {
-    return { closedAt: null, error: CLOSING_TIME_PAST };
+    return { closing: null, error: CLOSING_TIME_PAST };
   }
-  return { closedAt: closesAt.toISOString(), error: null };
+  return { closing: { closedAt: closesAt.toISOString() }, error: null };
 }
