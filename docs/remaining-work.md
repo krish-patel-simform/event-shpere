@@ -26,7 +26,7 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 | Payments (done)           | PaymentIntent + Payment Element checkout (no hosted Checkout page) with a 15-minute seat hold, verified webhook, the full refund flow (user cancel, organizer cancel, refund webhook), saved cards, payout accounts, payment history and receipts. Earnings and platform revenue are UI, partly on sample data, with partly built APIs. |
 | Agenda (done)             | `agenda_items` API, My agenda and Build your agenda wired to it, drag and drop inside a clash group with keyboard and screen-reader support (AGD-4 for the agenda), a real `.ics`.                                                                                                                                                      |
 | Google Calendar (BONUS-3) | connect, sync, remove synced events, disconnect; a Google event is deleted when a session leaves the agenda or a seat or ticket is cancelled; public `/privacy` and `/terms`. Real-Google run-through still open (section 5).                                                                                                           |
-| Polls (built)             | draft, edit, open, close, delete, vote, remove vote, results (bar, pie, donut), live updates over SSE (Redis change counters), session Polls tab, attendee `/live-polls`. Overview pages are Static. Leftovers in section 5.                                                                                                            |
+| Polls (built)             | draft, edit, open, close, delete, vote, remove vote, results (bar, pie, donut), live updates over SSE (Redis change counters), session Polls tab, attendee `/live-polls`, overview pages for organizer, admin and speaker (`GET /api/polls/overview`). Leftovers in section 5.                                                          |
 | Payout schedule (PAY-1)   | organizer and admin can read and change their Stripe payout interval from the earnings and revenue screens (new `PLATFORM_PAYOUT_SCHEDULE_MANAGE` permission for admins; re-run `pnpm db:seed` on an existing database).                                                                                                                |
 
 ## 2. Suggested order (and why)
@@ -441,8 +441,9 @@ closed answers 409 `POLL_NOT_OPEN`. No cron is involved (the project's cron runs
 
 - [ ] **Apply migration `0024_odd_loki.sql`** (`pnpm db:migrate`) before trying auto-close: the
       new CHECK allows an open poll with a `closed_at`, and the old unique index is dropped there.
-- [ ] The overview pages (`LiveNowStrip`, `PollsOverview`, sample data) still show "one open poll
-      per session". Revisit when they get their real API.
+- [ ] The overview pages (`LiveNowStrip`, `PollsOverview`) show "one open poll per session" (the
+      most recently opened), although a session may have several open at once. The API now exists:
+      decide whether to list them all.
 - [ ] Extending or removing the closing time of an open poll is not possible (an open poll only
       edits `showResults`); decide if it is needed.
 
@@ -460,9 +461,12 @@ What is left (from the 2026-12-07 review; the number is the review finding):
 - [ ] **Client report of a failing stream (#6, second half).** `onerror` on the `EventSource` and a
       Sentry report once a client reporter exists (MON-\*; today only the server `reportFailure`
       stub exists).
-- [ ] **Overview pages** (`/speaker`, `/organizer/polls`, `/admin/polls`): `PollsOverview` runs on
-      `polls-overview.sample.ts` under a Static badge; it needs routes that answer events → sessions
-      with poll counts, votes and reach, scoped by role. ORG-4 becomes Done after this.
+- [x] **Overview pages** (`/speaker/polls`, `/organizer/polls`, `/admin/polls`): wired 2026-12-14 to
+      one route, `GET /api/polls/overview`, scoped by the caller's permission (see
+      `polls-progress.md`). The sample data is deleted. **Still to do:** run it against a real
+      Postgres by hand (the new SQL was never run there: the tests fake the repository), and
+      decide whether the speaker's page should also list each poll (the design does; today it is
+      counts only). ORG-4 can move to Done after the by-hand check.
 - [ ] **Decide `max_choices` (POLL-4 "allowed option limits").** Today the server enforces 2 to 6
       options and a multiple-choice voter may pick 1 to all of them. If the requirement means "at most
       N choices per voter", add a nullable `max_choices` column with a CHECK and move POLL-4 back to
