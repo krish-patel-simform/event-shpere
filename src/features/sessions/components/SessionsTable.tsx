@@ -166,7 +166,7 @@ export function SessionsTable({
 }
 
 /** A dash for "nothing here", with a text a screen reader can read. */
-function Dash() {
+export function Dash() {
   return (
     <>
       <span aria-hidden="true" className="text-muted">
@@ -178,7 +178,7 @@ function Dash() {
 }
 
 /** The day and the time, in the event's own zone (the zone is named, so nobody has to guess). */
-function When({ session }: { session: MySessionDto }) {
+export function When({ session }: { session: MySessionDto }) {
   const day = sessionDay(session, session.event.timezone);
   const times = sessionTimes(session, session.event.timezone);
   if (!day || !times) {
@@ -196,7 +196,7 @@ function When({ session }: { session: MySessionDto }) {
  * Seats taken with a bar (and the numbers: the bar is never the only signal). A session with no
  * hall (online) has no seat limit, so it shows the count without a bar.
  */
-function Demand({ session }: { session: MySessionDto }) {
+export function Demand({ session }: { session: MySessionDto }) {
   const { registered, capacity } = session.registrations;
   if (capacity === null) {
     return <>{formatCount(registered)} booked</>;

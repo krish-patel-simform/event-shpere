@@ -36,7 +36,7 @@ export const REGISTRATION_TREND_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 /** Picks fields one by one, so no column added to a table later leaves by accident. */
-function toMySessionDto(row: MySessionRow): MySessionDto {
+export function toMySessionDto(row: MySessionRow): MySessionDto {
   return {
     id: row.id,
     title: row.title,

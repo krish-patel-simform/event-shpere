@@ -4,6 +4,10 @@ import {
 } from "../../../../core/api-client/base-api.service";
 import { SESSION_COVER_FORM_FIELD } from "../../constants";
 import {
+  adminSessionsMetaSchema,
+  adminSessionsResponseSchema,
+} from "../../schemas/admin-sessions.schemas";
+import {
   mySessionDetailSchema,
   mySessionsMetaSchema,
   mySessionsResponseSchema,
@@ -83,6 +87,48 @@ describe("sessionApiService", () => {
       { method: "GET", url: "/me/speaker-sessions", params: {} },
       mySessionsResponseSchema,
       mySessionsMetaSchema,
+    );
+  });
+
+  it("listAll reads every session for the admin with the query string and parses the page", () => {
+    sessionApiService.listAll({
+      status: "draft",
+      search: "next",
+      eventId,
+      organizerId: "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+      mode: "online",
+      type: "workshop",
+      page: 2,
+      pageSize: 10,
+    });
+
+    expect(apiRequestPage).toHaveBeenCalledWith(
+      {
+        method: "GET",
+        url: "/admin/sessions",
+        params: {
+          status: "draft",
+          search: "next",
+          eventId,
+          organizerId: "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+          mode: "online",
+          type: "workshop",
+          page: 2,
+          pageSize: 10,
+        },
+      },
+      adminSessionsResponseSchema,
+      adminSessionsMetaSchema,
+    );
+  });
+
+  it("listAll sends no query at all when none is given", () => {
+    sessionApiService.listAll();
+
+    expect(apiRequestPage).toHaveBeenCalledWith(
+      { method: "GET", url: "/admin/sessions", params: {} },
+      adminSessionsResponseSchema,
+      adminSessionsMetaSchema,
     );
   });
 

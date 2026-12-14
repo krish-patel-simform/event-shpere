@@ -8,6 +8,13 @@ import {
 import { fileUploadRequest } from "../../../core/api-client/file-upload";
 import { SESSION_COVER_FORM_FIELD } from "../constants";
 import {
+  adminSessionsMetaSchema,
+  adminSessionsResponseSchema,
+  type AdminSessionDto,
+  type AdminSessionsMeta,
+  type ListAdminSessionsRequest,
+} from "../schemas/admin-sessions.schemas";
+import {
   mySessionDetailSchema,
   mySessionsMetaSchema,
   mySessionsResponseSchema,
@@ -61,6 +68,21 @@ export const sessionApiService = {
       { method: "GET", url: "/me/speaker-sessions", params: query },
       mySessionsResponseSchema,
       mySessionsMetaSchema,
+    );
+  },
+
+  /**
+   * One page of every session of every event, for the admin's "Manage sessions", by that page's
+   * controls (tab, search, event, organizer, format, type, page). `meta` also carries the count of
+   * every tab. Read-only. 403 for anyone who is not an admin.
+   */
+  listAll(
+    query: ListAdminSessionsRequest = {},
+  ): Promise<{ items: AdminSessionDto[]; meta: AdminSessionsMeta }> {
+    return apiRequestPage(
+      { method: "GET", url: "/admin/sessions", params: query },
+      adminSessionsResponseSchema,
+      adminSessionsMetaSchema,
     );
   },
 
