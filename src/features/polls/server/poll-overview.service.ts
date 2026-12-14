@@ -14,7 +14,6 @@ import type {
   OverviewStatus,
   PollOverviewMeta,
 } from "../schemas/polls-overview.schemas";
-import { pollChangeSignal, type PollChangeSignal } from "./poll-change-signal";
 import {
   pollOverviewRepository,
   type OverviewEventRow,
@@ -22,7 +21,6 @@ import {
   type OverviewSessionRow,
   type PollOverviewRepository,
 } from "./poll-overview.repository";
-import { pollRepository, type PollRepository } from "./poll.repository";
 
 export type PollOverviewActor = Pick<
   CurrentUser,
@@ -31,12 +29,8 @@ export type PollOverviewActor = Pick<
 
 export type PollOverviewServiceDeps = {
   repository: Pick<PollOverviewRepository, "listOverview">;
-  /** Closes the polls whose planned closing time has come, so none is counted as open. */
-  pollRepository: Pick<PollRepository, "closeDue">;
   /** An organizer may manage polls only while an admin's approval stands. */
   organizerVerification: Pick<OrganizerService, "assertVerifiedOrganizer">;
-  /** Tells the live stream something changed; its calls never throw. */
-  changeSignal: Pick<PollChangeSignal, "bumpPoll">;
   now?: () => Date;
 };
 
@@ -136,13 +130,8 @@ export function createPollOverviewService(deps: PollOverviewServiceDeps) {
       const scope = await resolveScope(actor);
       const at = now();
 
-      // The figures count polls by status in SQL, so a poll that is due must be closed first or it
-      // would still be counted as open. Every session at once: it is one statement.
-      const closed = await deps.pollRepository.closeDue(at);
-      await Promise.all(
-        closed.map((row) => deps.changeSignal.bumpPoll(row.id)),
-      );
-
+      // Reading writes nothing: the repository counts a poll past its planned closing time as
+      // closed at `at`, so no poll is closed (and no live signal sent) from this GET.
       const { page, pageSize } = query;
       const { events, total, counts, totals, eventOptions } =
         await deps.repository.listOverview({
@@ -169,7 +158,5 @@ export type PollOverviewService = ReturnType<typeof createPollOverviewService>;
 
 export const pollOverviewService = createPollOverviewService({
   repository: pollOverviewRepository,
-  pollRepository,
   organizerVerification: organizerService,
-  changeSignal: pollChangeSignal,
 });

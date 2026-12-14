@@ -8,7 +8,9 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
   lte,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -83,84 +85,123 @@ export type OverviewEventRow = {
   sessions: OverviewSessionRow[];
 };
 
-// The numbers per session, worked out once and joined to the sessions. Each one is one grouped
-// scan, so the cost does not grow with the number of sessions listed.
-const pollAgg = db
-  .select({
-    sessionId: pollsTable.sessionId,
-    openPolls:
-      sql<number>`(count(*) filter (where ${pollsTable.status} = 'open'))::int`.as(
+/**
+ * A poll that takes votes at `at`: open, and its planned closing time (if any) has not come.
+ * The overview works this out in SQL instead of closing the due polls first, so reading it
+ * writes nothing (a GET must be safe). The `closed_at <= at` rows are closed by the poll
+ * service's own paths.
+ */
+const isOpenAt = (at: Date) =>
+  and(
+    eq(pollsTable.status, "open"),
+    or(isNull(pollsTable.closedAt), gt(pollsTable.closedAt, at)),
+  );
+/** Closed by hand, or still marked open although its planned closing time has come. */
+const isClosedAt = (at: Date) =>
+  or(
+    eq(pollsTable.status, "closed"),
+    and(eq(pollsTable.status, "open"), lte(pollsTable.closedAt, at)),
+  );
+
+/**
+ * The numbers per session, as grouped scans joined to the sessions. Each scan is limited to the
+ * sessions in reach (`reach` is the same condition the list uses), so the cost follows what the
+ * caller may see, not the size of the polls, votes and registrations tables.
+ */
+function buildAggregates(at: Date, reach: SQL | undefined) {
+  // The ids of the sessions in reach, as a subquery each scan filters by.
+  const sessionIdsInReach = () =>
+    db
+      .select({ id: sessionsTable.id })
+      .from(sessionsTable)
+      .innerJoin(eventsTable, eq(eventsTable.id, sessionsTable.eventId))
+      .where(reach);
+
+  const pollAgg = db
+    .select({
+      sessionId: pollsTable.sessionId,
+      openPolls: sql<number>`(count(*) filter (where ${isOpenAt(at)}))::int`.as(
         "open_polls",
       ),
-    closedPolls:
-      sql<number>`(count(*) filter (where ${pollsTable.status} = 'closed'))::int`.as(
-        "closed_polls",
-      ),
-    draftPolls:
-      sql<number>`(count(*) filter (where ${pollsTable.status} = 'draft'))::int`.as(
-        "draft_polls",
-      ),
-  })
-  .from(pollsTable)
-  .groupBy(pollsTable.sessionId)
-  .as("poll_agg");
+      closedPolls:
+        sql<number>`(count(*) filter (where ${isClosedAt(at)}))::int`.as(
+          "closed_polls",
+        ),
+      draftPolls:
+        sql<number>`(count(*) filter (where ${pollsTable.status} = 'draft'))::int`.as(
+          "draft_polls",
+        ),
+    })
+    .from(pollsTable)
+    .where(inArray(pollsTable.sessionId, sessionIdsInReach()))
+    .groupBy(pollsTable.sessionId)
+    .as("poll_agg");
 
-const voteAgg = db
-  .select({
-    sessionId: pollsTable.sessionId,
-    // One per person per poll (a multiple-choice voter has several rows in one poll).
-    votes:
-      sql<number>`count(distinct (${pollVotesTable.pollId}, ${pollVotesTable.userId}))::int`.as(
-        "vote_count",
+  const voteAgg = db
+    .select({
+      sessionId: pollsTable.sessionId,
+      // One per person per poll (a multiple-choice voter has several rows in one poll).
+      votes:
+        sql<number>`count(distinct (${pollVotesTable.pollId}, ${pollVotesTable.userId}))::int`.as(
+          "vote_count",
+        ),
+      voters: sql<number>`count(distinct ${pollVotesTable.userId})::int`.as(
+        "voter_count",
       ),
-    voters: sql<number>`count(distinct ${pollVotesTable.userId})::int`.as(
-      "voter_count",
-    ),
-  })
-  .from(pollVotesTable)
-  .innerJoin(pollsTable, eq(pollsTable.id, pollVotesTable.pollId))
-  .groupBy(pollsTable.sessionId)
-  .as("vote_agg");
+    })
+    .from(pollVotesTable)
+    .innerJoin(pollsTable, eq(pollsTable.id, pollVotesTable.pollId))
+    .where(inArray(pollsTable.sessionId, sessionIdsInReach()))
+    .groupBy(pollsTable.sessionId)
+    .as("vote_agg");
 
-const seatAgg = db
-  .select({
-    sessionId: sessionRegistrationsTable.sessionId,
-    seats: sql<number>`count(*)::int`.as("seat_count"),
-  })
-  .from(sessionRegistrationsTable)
-  .where(eq(sessionRegistrationsTable.status, "registered"))
-  .groupBy(sessionRegistrationsTable.sessionId)
-  .as("seat_agg");
+  const seatAgg = db
+    .select({
+      sessionId: sessionRegistrationsTable.sessionId,
+      seats: sql<number>`count(*)::int`.as("seat_count"),
+    })
+    .from(sessionRegistrationsTable)
+    .where(
+      and(
+        eq(sessionRegistrationsTable.status, "registered"),
+        inArray(sessionRegistrationsTable.sessionId, sessionIdsInReach()),
+      ),
+    )
+    .groupBy(sessionRegistrationsTable.sessionId)
+    .as("seat_agg");
 
-// A session with no poll (or no vote, or no seat) has no row in an aggregate: it counts as zero.
-const openN = sql`coalesce(${pollAgg.openPolls}, 0)`;
-const closedN = sql`coalesce(${pollAgg.closedPolls}, 0)`;
-const draftN = sql`coalesce(${pollAgg.draftPolls}, 0)`;
-const pollsN = sql`(${openN} + ${closedN} + ${draftN})`;
-const votesN = sql`coalesce(${voteAgg.votes}, 0)`;
-const votersN = sql`coalesce(${voteAgg.voters}, 0)`;
-const seatsN = sql`coalesce(${seatAgg.seats}, 0)`;
+  // A session with no poll (or no vote, or no seat) has no row in an aggregate: it counts as zero.
+  const openN = sql`coalesce(${pollAgg.openPolls}, 0)`;
+  const closedN = sql`coalesce(${pollAgg.closedPolls}, 0)`;
+  const draftN = sql`coalesce(${pollAgg.draftPolls}, 0)`;
+  return {
+    pollAgg,
+    voteAgg,
+    seatAgg,
+    openN,
+    closedN,
+    draftN,
+    pollsN: sql`(${openN} + ${closedN} + ${draftN})`,
+    votesN: sql`coalesce(${voteAgg.votes}, 0)`,
+    votersN: sql`coalesce(${voteAgg.voters}, 0)`,
+    seatsN: sql`coalesce(${seatAgg.seats}, 0)`,
+  };
+}
 
 /** The session is running at `at`. The moment is a parameter, so the service and the SQL agree on it. */
 const liveAt = (at: Date) =>
   and(lte(sessionsTable.startAt, at), gt(sessionsTable.endAt, at));
 const upcomingAt = (at: Date) => gt(sessionsTable.startAt, at);
 /**
- * The session has at least one CLOSED poll: closed by hand, or its planned closing time came
- * (the service closes those first, so a poll past its time is already `closed` here). This is
- * about the poll, not the session's time: a running session can have a closed poll.
+ * The session has at least one CLOSED poll: closed by hand, or its planned closing time came.
+ * This is about the poll, not the session's time: a running session can have a closed poll.
  */
-const hasClosedPoll = () =>
+const hasClosedPoll = (at: Date) =>
   exists(
     db
       .select({ one: sql`1` })
       .from(pollsTable)
-      .where(
-        and(
-          eq(pollsTable.sessionId, sessionsTable.id),
-          eq(pollsTable.status, "closed"),
-        ),
-      ),
+      .where(and(eq(pollsTable.sessionId, sessionsTable.id), isClosedAt(at))),
   );
 
 function statusCondition(
@@ -175,7 +216,7 @@ function statusCondition(
     case "upcoming":
       return upcomingAt(at);
     case "closed":
-      return hasClosedPoll();
+      return hasClosedPoll(at);
   }
 }
 
@@ -273,6 +314,18 @@ export const pollOverviewRepository = {
     // What the page lists, and what the figures cover (every status, so the tabs add up).
     const reach = inReach(scope, filters);
     const matches = and(reach, statusCondition(params.status, at));
+    const {
+      pollAgg,
+      voteAgg,
+      seatAgg,
+      openN,
+      closedN,
+      draftN,
+      pollsN,
+      votesN,
+      votersN,
+      seatsN,
+    } = buildAggregates(at, reach);
 
     // Where an event stands: 0 = a session running, 1 = only upcoming, 2 = all over.
     const sessionRank = sql`case
@@ -315,7 +368,7 @@ export const pollOverviewRepository = {
             all: sql<number>`count(*)::int`,
             live: sql<number>`(count(*) filter (where ${liveAt(at)}))::int`,
             upcoming: sql<number>`(count(*) filter (where ${upcomingAt(at)}))::int`,
-            closed: sql<number>`(count(*) filter (where ${hasClosedPoll()}))::int`,
+            closed: sql<number>`(count(*) filter (where ${hasClosedPoll(at)}))::int`,
           })
           .from(sessionsTable)
           .innerJoin(eventsTable, eq(eventsTable.id, sessionsTable.eventId))
@@ -470,10 +523,7 @@ export const pollOverviewRepository = {
               })
               .from(pollsTable)
               .where(
-                and(
-                  eq(pollsTable.status, "open"),
-                  inArray(pollsTable.sessionId, sessionIds),
-                ),
+                and(isOpenAt(at), inArray(pollsTable.sessionId, sessionIds)),
               )
               // The most recently opened first: a session shows one open poll.
               .orderBy(desc(pollsTable.openedAt), asc(pollsTable.id)),

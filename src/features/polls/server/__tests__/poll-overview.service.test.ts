@@ -12,9 +12,7 @@ import {
 jest.mock("../poll-overview.repository", () => ({
   pollOverviewRepository: {},
 }));
-jest.mock("../poll.repository", () => ({ pollRepository: {} }));
 jest.mock("../../../organizer/server", () => ({ organizerService: {} }));
-jest.mock("../poll-change-signal", () => ({ pollChangeSignal: {} }));
 
 const NOW = new Date("2026-12-03T05:00:00Z");
 const ORGANIZER_PROFILE = "44444444-4444-4444-8444-444444444444";
@@ -98,25 +96,15 @@ function setup(events: OverviewEventRow[] = [eventRow()]) {
       eventOptions,
     }),
   };
-  const pollRepository = { closeDue: jest.fn().mockResolvedValue([]) };
   const organizerVerification = {
     assertVerifiedOrganizer: jest.fn().mockResolvedValue(ORGANIZER_PROFILE),
   };
-  const changeSignal = { bumpPoll: jest.fn().mockResolvedValue(undefined) };
   const service = createPollOverviewService({
     repository,
-    pollRepository,
     organizerVerification,
-    changeSignal,
     now: () => NOW,
   });
-  return {
-    service,
-    repository,
-    pollRepository,
-    organizerVerification,
-    changeSignal,
-  };
+  return { service, repository, organizerVerification };
 }
 
 describe("pollOverviewService.listOverview: who sees which sessions", () => {
@@ -196,14 +184,12 @@ describe("pollOverviewService.listOverview: who sees which sessions", () => {
   });
 
   it("refuses someone who manages no polls, and never reads", async () => {
-    const { service, repository, pollRepository } = setup();
+    const { service, repository } = setup();
 
     await expect(service.listOverview(defaults, plainUser)).rejects.toThrow(
       ForbiddenError,
     );
     expect(repository.listOverview).not.toHaveBeenCalled();
-    // Nobody who is refused causes a write.
-    expect(pollRepository.closeDue).not.toHaveBeenCalled();
   });
 });
 
@@ -254,19 +240,13 @@ describe("pollOverviewService.listOverview: the query", () => {
     });
   });
 
-  it("closes the polls whose time has come before counting, and tells the live stream", async () => {
-    const { service, pollRepository, changeSignal, repository } = setup();
-    pollRepository.closeDue.mockResolvedValue([
-      { id: POLL_ID, sessionId: SESSION_ID },
-    ]);
+  it("passes the moment to the repository, which works out what is open (a read writes nothing)", async () => {
+    const { service, repository } = setup();
 
     await service.listOverview(defaults, admin);
 
-    expect(pollRepository.closeDue).toHaveBeenCalledWith(NOW);
-    expect(changeSignal.bumpPoll).toHaveBeenCalledWith(POLL_ID);
-    // It runs first: the counts are taken after the due polls are closed.
-    expect(pollRepository.closeDue.mock.invocationCallOrder[0]).toBeLessThan(
-      repository.listOverview.mock.invocationCallOrder[0],
+    expect(repository.listOverview).toHaveBeenCalledWith(
+      expect.objectContaining({ at: NOW }),
     );
   });
 });
