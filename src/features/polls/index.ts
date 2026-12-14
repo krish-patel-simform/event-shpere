@@ -28,6 +28,22 @@ export {
   type MyPollStatus,
 } from "./schemas/my-polls.schemas";
 export {
+  listPollOverviewQuerySchema,
+  overviewEventSchema,
+  overviewSessionSchema,
+  overviewStatusFilters,
+  overviewStatuses,
+  pollOverviewMetaSchema,
+  pollOverviewResponseSchema,
+  type ListPollOverviewQuery,
+  type ListPollOverviewRequest,
+  type OverviewEventDto,
+  type OverviewSessionDto,
+  type OverviewStatusFilter,
+  type OverviewTotalsDto,
+  type PollOverviewMeta,
+} from "./schemas/polls-overview.schemas";
+export {
   castVoteBodySchema,
   createPollBodySchema,
   openPollBodySchema,
