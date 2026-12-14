@@ -15,6 +15,13 @@ import {
   type PollDetailDto,
 } from "../schemas/my-polls.schemas";
 import {
+  pollOverviewMetaSchema,
+  pollOverviewResponseSchema,
+  type ListPollOverviewRequest,
+  type OverviewEventDto,
+  type PollOverviewMeta,
+} from "../schemas/polls-overview.schemas";
+import {
   pollDtoSchema,
   pollListResponseSchema,
   type CreatePollRequest,
@@ -52,6 +59,22 @@ export const pollApiService = {
       { method: "GET", url: "/me/polls", params: query },
       myPollsResponseSchema,
       myPollsMetaSchema,
+    );
+  },
+
+  /**
+   * One page of EVENTS with their sessions and the poll figures of each, for whoever manages polls
+   * (the admin: every session, the organizer: their events', the speaker: their own). The server
+   * picks the sessions from the caller's permission. `meta` carries the tab counts, the figures
+   * of the top cards and the events for the Event select. 403 for someone who manages no polls.
+   */
+  getOverview(
+    query: ListPollOverviewRequest = {},
+  ): Promise<{ items: OverviewEventDto[]; meta: PollOverviewMeta }> {
+    return apiRequestPage(
+      { method: "GET", url: "/polls/overview", params: query },
+      pollOverviewResponseSchema,
+      pollOverviewMetaSchema,
     );
   },
 
