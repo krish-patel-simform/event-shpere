@@ -39,6 +39,22 @@ export {
   type UpcomingEventDto,
   type WeeklySignups,
 } from "./schemas/admin-dashboard.schemas";
+// The organizer dashboard's API contract: one schema per block, read by one route each.
+export {
+  ORGANIZER_DASHBOARD_CHART_DAYS,
+  ORGANIZER_DASHBOARD_EVENT_LIMIT,
+  dailyRegistrationsSchema,
+  organizerEventStatusSchema,
+  organizerKpisSchema,
+  organizerRegistrationsChartSchema,
+  organizerTopEventSchema,
+  organizerTopEventsResponseSchema,
+  type DailyRegistrations,
+  type OrganizerEventStatus,
+  type OrganizerKpisDto,
+  type OrganizerRegistrationsChartDto,
+  type OrganizerTopEventDto,
+} from "./schemas/organizer-dashboard.schemas";
 // Role home screens (static sample data for now; each takes its data as an optional prop).
 export { AttendeeHome } from "./components/attendee/AttendeeHome";
 export { SpeakerHome } from "./components/speaker/SpeakerHome";
