@@ -64,7 +64,7 @@ export function ProfileSettings({
       <div className="grid gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start">
         <nav
           aria-label="Settings sections"
-          className="flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-2 lg:sticky lg:top-4 lg:flex-col"
+          className="flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-2 lg:sticky lg:top-20 lg:flex-col"
         >
           {visibleSections.map((section) => (
             <a

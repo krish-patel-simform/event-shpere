@@ -100,7 +100,7 @@ function SessionPage({ session }: { session: PublicSessionDetailDto }) {
           <PublicSessionSpeakers speakers={session.speakers} />
         </div>
 
-        <div className="min-w-0 flex-[1_1_20rem] space-y-6 lg:sticky lg:top-6">
+        <div className="min-w-0 flex-[1_1_20rem] space-y-6 lg:sticky lg:top-20">
           <PublicSessionBooking session={session} />
           <PublicSessionDetails session={session} />
         </div>

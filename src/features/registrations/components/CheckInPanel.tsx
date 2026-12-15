@@ -185,7 +185,7 @@ export function CheckInPanel({
         </div>
 
         {/* WHAT is happening: sticky on a wide screen, first on a phone. */}
-        <div className="order-first lg:order-0 lg:sticky lg:top-4">
+        <div className="order-first lg:order-0 lg:sticky lg:top-20">
           <CheckInStatus
             entries={queue.entries}
             timezone={timezone}

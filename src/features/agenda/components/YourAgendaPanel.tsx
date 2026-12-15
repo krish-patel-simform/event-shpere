@@ -100,7 +100,7 @@ export function YourAgendaPanel({
       ref={setNodeRef}
       aria-label={`Your agenda, ${dayLabel}`}
       className={cn(
-        "overflow-hidden rounded-lg border bg-surface lg:sticky lg:top-4",
+        "overflow-hidden rounded-lg border bg-surface lg:sticky lg:top-20",
         isOver ? "border-brand ring-4 ring-brand/20" : "border-line",
       )}
     >

@@ -33,7 +33,7 @@ export function AgendaSidebar({
   return (
     <aside
       aria-label="Export, seats and offline use"
-      className="space-y-4 lg:sticky lg:top-4"
+      className="space-y-4 lg:sticky lg:top-20"
     >
       <Card title="Export your agenda">
         <div className="space-y-3">

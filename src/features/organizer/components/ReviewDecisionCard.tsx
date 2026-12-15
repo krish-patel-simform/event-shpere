@@ -55,7 +55,7 @@ export function ReviewDecisionCard({
   reconsiderError,
 }: ReviewDecisionCardProps) {
   return (
-    <Card title="Your decision" className="lg:sticky lg:top-4">
+    <Card title="Your decision" className="lg:sticky lg:top-20">
       {status === "pending" && (
         <div className="space-y-4">
           <div>
