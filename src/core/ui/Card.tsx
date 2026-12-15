@@ -10,6 +10,12 @@ type CardProps = {
   action?: ReactNode;
   /** No padding around the content, for a table that runs edge to edge. */
   flush?: boolean;
+  /**
+   * Stretch to the height of the row the card sits in, and let the content below the heading grow
+   * to fill the card (a flex column). For two cards side by side where one is taller: the shorter
+   * one would otherwise end early and leave an empty gap under it.
+   */
+  fill?: boolean;
   className?: string;
   children: ReactNode;
 };
@@ -20,6 +26,7 @@ export function Card({
   description,
   action,
   flush = false,
+  fill = false,
   className,
   children,
 }: CardProps) {
@@ -32,6 +39,7 @@ export function Card({
         // Only an edge-to-edge table needs its corners clipped. Clipping every card would cut
         // off a dropdown list that opens past the card's bottom edge.
         flush && "overflow-hidden",
+        fill && "flex h-full flex-col",
         className,
       )}
     >
@@ -46,7 +54,11 @@ export function Card({
           {action}
         </div>
       )}
-      <div className={flush ? undefined : "p-5"}>{children}</div>
+      <div
+        className={cn(!flush && "p-5", fill && "flex min-h-0 flex-1 flex-col")}
+      >
+        {children}
+      </div>
     </section>
   );
 }
