@@ -165,6 +165,8 @@ export function setupEventService() {
       completed: 0,
       cancelled: 0,
     }),
+    // No draft is waiting unless a test says so.
+    findNextDraft: jest.fn().mockResolvedValue(null),
     findManagedEvent: jest.fn().mockResolvedValue(managedRow),
     getOverviewExtras: jest.fn().mockResolvedValue(noExtras),
     findEventRecord: jest.fn().mockResolvedValue(eventRecord),

@@ -54,6 +54,7 @@ import type {
   EventTabCounts,
   ManagedEvent,
   MyEventListQuery,
+  PublishReadinessDto,
 } from "../schemas/event-manage.schemas";
 import type {
   PublicEventDetailDto,
@@ -98,6 +99,7 @@ export type EventServiceDeps = {
     | "setCmsEventId"
     | "listOwnEvents"
     | "countOwnEventsByTab"
+    | "findNextDraft"
     | "findManagedEvent"
     | "getOverviewExtras"
     | "findEventRecord"
@@ -686,6 +688,57 @@ export function createEventService(deps: EventServiceDeps) {
     async countOwnEvents(actor: EventActor): Promise<EventTabCounts> {
       const organizerId = await access.requireManager(actor);
       return repo.countOwnEventsByTab(organizerId, now());
+    },
+
+    /**
+     * "Ready to publish?" for the organizer's draft that is closest to launch (the one that starts
+     * soonest and has not ended), or null when no draft is waiting. It runs the SAME checklist the
+     * Publish action enforces (getPublishChecklist) on the same facts (venue, halls, the page
+     * content in the CMS, the sessions), so the answer never says "ready" for an event Publish
+     * would refuse. Whose drafts these are comes from the login: only an approved organizer, and
+     * only their own events (an admin has none, so an admin is refused).
+     *
+     * The halls and the CMS page are read together. If the CMS does not answer, the content item
+     * says it could not be checked and the event is not ready (an event is never published on a
+     * guess), but the answer still comes back: the dashboard must not break because the CMS is down.
+     */
+    async getNextDraftReadiness(
+      actor: EventActor,
+    ): Promise<PublishReadinessDto | null> {
+      const organizerId = await access.requireManager(actor);
+      if (!organizerId) throw new ForbiddenError();
+
+      const draft = await repo.findNextDraft(organizerId, now());
+      if (!draft) return null;
+
+      const [extras, content] = await Promise.all([
+        repo.getOverviewExtras(draft.id, draft.venueId),
+        loadContentFlags(draft.cmsEventId),
+      ]);
+      const checklist = getPublishChecklist({
+        eventId: draft.id,
+        hasVenue: draft.venueId !== null,
+        hallCount: extras.hallNames.length,
+        content,
+        sessions: {
+          total: draft.sessionsTotal,
+          scheduled: draft.sessionsScheduled,
+          cancelled: draft.sessionsCancelled,
+        },
+      });
+
+      return {
+        event: {
+          id: draft.id,
+          slug: draft.slug,
+          title: draft.title,
+          startAt: draft.startAt.toISOString(),
+          timezone: draft.timezone,
+        },
+        items: checklist.items,
+        summary: checklist.summary,
+        canPublish: checklist.canPublish,
+      };
     },
 
     /** One event with the figures its overview shows. Someone else's event is a 404. */
