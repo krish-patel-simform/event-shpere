@@ -43,7 +43,8 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 6. **Polls** (ORG-4, POLL-1 to 5): built, leftovers in section 5. Then **notifications,
    announcements and SSE** (NOTIF-1 to 7, ORG-3). They need registered attendees and produce the
    notifications.
-7. **Analytics dashboards** on real data (DASH-1 to 8, BE-6), replacing the sample files.
+7. **Analytics dashboards** on real data (DASH-1 to 8, BE-6), replacing the sample files. Admin and
+   organizer are built; the **speaker and user dashboards remain** (tracker in section 5).
 8. **Quality and delivery**: Sentry, error pages, PWA, tests, CI and SonarCloud, Vercel deploy,
    API collection, test report, documentation.
 
@@ -181,8 +182,8 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 - [ ] **User profile page**: "Last active" and Change role (`USER_ROLE_MANAGE`, one role per user).
       The user decided on 2026-10-27 that this page shows the account only (no organizer or speaker
       data). Event registrations and an audit log are open: ask before adding them here.
-- [ ] **Role home dashboards**: the attendee and speaker homes are still sample data. They get real
-      data as registrations, sessions and analytics arrive.
+- [ ] **Speaker and user (attendee) dashboards**: still sample data, see the tracker in section 5
+      ("Dashboards: progress tracker").
 - [ ] **Organizer dashboard** (2026-12-15, feature `dashboard`): four live blocks, four requests
       sent together, each scoped to the signed-in organizer from the login (never an id in the URL),
       each with skeleton / error / retry: `GET /api/organizer/dashboard/kpis` (published, draft and
@@ -200,8 +201,11 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 - [x] **UI fixes (2026-12-15)**: side panels that stick while scrolling (agenda, check-in, event
       form, session form, profile settings, organizer review, public session) now stop below the
       sticky top bar (`lg:top-below-header`, `--app-header-height` in `globals.css`) instead of
-      sliding under it; a chart card next to a taller card now stretches to its height (`Card`
-      `fill`) instead of leaving a gap, on the organizer and the admin dashboards.
+      sliding under it (plain `lg:top-20`, the top bar is `h-16`; a custom CSS utility was tried
+      first and dropped because the dev server never recompiled it; `sticky-panels.test.ts` fails if a
+      panel is pinned too high); the top bar got the same side padding as the page (`sm:px-8`); a chart
+      card next to a taller card now stretches to its height (`Card` `fill`) instead of leaving a gap,
+      on the organizer and the admin dashboards.
 
 ## 5. Modules not started or partly started
 
@@ -521,11 +525,53 @@ What is left (from the 2026-12-07 review; the number is the review finding):
       poll announcements, organizer announcements, notification center UI and unread badge
       (`/notifications` is on sample data, and there are no notification routes).
 
-### Analytics dashboard (DASH-1 to 8, BE-6)
+### Dashboards: progress tracker (DASH-1 to 8, BE-6)
 
-- [ ] KPI, line, bar, pie and donut charts, date filter, interaction and refresh, built on SQL
-      aggregations scoped to the organizer's own events. `echarts` is installed; the dashboard
-      widgets are on sample data.
+Updated 2026-12-15. `/dashboard` picks the home by permission (`DashboardHome.tsx`, most powerful
+first: admin, organizer, speaker, attendee, else the organizer review screen). Every live home
+sends one request per block, all at once, each with skeleton / error / retry (React Query, one hook
+per file, no stale rows). Backend pattern: route → service (`Promise.all` for parallel counts) →
+repository, Zod on the response, DTOs, scoped by the login (never an id from the client).
+
+| Dashboard                                 | Status    | What is there                                                                                                                                            |
+| ----------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin                                     | Built     | KPIs (one request), approval queue (5, View link), upcoming events (5, live or upcoming), charts (sign-ups by week, events by status, accounts by role). |
+| Organizer                                 | Built     | KPIs (one request), registrations per day (14 days), My events (top 5 by registrations), Ready to publish? (real checklist).                             |
+| Speaker (`SPEAKER_MANAGE_OWN`)            | Remaining | `SpeakerHome` runs on `speaker-home.sample.ts`. No dashboard routes, schemas, services or hooks yet.                                                     |
+| User / attendee (`REGISTRATION_VIEW_OWN`) | Remaining | `AttendeeHome` runs on `attendee-home.sample.ts`. No dashboard routes, schemas, services or hooks yet.                                                   |
+
+Built and unit tested, **not yet run against a real database** (no Docker here): open `/dashboard`
+as the admin and as an organizer once and check the numbers. Last full run: 655 suites, all passing.
+
+- [ ] **User (attendee) dashboard** (`AttendeeHome.tsx`). Blocks and the data each one can use:
+  - KPI cards: upcoming events, sessions booked, polls voted (all from `registrations`, session
+    seats and `votes`, scoped to the signed-in user, one request with `Promise.all`).
+    **Sessions to rate** has no source (no ratings table): drop it or keep it switched off with a
+    Static badge.
+  - My events: the user's next registered events (reuse `GET /api/me/registrations`, or add a
+    small dashboard route that returns the next 3).
+  - My schedule: the user's next booked or agenda sessions (`agenda_items` and session seats).
+  - Rate a session: no ratings table, so it stays static or goes.
+  - Notifications card: waits for the notifications module (section 5), keep it Static until then.
+  - Become an organizer card: static call to action, nothing to wire.
+- [ ] **Speaker dashboard** (`SpeakerHome.tsx`). Blocks and the data each one can use:
+  - KPI cards: sessions assigned (through `session_speakers`), registrations across those
+    sessions, next session (text card). **Average rating** has no source (no ratings table).
+  - Registrations trend: per day or week, over the speaker's own sessions only (ownership from the
+    speaker profile of the login, never from the request).
+  - My sessions: the speaker's upcoming sessions with seats booked (same join as the speaker page
+    "Sessions" API; decide whether to reuse it).
+  - To do: needs a rule (for example "session content missing in the CMS"); otherwise static.
+  - Feedback: needs ratings or comments, so static until that exists.
+  - Notifications card: static until the notifications module exists.
+- Do both the same way as the organizer one: schemas, repository (tests on the generated SQL),
+  service, routes with route tests, hooks, per-block components, then delete the `*.sample.ts` file
+  and its types. Ask before choosing a permission for the routes (`ANALYTICS_VIEW_*` is for
+  organizers and admins).
+- [ ] **Left over from the spec, not built**: a date filter on the organizer dashboard (DASH-6;
+      the KPI API takes `periodDays` for the admin, the organizer one is fixed), pie and donut on the
+      organizer dashboard (the admin one has them), and a Refresh button (DASH-7). Quick actions on
+      the event overview link to analytics (section 3D).
 
 ### PWA (PWA-1 to 5)
 
