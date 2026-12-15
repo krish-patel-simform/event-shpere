@@ -1,11 +1,21 @@
 import Link from "next/link";
-import { Badge, buttonStyles, Card, cn } from "@/src/core/ui";
 import { formatCount } from "@/src/core/format/format-number";
+import { formatEventDates } from "@/src/core/format/format-zoned";
+import {
+  Alert,
+  Badge,
+  Button,
+  buttonStyles,
+  Card,
+  cn,
+  ListSkeleton,
+} from "@/src/core/ui";
+import { eventHref, EVENT_ROUTES } from "@/src/features/events";
+import { formatMoney } from "@/src/features/payments";
 import type {
-  OrganizerEvent,
   OrganizerEventStatus,
-} from "../../types/organizer-home";
-import { formatDateRange, formatPrice } from "../../utils/home-format";
+  OrganizerTopEventDto,
+} from "../../schemas/organizer-dashboard.schemas";
 import { EmptyState } from "../EmptyState";
 import { ProgressBar } from "../ProgressBar";
 
@@ -19,30 +29,43 @@ const STATUSES: Record<
 > = {
   published: { label: "Published", tone: "success", action: "Manage" },
   draft: { label: "Draft", tone: "neutral", action: "Continue" },
-  completed: { label: "Completed", tone: "brand", action: "Analytics" },
+  completed: { label: "Completed", tone: "brand", action: "View" },
   cancelled: { label: "Cancelled", tone: "danger", action: "View" },
 };
 
 /** A bar turns amber from this share of the seats. */
 const ALMOST_FULL = 0.9;
 
-function RegistrationsCell({ event }: { event: OrganizerEvent }) {
-  const { registrations } = event;
-  if (registrations.kind === "text") {
-    return <span className="text-muted">{registrations.text}</span>;
+/** What the Registrations column says, by what the event is. */
+function RegistrationsCell({ event }: { event: OrganizerTopEventDto }) {
+  // A draft is not open for registration; a cancelled event no longer takes any.
+  if (event.status === "draft") {
+    return <span className="text-muted">Not open yet</span>;
   }
-  const almostFull =
-    registrations.registered / registrations.capacity >= ALMOST_FULL;
+  if (event.status === "cancelled") {
+    return <span className="text-muted">Cancelled</span>;
+  }
+  // Over, or with no seat limit: the count in words (there is no seat bar to fill).
+  if (event.status === "completed" || event.capacity === null) {
+    return (
+      <span>
+        {formatCount(event.registered)} registered
+        {event.status === "published" && (
+          <span className="text-muted"> · no limit</span>
+        )}
+      </span>
+    );
+  }
+  const almostFull = event.registered / event.capacity >= ALMOST_FULL;
 
   return (
     <div className="min-w-36">
       <p className="mb-1">
-        {formatCount(registrations.registered)} /{" "}
-        {formatCount(registrations.capacity)}
+        {formatCount(event.registered)} / {formatCount(event.capacity)}
       </p>
       <ProgressBar
-        value={registrations.registered}
-        max={registrations.capacity}
+        value={Math.min(event.registered, event.capacity)}
+        max={event.capacity}
         label={`Seats taken for ${event.title}`}
         tone={almostFull ? "warning" : "brand"}
       />
@@ -50,7 +73,7 @@ function RegistrationsCell({ event }: { event: OrganizerEvent }) {
   );
 }
 
-function EventRow({ event }: { event: OrganizerEvent }) {
+function EventRow({ event }: { event: OrganizerTopEventDto }) {
   const status = STATUSES[event.status];
 
   return (
@@ -65,8 +88,9 @@ function EventRow({ event }: { event: OrganizerEvent }) {
           {event.title}
         </p>
         <p className="text-muted">
-          {formatDateRange(event.startsAt, event.endsAt)} · {event.city} ·{" "}
-          {formatPrice(event.priceInr)}
+          {formatEventDates(event.startAt, event.endAt, event.timezone)} ·{" "}
+          {event.city ?? "No venue yet"} ·{" "}
+          {event.ticketPrice === 0 ? "Free" : formatMoney(event.ticketPrice)}
         </p>
       </td>
       <td className="px-4 py-3">
@@ -78,7 +102,7 @@ function EventRow({ event }: { event: OrganizerEvent }) {
       <td className="px-4 py-3">{event.sessionCount}</td>
       <td className="px-4 py-3 text-right">
         <Link
-          href={`/events/${event.slug}`}
+          href={eventHref(event.id)}
           aria-label={`${status.action} ${event.title}`}
           className={buttonStyles({ variant: "secondary" })}
         >
@@ -89,23 +113,57 @@ function EventRow({ event }: { event: OrganizerEvent }) {
   );
 }
 
-/** The organizer's events with their status, seats taken and a link to manage each. */
+type OrganizerEventsCardProps = {
+  events: readonly OrganizerTopEventDto[];
+  /** The first load is running: a skeleton shows instead of the rows. */
+  isLoading?: boolean;
+  /** The load failed: the message, with a retry. */
+  error?: string | null;
+  onRetry?: () => void;
+};
+
+/**
+ * The organizer's events with the most registrations (most first): status, seats taken and a link
+ * to manage each.
+ */
 export function OrganizerEventsCard({
   events,
-}: {
-  events: readonly OrganizerEvent[];
-}) {
+  isLoading = false,
+  error = null,
+  onRetry,
+}: OrganizerEventsCardProps) {
   return (
     <Card
       title="My events"
+      description="Most registrations first"
       flush
       action={
-        <Link href="/events" className="text-sm font-semibold text-link">
+        <Link
+          href={EVENT_ROUTES.list}
+          className="text-sm font-semibold text-link"
+        >
           View all
         </Link>
       }
     >
-      {events.length === 0 ? (
+      {isLoading ? (
+        <ListSkeleton
+          label="Loading your events"
+          rows={3}
+          cells={["h-5 w-1/3", "h-5 w-1/6", "h-5 w-1/5", "h-5 w-1/12"]}
+        />
+      ) : error ? (
+        <div className="p-5">
+          <Alert tone="error" title="We couldn't load your events">
+            {error}
+            {onRetry && (
+              <Button variant="secondary" onClick={onRetry} className="mt-3">
+                Try again
+              </Button>
+            )}
+          </Alert>
+        </div>
+      ) : events.length === 0 ? (
         <EmptyState>No events yet. Create your first event.</EmptyState>
       ) : (
         // Wide table: it scrolls inside the card on phones, not the whole page.

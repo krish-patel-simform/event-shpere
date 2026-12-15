@@ -60,6 +60,26 @@ jest.mock("../../api/admin-dashboard-api.service", () => ({
   },
 }));
 
+// The organizer home's live blocks call the organizer dashboard API: a stand-in answers them.
+jest.mock("../../api/organizer-dashboard-api.service", () => ({
+  organizerDashboardApiService: {
+    getKpis: jest.fn().mockResolvedValue({
+      publishedEvents: 2,
+      draftEvents: 1,
+      completedEvents: 1,
+      registrations: 1284,
+      registrationsThisWeek: 96,
+      seatsFilledPct: 68,
+    }),
+    getRegistrationsChart: jest.fn().mockResolvedValue({
+      days: [{ date: "2026-10-20", count: 5 }],
+      changePct: null,
+    }),
+    getPublishReadiness: jest.fn().mockResolvedValue(null),
+    getTopEvents: jest.fn().mockResolvedValue([]),
+  },
+}));
+
 const application: OrganizerApplication = {
   status: "pending",
   organisationName: "Acme Events Pvt Ltd",

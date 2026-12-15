@@ -1,5 +1,4 @@
 import type { AttendeeHomeData } from "../types/attendee-home";
-import type { OrganizerHomeData } from "../types/organizer-home";
 import type { SpeakerHomeData } from "../types/speaker-home";
 
 // A brand-new account on each role's home screen: every list empty, every number zero. For tests
@@ -38,20 +37,4 @@ export const EMPTY_SPEAKER_HOME: SpeakerHomeData = {
   todos: [],
   feedback: null,
   notifications: [],
-};
-
-export const EMPTY_ORGANIZER_HOME: OrganizerHomeData = {
-  kpis: {
-    publishedEvents: 0,
-    draftEvents: 0,
-    completedEvents: 0,
-    registrations: 0,
-    registrationsThisWeek: 0,
-    seatsFilledPct: 0,
-    averageSessionRating: null,
-  },
-  dailyRegistrations: { days: [], changePct: 0 },
-  readiness: null,
-  events: [],
-  attention: [],
 };
