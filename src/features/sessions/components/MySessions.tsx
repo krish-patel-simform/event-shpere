@@ -1,14 +1,11 @@
 "use client";
 
-import { Plus } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { useDebouncedValue } from "@/src/core/hooks/use-debounced-value";
 import { useLastDefined } from "@/src/core/hooks/use-last-defined";
 import { useNow } from "@/src/core/hooks/use-now";
-import { Alert, Button, buttonStyles, tabId, Tabs } from "@/src/core/ui";
+import { Alert, Button, tabId, Tabs } from "@/src/core/ui";
 import { useGetMySessions } from "../hooks/useGetMySessions";
-import { SESSION_ROUTES } from "../routes";
 import type { MySessionStatus } from "../schemas/my-sessions.schemas";
 import {
   DEFAULT_MY_SESSION_FILTERS,
@@ -84,13 +81,6 @@ export function MySessions() {
             Talks, workshops and panels you&apos;re presenting across events.
           </p>
         </div>
-        <Link
-          href={SESSION_ROUTES.create}
-          className={buttonStyles({ variant: "primary" })}
-        >
-          <Plus aria-hidden="true" className="size-4" />
-          Submit a session
-        </Link>
       </header>
 
       <Tabs

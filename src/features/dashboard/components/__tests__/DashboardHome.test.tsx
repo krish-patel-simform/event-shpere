@@ -80,6 +80,35 @@ jest.mock("../../api/organizer-dashboard-api.service", () => ({
   },
 }));
 
+// The speaker home's live blocks call the speaker dashboard API and the sessions API (its banner
+// and its sessions list): stand-ins answer them (no sessions, nothing to do).
+jest.mock("../../api/speaker-dashboard-api.service", () => ({
+  speakerDashboardApiService: {
+    getKpis: jest.fn().mockResolvedValue({
+      upcomingSessions: 0,
+      draftSessions: 0,
+      registrations: 0,
+      registrationsThisWeek: 0,
+    }),
+    getRegistrationsChart: jest.fn().mockResolvedValue({ days: [] }),
+    getTodos: jest.fn().mockResolvedValue([]),
+  },
+}));
+jest.mock("../../../sessions/api/session-api.service", () => ({
+  sessionApiService: {
+    listMine: jest.fn().mockResolvedValue({
+      items: [],
+      meta: {
+        page: 1,
+        pageSize: 5,
+        total: 0,
+        counts: { all: 0, scheduled: 0, draft: 0, cancelled: 0, past: 0 },
+        events: [],
+      },
+    }),
+  },
+}));
+
 const application: OrganizerApplication = {
   status: "pending",
   organisationName: "Acme Events Pvt Ltd",
@@ -161,7 +190,13 @@ describe("DashboardHome", () => {
 
     // The speaker home is picked before the attendee home, although they also have registrations.
     expect(
-      await screen.findByRole("region", { name: "Your sessions" }),
+      await screen.findByRole("region", { name: "Your upcoming sessions" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Welcome back, Neha",
+      }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "Organizer dashboard" }),

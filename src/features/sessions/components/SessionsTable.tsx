@@ -5,12 +5,11 @@ import {
   ActionMenu,
   Badge,
   Button,
-  buttonStyles,
   ClickableRow,
   cn,
   TablePagination,
 } from "@/src/core/ui";
-import { SESSION_ROUTES, sessionHref } from "../routes";
+import { sessionHref } from "../routes";
 import type { MySessionDto } from "../schemas/my-sessions.schemas";
 import { mySessionBadge, mySessionSubline } from "../utils/my-session-display";
 import {
@@ -59,12 +58,9 @@ export function SessionsTable({
     ) : (
       <div className="space-y-3 px-5 py-10 text-center">
         <p className="text-muted">You have no sessions yet.</p>
-        <Link
-          href={SESSION_ROUTES.create}
-          className={buttonStyles({ variant: "primary" })}
-        >
-          Submit your first session
-        </Link>
+        <p className="text-sm text-muted">
+          An organizer adds you to a session, and it shows up here.
+        </p>
       </div>
     );
   }

@@ -44,7 +44,7 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
    announcements and SSE** (NOTIF-1 to 7, ORG-3). They need registered attendees and produce the
    notifications.
 7. **Analytics dashboards** on real data (DASH-1 to 8, BE-6), replacing the sample files. Admin and
-   organizer are built; the **speaker and user dashboards remain** (tracker in section 5).
+   organizer and speaker are built; the **user (attendee) dashboard remains** (tracker in section 5).
 8. **Quality and delivery**: Sentry, error pages, PWA, tests, CI and SonarCloud, Vercel deploy,
    API collection, test report, documentation.
 
@@ -110,11 +110,12 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
       `attendees/page.tsx` still says "sample data" (fix it with the CSV work).
 - [ ] **Quick actions** on the event overview (send notification, manage polls, view analytics) are
       switched off (`EventContentCards.tsx`). They come with NOTIF-6, ORG-3, ORG-4 and DASH.
-- [ ] **Speaker "My sessions"** `/speaker/sessions`, its detail page and **submit a session**
-      `/speaker/sessions/new` use sample data (`MySessions.tsx`). The spec has organizers assigning
-      speakers, not speakers proposing sessions. Decide: wire "My sessions" to real data
-      (`GET /api/me/sessions` through `session_speakers`) and drop the submission call, or build
-      it. File upload for materials and the live console are shown as not available.
+- [x] **Speaker "My sessions"** `/speaker/sessions` and its detail page are wired to real data
+      (`GET /api/me/speaker-sessions` through `session_speakers`). The spec has organizers assigning
+      speakers, not speakers proposing sessions, so the **submit a session** page
+      (`/speaker/sessions/new`, its form, schema, sample data and tests) was deleted on 2026-12-15,
+      and My sessions has no create button. Still shown as not available: file upload for materials
+      and the live console.
 
 ### 3E. Venues and halls
 
@@ -182,8 +183,8 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 - [ ] **User profile page**: "Last active" and Change role (`USER_ROLE_MANAGE`, one role per user).
       The user decided on 2026-10-27 that this page shows the account only (no organizer or speaker
       data). Event registrations and an audit log are open: ask before adding them here.
-- [ ] **Speaker and user (attendee) dashboards**: still sample data, see the tracker in section 5
-      ("Dashboards: progress tracker").
+- [ ] **User (attendee) dashboard**: still sample data, see the tracker in section 5
+      ("Dashboards: progress tracker"). The speaker dashboard is built.
 - [ ] **Organizer dashboard** (2026-12-15, feature `dashboard`): four live blocks, four requests
       sent together, each scoped to the signed-in organizer from the login (never an id in the URL),
       each with skeleton / error / retry: `GET /api/organizer/dashboard/kpis` (published, draft and
@@ -527,21 +528,21 @@ What is left (from the 2026-12-07 review; the number is the review finding):
 
 ### Dashboards: progress tracker (DASH-1 to 8, BE-6)
 
-Updated 2026-12-15. `/dashboard` picks the home by permission (`DashboardHome.tsx`, most powerful
+Updated 2026-12-15 (speaker built). `/dashboard` picks the home by permission (`DashboardHome.tsx`, most powerful
 first: admin, organizer, speaker, attendee, else the organizer review screen). Every live home
 sends one request per block, all at once, each with skeleton / error / retry (React Query, one hook
 per file, no stale rows). Backend pattern: route → service (`Promise.all` for parallel counts) →
 repository, Zod on the response, DTOs, scoped by the login (never an id from the client).
 
-| Dashboard                                 | Status    | What is there                                                                                                                                            |
-| ----------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin                                     | Built     | KPIs (one request), approval queue (5, View link), upcoming events (5, live or upcoming), charts (sign-ups by week, events by status, accounts by role). |
-| Organizer                                 | Built     | KPIs (one request), registrations per day (14 days), My events (top 5 by registrations), Ready to publish? (real checklist).                             |
-| Speaker (`SPEAKER_MANAGE_OWN`)            | Remaining | `SpeakerHome` runs on `speaker-home.sample.ts`. No dashboard routes, schemas, services or hooks yet.                                                     |
-| User / attendee (`REGISTRATION_VIEW_OWN`) | Remaining | `AttendeeHome` runs on `attendee-home.sample.ts`. No dashboard routes, schemas, services or hooks yet.                                                   |
+| Dashboard                                 | Status    | What is there                                                                                                                                                                   |
+| ----------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin                                     | Built     | KPIs (one request), approval queue (5, View link), upcoming events (5, live or upcoming), charts (sign-ups by week, events by status, accounts by role).                        |
+| Organizer                                 | Built     | KPIs (one request), registrations per day (14 days), My events (top 5 by registrations), Ready to publish? (real checklist).                                                    |
+| Speaker (`SPEAKER_MANAGE_OWN`)            | Built     | KPIs (one request), registrations running total (14 days), to-dos (profile, polls), banner and upcoming sessions (`GET /api/me/speaker-sessions`). Static: average rating only. |
+| User / attendee (`REGISTRATION_VIEW_OWN`) | Remaining | `AttendeeHome` runs on `attendee-home.sample.ts`. No dashboard routes, schemas, services or hooks yet.                                                                          |
 
 Built and unit tested, **not yet run against a real database** (no Docker here): open `/dashboard`
-as the admin and as an organizer once and check the numbers. Last full run: 655 suites, all passing.
+as the admin, an organizer and a speaker once and check the numbers. Last full run: 675 suites, all passing.
 
 - [ ] **User (attendee) dashboard** (`AttendeeHome.tsx`). Blocks and the data each one can use:
   - KPI cards: upcoming events, sessions booked, polls voted (all from `registrations`, session
@@ -554,20 +555,19 @@ as the admin and as an organizer once and check the numbers. Last full run: 655 
   - Rate a session: no ratings table, so it stays static or goes.
   - Notifications card: waits for the notifications module (section 5), keep it Static until then.
   - Become an organizer card: static call to action, nothing to wire.
-- [ ] **Speaker dashboard** (`SpeakerHome.tsx`). Blocks and the data each one can use:
-  - KPI cards: sessions assigned (through `session_speakers`), registrations across those
-    sessions, next session (text card). **Average rating** has no source (no ratings table).
-  - Registrations trend: per day or week, over the speaker's own sessions only (ownership from the
-    speaker profile of the login, never from the request).
-  - My sessions: the speaker's upcoming sessions with seats booked (same join as the speaker page
-    "Sessions" API; decide whether to reuse it).
-  - To do: needs a rule (for example "session content missing in the CMS"); otherwise static.
-  - Feedback: needs ratings or comments, so static until that exists.
-  - Notifications card: static until the notifications module exists.
-- Do both the same way as the organizer one: schemas, repository (tests on the generated SQL),
-  service, routes with route tests, hooks, per-block components, then delete the `*.sample.ts` file
-  and its types. Ask before choosing a permission for the routes (`ANALYTICS_VIEW_*` is for
-  organizers and admins).
+- [x] **Speaker dashboard** (`SpeakerHome.tsx`): built 2026-12-15, no sample data left. Permission:
+      `SPEAKER_MANAGE_OWN` (the one "My sessions" uses). Routes `GET /api/speaker/dashboard/kpis`,
+      `/registrations-chart`, `/todos`; the banner and "Your upcoming sessions" share one call to
+      `GET /api/me/speaker-sessions?status=scheduled&pageSize=5`. Decisions: "Under review" is
+      gone (sessions are only draft, scheduled or cancelled); the chart is a running total per day
+      (UTC) drawn with ECharts (hover for the day, the total and the day's new bookings); to-dos
+      are worked out from real data (profile has no bio or photo, upcoming session with no poll),
+      nothing is stored, a CMS outage only hides the profile item. The Attendee feedback and Recent
+      updates cards were removed (no ratings table, no notifications module). Still **Static**:
+      only the Average rating KPI card (shows a dash).
+- Do the attendee one the same way as the organizer and speaker ones: schemas, repository (tests on
+  the generated SQL), service, routes with route tests, hooks, per-block components, then delete the
+  `*.sample.ts` file and its types. Ask before choosing a permission for the routes.
 - [ ] **Left over from the spec, not built**: a date filter on the organizer dashboard (DASH-6;
       the KPI API takes `periodDays` for the admin, the organizer one is fixed), pie and donut on the
       organizer dashboard (the admin one has them), and a Refresh button (DASH-7). Quick actions on

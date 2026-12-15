@@ -55,7 +55,22 @@ export {
   type OrganizerRegistrationsChartDto,
   type OrganizerTopEventDto,
 } from "./schemas/organizer-dashboard.schemas";
-// Role home screens (static sample data for now; each takes its data as an optional prop).
+// The speaker dashboard's API contract: one schema per block, read by one route each.
+export {
+  SPEAKER_DASHBOARD_CHART_DAYS,
+  SPEAKER_DASHBOARD_TODO_LIMIT,
+  speakerKpisSchema,
+  speakerRegistrationPointSchema,
+  speakerRegistrationsChartSchema,
+  speakerTodoSchema,
+  speakerTodosResponseSchema,
+  type SpeakerKpisDto,
+  type SpeakerRegistrationPoint,
+  type SpeakerRegistrationsChartDto,
+  type SpeakerTodoDto,
+} from "./schemas/speaker-dashboard.schemas";
+// Role home screens. The admin, organizer and speaker homes load their own data; the attendee home
+// still runs on sample data (an optional prop).
 export { AttendeeHome } from "./components/attendee/AttendeeHome";
 export { SpeakerHome } from "./components/speaker/SpeakerHome";
 export { OrganizerHome } from "./components/organizer/OrganizerHome";

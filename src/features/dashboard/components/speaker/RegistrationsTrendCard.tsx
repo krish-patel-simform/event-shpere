@@ -1,10 +1,33 @@
-import { Card } from "@/src/core/ui";
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback } from "react";
+import type { ChartPalette } from "@/src/core/charts/chart-palette";
 import { formatCount } from "@/src/core/format/format-number";
-import type { RegistrationTrend } from "../../types/speaker-home";
-import { formatDayMonth, percentOf } from "../../utils/home-format";
+import { Alert, Button, Card } from "@/src/core/ui";
+import type { SpeakerRegistrationsChartDto } from "../../schemas/speaker-dashboard.schemas";
+import { formatDayMonth } from "../../utils/home-format";
+import { buildRegistrationsTotalOption } from "../../utils/speaker-chart-options";
 import { EmptyState } from "../EmptyState";
 
-const CHART_HEIGHT = "h-40";
+const CHART_HEIGHT = "h-48";
+const TITLE = "Registrations across your sessions";
+
+function ChartSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading chart"
+      className={`${CHART_HEIGHT} animate-pulse rounded bg-surface-subtle motion-reduce:animate-none`}
+    />
+  );
+}
+
+// ECharts needs the DOM: loaded in the browser only, with a skeleton until it is ready.
+const EChart = dynamic(
+  () => import("@/src/core/charts/EChart").then((module) => module.EChart),
+  { ssr: false, loading: ChartSkeleton },
+);
 
 /** Midday UTC, so formatting the date in any time zone gives the same day. */
 const atNoon = (isoDate: string) => `${isoDate}T12:00:00Z`;
@@ -30,37 +53,82 @@ function Figure({
   );
 }
 
+type RegistrationsTrendCardProps = {
+  /** undefined until the first answer arrives. */
+  chart: SpeakerRegistrationsChartDto | undefined;
+  /** The first load is running: a skeleton shows instead of the bars. */
+  isLoading?: boolean;
+  /** The load failed: the message, with a retry. */
+  error?: string | null;
+  onRetry?: () => void;
+};
+
 /**
- * Registrations across the speaker's sessions, cumulative, one bar per day. Plain CSS bars (a
- * running total from zero), with the numbers written above and in a hidden table.
+ * Bookings across the speaker's sessions, as a running total, one bar per day (ECharts: hover a
+ * bar for the day, the total and the day's new bookings). The figures above the chart and a hidden
+ * table give the same numbers in text.
  */
 export function RegistrationsTrendCard({
-  trend,
-}: {
-  trend: RegistrationTrend;
-}) {
-  const { points, note } = trend;
+  chart,
+  isLoading = false,
+  error = null,
+  onRetry,
+}: RegistrationsTrendCardProps) {
+  const days = chart?.days;
+  // Stable between renders, so the chart is not redrawn every time the card renders.
+  const getOption = useCallback(
+    (palette: ChartPalette) =>
+      buildRegistrationsTotalOption(days ?? [], palette),
+    [days],
+  );
 
-  if (points.length < 2) {
+  if (isLoading) {
     return (
-      <Card title="Registrations across your sessions" flush>
+      <Card title={TITLE}>
+        <div
+          role="status"
+          aria-label="Loading registrations"
+          className="h-56 animate-pulse rounded bg-surface-subtle motion-reduce:animate-none"
+        />
+      </Card>
+    );
+  }
+  if (error || !chart) {
+    return (
+      <Card title={TITLE}>
+        <Alert tone="error" title="We couldn't load the registrations">
+          {error ?? "Try again."}
+          {onRetry && (
+            <Button variant="secondary" onClick={onRetry} className="mt-3">
+              Try again
+            </Button>
+          )}
+        </Alert>
+      </Card>
+    );
+  }
+
+  const points = chart.days;
+  const last = points[points.length - 1];
+  // A running total never goes down, so no booking yet means the last day is zero.
+  if (!last || last.total === 0) {
+    return (
+      <Card title={TITLE} flush>
         <EmptyState>No registrations yet.</EmptyState>
       </Card>
     );
   }
 
   const first = points[0];
-  const last = points[points.length - 1];
   const gained = last.total - first.total;
-  const perDay = Math.round(gained / (points.length - 1));
-  const peak = Math.max(...points.map((point) => point.total));
+  const perDay = Math.round(gained / Math.max(1, points.length - 1));
   const firstLabel = formatDayMonth(atNoon(first.date));
   const lastLabel = formatDayMonth(atNoon(last.date));
 
   return (
     <Card
-      title="Registrations across your sessions"
-      description={`Cumulative, last ${points.length} days`}
+      title={TITLE}
+      description={`Running total, last ${points.length} days`}
     >
       <div className="mb-4 flex flex-wrap gap-7">
         <Figure value={formatCount(last.total)} label="Registered now" />
@@ -72,26 +140,11 @@ export function RegistrationsTrendCard({
         <Figure value={formatCount(perDay)} label="Avg. per day" />
       </div>
 
-      <div
-        role="img"
-        aria-label={`Registrations grew from ${formatCount(first.total)} on ${firstLabel} to ${formatCount(last.total)} on ${lastLabel}`}
-        className={`flex ${CHART_HEIGHT} items-end gap-1 border-b border-field`}
-      >
-        {points.map((point) => (
-          <div
-            key={point.date}
-            className={`flex-1 rounded-t-sm ${point.date === note?.date ? "bg-brand" : "bg-brand/50"}`}
-            style={{ height: `${percentOf(point.total, peak)}%` }}
-          />
-        ))}
-      </div>
-      <p
-        aria-hidden="true"
-        className="mt-1.5 flex justify-between text-xs text-muted"
-      >
-        <span>{firstLabel}</span>
-        <span>{lastLabel}</span>
-      </p>
+      <EChart
+        getOption={getOption}
+        ariaLabel={`Registrations grew from ${formatCount(first.total)} on ${firstLabel} to ${formatCount(last.total)} on ${lastLabel}`}
+        className={CHART_HEIGHT}
+      />
 
       {/* Exact numbers for screen readers. `sr-only` on the wrapping div, never on the table. */}
       <div className="sr-only">
@@ -113,12 +166,6 @@ export function RegistrationsTrendCard({
           </tbody>
         </table>
       </div>
-
-      {note && (
-        <p className="mt-3.5 rounded-md border border-line bg-surface-subtle px-3 py-2.5 text-sm">
-          <strong>{formatDayMonth(atNoon(note.date))}:</strong> {note.text}
-        </p>
-      )}
     </Card>
   );
 }

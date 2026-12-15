@@ -9,3 +9,7 @@ export {
   organizerDashboardService,
   type OrganizerDashboardService,
 } from "./organizer-dashboard.service";
+export {
+  speakerDashboardService,
+  type SpeakerDashboardService,
+} from "./speaker-dashboard.service";

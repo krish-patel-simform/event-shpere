@@ -1,5 +1,4 @@
 import type { AttendeeHomeData } from "../types/attendee-home";
-import type { SpeakerHomeData } from "../types/speaker-home";
 
 // A brand-new account on each role's home screen: every list empty, every number zero. For tests
 // of the empty states only; the screens' real sample data lives in utils/*.sample.ts.
@@ -16,25 +15,5 @@ export const EMPTY_ATTENDEE_HOME: AttendeeHomeData = {
   events: [],
   schedule: null,
   ratingPrompt: null,
-  notifications: [],
-};
-
-export const EMPTY_SPEAKER_HOME: SpeakerHomeData = {
-  firstName: "Ananya",
-  nextSession: null,
-  stats: {
-    confirmedSessions: 0,
-    sessionsUnderReview: 0,
-    totalRegistrations: 0,
-    registrationsThisWeek: 0,
-    averageRating: null,
-    ratingCount: 0,
-    openTodos: 0,
-    nextTodoDueAt: null,
-  },
-  registrationTrend: { points: [], note: null },
-  sessions: [],
-  todos: [],
-  feedback: null,
   notifications: [],
 };

@@ -41,7 +41,7 @@ const EMPTY_TEXT: Record<OverviewRole, string> = {
   admin:
     "No session on the platform has a poll yet. Sessions appear here once a speaker, an organizer or an admin creates a poll in one.",
   speaker:
-    "Polls belong to a session. They appear here once a session you present is scheduled in a published event.",
+    "No session you present has a poll yet. Open one of your sessions in My sessions and use its Polls tab to create one.",
 };
 
 /** There is nothing to list at all (not "nothing matches the filters"). */
@@ -61,9 +61,7 @@ export function OverviewEmpty({
   return (
     <StateMessage
       icon={Vote}
-      title={
-        role === "speaker" ? "No events with sessions yet" : "No polls yet"
-      }
+      title="No polls yet"
       text={EMPTY_TEXT[role]}
       action={link}
       className="rounded-lg border border-line bg-surface"

@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { renderWithClient } from "../../__fixtures__/render";
 import { sessionApiService } from "../../api/session-api.service";
-import { SESSION_ROUTES, sessionHref } from "../../routes";
+import { sessionHref } from "../../routes";
 import type {
   MySessionDto,
   MySessionsMeta,
@@ -115,15 +115,14 @@ async function setup() {
 }
 
 describe("MySessions: reading the sessions", () => {
-  it("shows the heading, a link to submit a session, and a skeleton until the sessions are in", async () => {
+  it("shows the heading, no way to create a session, and a skeleton until the sessions are in", async () => {
     renderWithClient(<MySessions />);
 
     expect(
       screen.getByRole("heading", { name: "My sessions", level: 1 }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Submit a session" }),
-    ).toHaveAttribute("href", SESSION_ROUTES.create);
+    // An organizer assigns speakers to sessions: a speaker has nothing to create here.
+    expect(screen.queryByRole("link", { name: /Submit a session/ })).toBeNull();
     expect(
       screen.getByRole("status", { name: "Loading sessions" }),
     ).toBeInTheDocument();
@@ -380,9 +379,11 @@ describe("MySessions: empty and failed states", () => {
     expect(
       await screen.findByText("You have no sessions yet."),
     ).toBeInTheDocument();
+    // A speaker does not create sessions: an organizer adds them to one.
     expect(
-      screen.getByRole("link", { name: "Submit your first session" }),
-    ).toHaveAttribute("href", SESSION_ROUTES.create);
+      screen.getByText(/An organizer adds you to a session/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Submit/ })).toBeNull();
   });
 
   it("says it could not load, in words, and tries again on request", async () => {

@@ -555,6 +555,8 @@ async function withoutCmsOnFailure<T>(
   }
 }
 
+export type SpeakerService = ReturnType<typeof createSpeakerService>;
+
 export const speakerService = createSpeakerService({
   speakerRepository,
   createAccountSetupToken,

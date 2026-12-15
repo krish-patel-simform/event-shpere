@@ -142,8 +142,8 @@ screen. Event pages (browse, detail, admin events) are not built yet.
       the organizer review screen. **Known gap:** an attendee with a pending or rejected organizer
       application now sees the attendee home, not the review screen, until
       `GET /api/me/organizer-application` decides which one to show.
-- [ ] **Speaker sessions** `/speaker/sessions`, `/speaker/sessions/[id]`, `/speaker/sessions/new`
-      (`features/sessions`), **live polls** `/speaker/polls` (`features/polls`), **My schedule**
+- [ ] **Speaker sessions** `/speaker/sessions`, `/speaker/sessions/[id]`
+      (`features/sessions`; there is no "submit a session" page), **live polls** `/speaker/polls` (`features/polls`), **My schedule**
       `/my-schedule` (`features/schedule`, real `.ics` export). Need the events / sessions / polls
       tables. Dates are shown in UTC.
 - [ ] **Edit my profile** `/speaker/profile` (`SpeakerProfileForm` in `features/speakers`): validates

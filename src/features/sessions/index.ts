@@ -18,7 +18,7 @@ export { PublicSessionDetailSkeleton } from "./components/PublicSessionDetailSke
 export { SessionDetail } from "./components/SessionDetail";
 export { SessionDetailSkeleton } from "./components/SessionDetailSkeleton";
 export { SessionListSkeleton } from "./components/SessionListSkeleton";
-export { SubmitSession } from "./components/SubmitSession";
+export { useGetMySessions } from "./hooks/useGetMySessions";
 export {
   eventSessionEditHref,
   eventSessionHref,
@@ -93,8 +93,4 @@ export {
   type PublicSessionContentDto,
   type PublicSessionDetailDto,
 } from "./schemas/session-public.schemas";
-export {
-  sessionSubmissionSchema,
-  type SessionSubmission,
-} from "./schemas/session-submission.schema";
 export type { SessionStatus } from "./types/session";
