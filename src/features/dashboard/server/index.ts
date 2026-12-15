@@ -5,3 +5,7 @@ export {
   adminDashboardService,
   type AdminDashboardService,
 } from "./admin-dashboard.service";
+export {
+  organizerDashboardService,
+  type OrganizerDashboardService,
+} from "./organizer-dashboard.service";
