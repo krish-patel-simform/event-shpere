@@ -215,6 +215,11 @@ export const PERMISSIONS = [
     code: "MODERATION_MANAGE",
     description: "Remove inappropriate events, content, or poll entries",
   },
+  {
+    code: "EMAIL_FAILURE_MANAGE",
+    description:
+      "View emails that could not be delivered, retry each one once, or discard it",
+  },
 ] as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[number]["code"];

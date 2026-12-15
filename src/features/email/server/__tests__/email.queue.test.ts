@@ -3,6 +3,7 @@ import {
   EMAIL_QUEUE_NAME,
   enqueueAccountSetupEmail,
   enqueueCmsAccessEmail,
+  enqueueEmailRetry,
   enqueueOrganizerRejectedEmail,
 } from "../email.queue";
 
@@ -72,6 +73,28 @@ describe("enqueueAccountSetupEmail", () => {
         defaultJobOptions: expect.objectContaining({ removeOnComplete: true }),
       }),
     );
+  });
+});
+
+describe("enqueueEmailRetry", () => {
+  it("adds the email again with ONE attempt and the id 'retry-<original id>'", async () => {
+    await enqueueEmailRetry("account-setup", data, "42");
+
+    expect(mockAdd).toHaveBeenCalledWith("account-setup", data, {
+      jobId: "retry-42",
+      attempts: 1,
+    });
+  });
+
+  it("uses a job id without ':' (BullMQ rejects it in custom ids)", async () => {
+    await enqueueEmailRetry("account-setup", data, "42");
+
+    const [, , options] = mockAdd.mock.calls[0] as [
+      string,
+      unknown,
+      { jobId: string },
+    ];
+    expect(options.jobId).not.toContain(":");
   });
 });
 
