@@ -181,8 +181,27 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 - [ ] **User profile page**: "Last active" and Change role (`USER_ROLE_MANAGE`, one role per user).
       The user decided on 2026-10-27 that this page shows the account only (no organizer or speaker
       data). Event registrations and an audit log are open: ask before adding them here.
-- [ ] **Role home dashboards** (attendee, speaker, organizer) are sample data. They get real data
-      as registrations, sessions and analytics arrive.
+- [ ] **Role home dashboards**: the attendee and speaker homes are still sample data. They get real
+      data as registrations, sessions and analytics arrive.
+- [ ] **Organizer dashboard** (2026-12-15, feature `dashboard`): four live blocks, four requests
+      sent together, each scoped to the signed-in organizer from the login (never an id in the URL),
+      each with skeleton / error / retry: `GET /api/organizer/dashboard/kpis` (published, draft and
+      completed events, registrations and this week's, seats filled %; ONE request, `Promise.all`),
+      `GET /api/organizer/dashboard/registrations-chart` (last 14 days + change against the 14 before),
+      `GET /api/organizer/dashboard/publish-readiness` ("Ready to publish?": the checklist of the
+      draft that starts soonest and has not ended, built by `eventService.getNextDraftReadiness`
+      with the SAME `getPublishChecklist` the Publish action enforces; `data: null` when no draft is
+      waiting; a CMS outage shows the content item as "could not be checked", not ready, and still
+      answers 200) and `GET /api/organizer/dashboard/top-events` ("My events": the 5 events with the
+      most registrations). When the draft is ready the card's button links to the event page, where
+      the Publish dialog (registration window) lives: publishing from the dashboard itself is not
+      built. Built and tested, not yet run against a real database. Removed from the screen on
+      purpose: "Needs attention" and "Avg. session rating" (there is no ratings table).
+- [x] **UI fixes (2026-12-15)**: side panels that stick while scrolling (agenda, check-in, event
+      form, session form, profile settings, organizer review, public session) now stop below the
+      sticky top bar (`lg:top-below-header`, `--app-header-height` in `globals.css`) instead of
+      sliding under it; a chart card next to a taller card now stretches to its height (`Card`
+      `fill`) instead of leaving a gap, on the organizer and the admin dashboards.
 
 ## 5. Modules not started or partly started
 
