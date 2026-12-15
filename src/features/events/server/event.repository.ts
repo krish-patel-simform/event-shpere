@@ -434,6 +434,28 @@ export const eventRepository = {
   },
 
   /**
+   * The organizer's draft that is closest to launch: the one that starts soonest among drafts that
+   * have not ended yet (a draft whose end has passed can no longer be published, so it is never
+   * "next"). null = no such draft. The row carries the session counts and the venue and CMS ids
+   * that the publish checklist needs, so it is the same row the event list reads.
+   */
+  async findNextDraft(
+    organizerId: string,
+    now: Date,
+  ): Promise<ManagedEventRow | null> {
+    const [row] = await selectManagedEvents(
+      and(
+        eq(eventsTable.organizerId, organizerId),
+        eq(eventsTable.status, "draft"),
+        gt(eventsTable.endAt, now),
+      ),
+      // id breaks ties, so two drafts that start together never swap places between two calls.
+      { orderBy: [asc(eventsTable.startAt), asc(eventsTable.id)], limit: 1 },
+    );
+    return row ?? null;
+  },
+
+  /**
    * How many events of the organizer each tab holds, whatever the search. A null organizer id
    * counts every organizer's events (an admin).
    */
