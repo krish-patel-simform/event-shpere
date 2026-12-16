@@ -13,6 +13,8 @@ export {
 } from "./components/SessionAttendeeList";
 export { SessionBookingCard } from "./components/SessionBookingCard";
 export { publicEventPath, REGISTRATION_ROUTES } from "./routes";
+// "My tickets" as data (the dashboard's next event and My events read it).
+export { useGetMyTickets } from "./hooks/useGetMyTickets";
 // What of "My tickets" the device may keep for offline use (see core/pwa/query-persistence).
 export { ticketsPersistRule } from "./persist-rule";
 export {

@@ -7,11 +7,18 @@ import { agendaApiService } from "../api/agenda-api.service";
 import type { AgendaItemDto } from "../schemas/agenda.schemas";
 import { agendaQueryKeys } from "./agenda-cache";
 
-/** The signed-in user's whole agenda, across all events, in agenda order (route GET /me/agenda). */
-export function useGetMyAgenda() {
-  return useQuery<AgendaItemDto[], ApiError>({
+/**
+ * The signed-in user's whole agenda, across all events, in agenda order (route GET /me/agenda).
+ * `select` narrows what the caller gets (the dashboard keeps today's sessions) without a second
+ * request: the query, its cache and its stored copy are the same for every caller.
+ */
+export function useGetMyAgenda<T = AgendaItemDto[]>({
+  select,
+}: { select?: (items: AgendaItemDto[]) => T } = {}) {
+  return useQuery<AgendaItemDto[], ApiError, T>({
     queryKey: agendaQueryKeys.mine,
     queryFn: () => agendaApiService.listAgenda(),
+    select,
     // Kept on the device (see agendaPersistRule): not forgotten from memory before the stored copy
     // expires, or the next save would drop it from the store.
     gcTime: PERSIST_MAX_AGE_MS,
