@@ -87,6 +87,8 @@ export function SpeakerTodoCard({
         ready && todos.length > 0 ? `${todos.length} open` : undefined
       }
       flush={isLoading || todos.length === 0}
+      // Sits beside the taller chart: stretch to its height so no empty gap is left under it.
+      fill
     >
       {isLoading ? (
         <ListSkeleton

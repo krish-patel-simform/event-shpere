@@ -1,8 +1,11 @@
 import { formatZonedDateTime, zoneLabel } from "@/src/core/format/format-zoned";
 import { Alert, Button } from "@/src/core/ui";
-import { AGENDA_ROUTES } from "@/src/features/agenda";
 import { speakerSessionPollsHref } from "@/src/features/polls";
-import { sessionHref, type MySessionDto } from "@/src/features/sessions";
+import {
+  SESSION_ROUTES,
+  sessionHref,
+  type MySessionDto,
+} from "@/src/features/sessions";
 import { formatFullDate } from "../../utils/home-format";
 import { hasTimes } from "../../utils/speaker-session";
 import { HomeHero } from "../HomeHero";
@@ -67,7 +70,7 @@ export function SpeakerHero({
         summary="You have no upcoming sessions."
         actions={[
           { label: "My sessions", href: "/speaker/sessions", style: "solid" },
-          { label: "My schedule", href: AGENDA_ROUTES.mine, style: "outline" },
+          { label: "My schedule", href: SESSION_ROUTES.schedule, style: "outline" },
         ]}
       />
     );
@@ -101,7 +104,7 @@ export function SpeakerHero({
           href: speakerSessionPollsHref(session.id),
           style: "outline",
         },
-        { label: "My schedule", href: AGENDA_ROUTES.mine, style: "outline" },
+        { label: "My schedule", href: SESSION_ROUTES.schedule, style: "outline" },
       ]}
       countdown={{
         startsAt: session.startAt,

@@ -19,15 +19,18 @@ export function SpeakerHome() {
 
       <SpeakerKpisBlock />
 
+      {/* The chart and the to-do list share a row (the to-do card stretches to the chart's height),
+          and the sessions get a full row below: a short card beside two tall ones left a gap. */}
       <div className="grid gap-5 lg:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <SpeakerChartBlock />
-          <SpeakerSessionsBlock />
         </div>
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="min-w-0">
           <SpeakerTodosBlock />
         </div>
       </div>
+
+      <SpeakerSessionsBlock />
     </div>
   );
 }
