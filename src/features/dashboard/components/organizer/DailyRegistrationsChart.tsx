@@ -4,15 +4,17 @@ import dynamic from "next/dynamic";
 import { useCallback } from "react";
 import type { ChartPalette } from "@/src/core/charts/chart-palette";
 import { formatCount } from "@/src/core/format/format-number";
-import { Badge, Card } from "@/src/core/ui";
-import type { DailyRegistrationsData } from "../../types/organizer-home";
+import { Alert, Badge, Button, Card } from "@/src/core/ui";
+import type { OrganizerRegistrationsChartDto } from "../../schemas/organizer-dashboard.schemas";
 import {
   buildDailyRegistrationsOption,
   findPeakDay,
   formatDayLabel,
 } from "../../utils/organizer-chart-options";
 
-const CHART_HEIGHT = "h-48";
+// At least 12rem tall, and it grows to fill the card: the card stretches to the height of the
+// "Ready to publish?" card next to it, so the chart takes the space instead of leaving a gap.
+const CHART_HEIGHT = "min-h-48 flex-1";
 
 function ChartSkeleton() {
   return (
@@ -31,7 +33,7 @@ const EChart = dynamic(
 );
 
 /** The sentence a screen reader hears for the chart. */
-function describe(days: DailyRegistrationsData["days"]): string {
+function describe(days: OrganizerRegistrationsChartDto["days"]): string {
   const counts = days.map((day) => day.count);
   const peak = findPeakDay(days);
   return (
@@ -41,8 +43,10 @@ function describe(days: DailyRegistrationsData["days"]): string {
   );
 }
 
-function changeBadge(changePct: number, days: number) {
+function changeBadge(changePct: number | null, days: number) {
   const period = `previous ${days} days`;
+  // The period before had no registrations: nothing to compare with, and "+0%" would lie.
+  if (changePct === null) return <Badge>No earlier period to compare</Badge>;
   if (changePct > 0) {
     return (
       <Badge tone="success">
@@ -60,24 +64,65 @@ function changeBadge(changePct: number, days: number) {
   return <Badge>Same as {period}</Badge>;
 }
 
-/** Registrations per day across the organizer's published events (ECharts bars). */
+type DailyRegistrationsChartProps = {
+  /** undefined until the first answer arrives. */
+  data: OrganizerRegistrationsChartDto | undefined;
+  isLoading?: boolean;
+  /** The load failed: the message, with a retry. */
+  error?: string | null;
+  onRetry?: () => void;
+};
+
+/** Registrations per day across all of the organizer's events (ECharts bars). */
 export function DailyRegistrationsChart({
   data,
-}: {
-  data: DailyRegistrationsData;
-}) {
-  const { days, changePct } = data;
+  isLoading = false,
+  error = null,
+  onRetry,
+}: DailyRegistrationsChartProps) {
+  const days = data?.days;
   const getOption = useCallback(
-    (palette: ChartPalette) => buildDailyRegistrationsOption(days, palette),
+    (palette: ChartPalette) =>
+      buildDailyRegistrationsOption(days ?? [], palette),
     [days],
   );
+
+  if (isLoading) {
+    return (
+      <Card title="Registrations per day" fill>
+        <div
+          role="status"
+          aria-label="Loading registrations"
+          className={`${CHART_HEIGHT} animate-pulse rounded bg-surface-subtle motion-reduce:animate-none`}
+        />
+      </Card>
+    );
+  }
+  if (error || !data || !days) {
+    return (
+      <Card title="Registrations per day" fill>
+        <Alert tone="error" title="We couldn't load the registrations">
+          {error ?? "Try again."}
+          {onRetry && (
+            <Button variant="secondary" onClick={onRetry} className="mt-3">
+              Try again
+            </Button>
+          )}
+        </Alert>
+      </Card>
+    );
+  }
+
   const isEmpty = days.every((day) => day.count === 0);
 
   return (
     <Card
+      fill
       title="Registrations per day"
-      description={`All published events · last ${days.length} days`}
-      action={days.length > 0 ? changeBadge(changePct, days.length) : undefined}
+      description={`All your events · last ${days.length} days`}
+      action={
+        days.length > 0 ? changeBadge(data.changePct, days.length) : undefined
+      }
     >
       {days.length === 0 || isEmpty ? (
         <p

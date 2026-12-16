@@ -33,7 +33,7 @@ const SUBTITLE: Record<OverviewRole, string> = {
   organizer: "The sessions of your events that have polls, grouped by event.",
   admin:
     "The sessions that have polls, across every organizer and event on the platform.",
-  speaker: "Polls in the sessions you present, grouped by event.",
+  speaker: "The sessions you present that have polls, grouped by event.",
 };
 
 type PollsOverviewProps = {
@@ -66,9 +66,9 @@ export function PollsOverview({ role, emptyAction }: PollsOverviewProps) {
       role === "admin" && filters.organizerId !== "all"
         ? filters.organizerId
         : undefined,
-    // The organizer's and the admin's pages list the sessions that have polls; a session with none
-    // is not shown. (The speaker's page lists all their sessions, to prepare a first poll.)
-    withPolls: role === "speaker" ? undefined : "true",
+    // Every role's page lists only the sessions that have polls; a session with none is not shown.
+    // (A first poll is added from the session's own page, My sessions → a session → Polls.)
+    withPolls: "true",
   });
   // The admin's organizers come from the organizers API (only the admin has that select).
   const organizerOptions = useGetOverviewOrganizerOptions(role === "admin");

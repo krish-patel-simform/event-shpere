@@ -1,31 +1,30 @@
 import Link from "next/link";
-import { Badge, Card } from "@/src/core/ui";
-import type {
-  SpeakerSession,
-  SpeakerSessionStatus,
-} from "../../types/speaker-home";
-import { formatTimeRange } from "../../utils/home-format";
+import { Alert, Badge, Button, Card, ListSkeleton } from "@/src/core/ui";
+import {
+  SESSION_ROUTES,
+  sessionHref,
+  type MySessionDto,
+} from "@/src/features/sessions";
+import {
+  formatSessionTimes,
+  formatSessionType,
+  hasTimes,
+  type TimedSession,
+} from "../../utils/speaker-session";
 import { DateTile } from "../DateTile";
 import { EmptyState } from "../EmptyState";
 import { ProgressBar } from "../ProgressBar";
 
-const STATUS_BADGES: Record<
-  SpeakerSessionStatus,
-  { label: string; tone: "success" | "warning" | "danger" }
-> = {
-  confirmed: { label: "Confirmed", tone: "success" },
-  under_review: { label: "Under review", tone: "warning" },
-  declined: { label: "Declined", tone: "danger" },
-};
-
 /** A session counts as "almost full" from this share of its seats. */
 const ALMOST_FULL = 0.9;
 
-function Seats({ session }: { session: SpeakerSession }) {
-  if (session.seatsFilled === null || session.seatsTotal === null) {
-    return <span className="text-xs text-muted">Not scheduled yet</span>;
+function Seats({ session }: { session: TimedSession }) {
+  const { registered, capacity } = session.registrations;
+  // An online session has no hall, so no seat limit: the count in words, no bar.
+  if (capacity === null || capacity === 0) {
+    return <span className="text-xs text-muted">{registered} registered</span>;
   }
-  const almostFull = session.seatsFilled / session.seatsTotal >= ALMOST_FULL;
+  const almostFull = registered / capacity >= ALMOST_FULL;
 
   return (
     <div className="w-44">
@@ -36,13 +35,13 @@ function Seats({ session }: { session: SpeakerSession }) {
             almostFull ? "font-semibold text-warning" : "font-semibold"
           }
         >
-          {session.seatsFilled} / {session.seatsTotal}
+          {registered} / {capacity}
           {almostFull && " · almost full"}
         </span>
       </div>
       <ProgressBar
-        value={session.seatsFilled}
-        max={session.seatsTotal}
+        value={Math.min(registered, capacity)}
+        max={capacity}
         label={`Seats taken in ${session.title}`}
         tone={almostFull ? "warning" : "brand"}
       />
@@ -50,66 +49,92 @@ function Seats({ session }: { session: SpeakerSession }) {
   );
 }
 
-function SessionRow({ session }: { session: SpeakerSession }) {
-  const badge = STATUS_BADGES[session.status];
+function SessionRow({ session, now }: { session: TimedSession; now: string }) {
+  const live = new Date(session.startAt).getTime() <= new Date(now).getTime();
   const meta = [
-    session.startsAt && session.endsAt
-      ? formatTimeRange(session.startsAt, session.endsAt)
-      : null,
-    session.room,
-    session.format,
-    session.note,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    formatSessionTimes(session),
+    session.hallName ?? "Online",
+    formatSessionType(session.type),
+    session.event.title,
+  ].join(" · ");
 
   return (
     <li className="flex flex-wrap items-center gap-4 border-b border-line px-5 py-4 last:border-b-0">
-      <DateTile iso={session.startsAt} />
+      <DateTile iso={session.startAt} timezone={session.event.timezone} />
       <div className="min-w-0 flex-1 basis-60">
-        {session.status === "confirmed" ? (
-          <Link
-            href={`/speaker/sessions/${session.id}`}
-            className="font-semibold hover:underline"
-          >
-            {session.title}
-          </Link>
-        ) : (
-          <p className="font-semibold">{session.title}</p>
-        )}
+        <Link
+          href={sessionHref(session.id)}
+          className="font-semibold hover:underline"
+        >
+          {session.title}
+        </Link>
         <p className="text-sm text-muted">{meta}</p>
       </div>
       <Seats session={session} />
-      <Badge tone={badge.tone}>{badge.label}</Badge>
+      <Badge tone={live ? "success" : "brand"}>
+        {live ? "Live now" : "Scheduled"}
+      </Badge>
     </li>
   );
 }
 
-/** The speaker's sessions: scheduled ones with their seats, and ones still under review. */
+type SpeakerSessionsCardProps = {
+  sessions: readonly MySessionDto[];
+  /** ISO date-time "now": a session that has started is marked Live now. */
+  now: string;
+  /** The first load is running: a skeleton shows instead of the rows. */
+  isLoading?: boolean;
+  /** The load failed: the message, with a retry. */
+  error?: string | null;
+  onRetry?: () => void;
+};
+
+/** The speaker's next sessions (scheduled, not over) with their seats; "View all" opens My sessions. */
 export function SpeakerSessionsCard({
   sessions,
-}: {
-  sessions: readonly SpeakerSession[];
-}) {
+  now,
+  isLoading = false,
+  error = null,
+  onRetry,
+}: SpeakerSessionsCardProps) {
+  const timed = sessions.filter(hasTimes);
+
   return (
     <Card
-      title="Your sessions"
+      title="Your upcoming sessions"
       flush
       action={
         <Link
-          href="/speaker/sessions"
+          href={SESSION_ROUTES.list}
           className="text-sm font-semibold text-link"
         >
           View all
         </Link>
       }
     >
-      {sessions.length === 0 ? (
-        <EmptyState>No sessions yet.</EmptyState>
+      {isLoading ? (
+        <ListSkeleton
+          label="Loading your sessions"
+          rows={3}
+          cells={["h-12 w-14", "h-5 flex-1", "h-5 w-1/6"]}
+        />
+      ) : error ? (
+        <div className="p-5">
+          <Alert tone="error" title="We couldn't load your sessions">
+            {error}
+            {onRetry && (
+              <Button variant="secondary" onClick={onRetry} className="mt-3">
+                Try again
+              </Button>
+            )}
+          </Alert>
+        </div>
+      ) : timed.length === 0 ? (
+        <EmptyState>No upcoming sessions.</EmptyState>
       ) : (
         <ul>
-          {sessions.map((session) => (
-            <SessionRow key={session.id} session={session} />
+          {timed.map((session) => (
+            <SessionRow key={session.id} session={session} now={now} />
           ))}
         </ul>
       )}

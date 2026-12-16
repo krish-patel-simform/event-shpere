@@ -71,17 +71,8 @@ describe("PollsOverview: reading the overview from the API", () => {
     expect(screen.queryByText("Static")).toBeNull();
   });
 
-  it("asks for the first five events of every tab, filtered by nothing", async () => {
-    await setup("speaker");
-
-    expect(api.getOverview).toHaveBeenCalledWith({
-      page: 1,
-      pageSize: 5,
-    });
-  });
-
-  it.each(["organizer", "admin"] as const)(
-    "asks only for the sessions that have polls on the %s's page",
+  it.each(["organizer", "admin", "speaker"] as const)(
+    "asks for the first five events of every tab, and only for the sessions that have polls, on the %s's page",
     async (role) => {
       await setup(role);
 
@@ -92,12 +83,6 @@ describe("PollsOverview: reading the overview from the API", () => {
       });
     },
   );
-
-  it("does not leave out sessions with no poll for the speaker, who prepares a first poll there", async () => {
-    await setup("speaker");
-
-    expect(lastQuery()?.withPolls).toBeUndefined();
-  });
 
   it("shows the figures the server added up, not figures worked out from this page", async () => {
     await setup();
@@ -330,10 +315,10 @@ describe("PollsOverview: filters are asked of the server", () => {
     expect(
       await screen.findByRole("region", { name: summit.title }),
     ).toBeInTheDocument();
-    expect(lastQuery()).toEqual({ page: 1, pageSize: 5 });
+    expect(lastQuery()).toEqual({ withPolls: "true", page: 1, pageSize: 5 });
   });
 
-  it("keeps leaving out sessions with no poll on the organizer's page after Clear filters", async () => {
+  it("keeps leaving out sessions with no poll after Clear filters", async () => {
     const user = await setup("organizer");
     api.getOverview.mockResolvedValue(overviewAnswer([], { total: 0 }));
     await user.click(screen.getByRole("tab", { name: /Upcoming/ }));

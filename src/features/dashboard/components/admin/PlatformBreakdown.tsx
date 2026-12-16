@@ -3,7 +3,7 @@ import type {
   EventStatus,
   EventStatusCounts,
   RoleCounts,
-} from "../../types/admin-overview";
+} from "../../schemas/admin-dashboard.schemas";
 import { roleLabel } from "@/src/core/auth/role-label";
 import { formatCount } from "@/src/core/format/format-number";
 
@@ -46,7 +46,7 @@ export function PlatformBreakdown({
   const largestRole = Math.max(...ROLES.map((role) => accountsByRole[role]));
 
   return (
-    <section className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-5">
+    <section className="flex h-full flex-col gap-5 rounded-lg border border-line bg-surface p-5">
       <div>
         <h2 className="mb-2.5 font-semibold">Events by status</h2>
         <div

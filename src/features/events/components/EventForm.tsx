@@ -369,7 +369,7 @@ export function EventForm({
         </Card>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-4">
+      <aside className="space-y-4 lg:sticky lg:top-20">
         <Card title="Status">
           <div className="space-y-3">
             <EventStatusBadge status={event?.status ?? "draft"} />

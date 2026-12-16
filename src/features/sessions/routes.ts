@@ -9,8 +9,8 @@ export { eventSessionNewHref };
 export const SESSION_ROUTES = {
   /** The speaker's own sessions (Speaking → My sessions). */
   list: "/speaker/sessions",
-  /** The "Submit a session" form. `new` is matched before the [sessionId] segment. */
-  create: "/speaker/sessions/new",
+  /** The speaker's calendar of their sessions (Speaking → My schedule). */
+  schedule: "/speaker/schedule",
   /** The admin's "Manage sessions": every session of every event, read-only (GET /api/admin/sessions). */
   manage: "/admin/sessions",
 } as const;

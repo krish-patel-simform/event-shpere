@@ -56,10 +56,11 @@ const PUBLIC_DATA_PATHS: readonly RegExp[] = [
 // pages (dashboard, payment history, organizer, admin...) and the checkout page. Speakers and
 // venues: the top-level list pages only, not a single speaker or venue.
 //
-// /my-agenda and /my-tickets are here although only a signed-in user can use them: saving their
-// HTML saves nothing personal (a test fetches them as a guest and compares), and without the page
-// the user's own agenda and tickets, which the app keeps on the device (see query-persistence.ts),
-// could not be opened offline. Not /my-agenda/build: planning needs a connection.
+// /my-agenda, /my-tickets and /speaker/schedule are here although only a signed-in user can use
+// them: saving their HTML saves nothing personal (a test fetches them as a guest and compares),
+// and without the page the user's own agenda, tickets and schedule, which the app keeps on the
+// device (see query-persistence.ts), could not be opened offline. Not /my-agenda/build: planning
+// needs a connection.
 const PUBLIC_PAGE_PATHS: readonly RegExp[] = [
   /^\/events$/,
   /^\/events\/[^/]+$/,
@@ -68,6 +69,7 @@ const PUBLIC_PAGE_PATHS: readonly RegExp[] = [
   /^\/venues$/,
   /^\/my-agenda$/,
   /^\/my-tickets$/,
+  /^\/speaker\/schedule$/,
   /^\/privacy$/,
   /^\/terms$/,
 ];

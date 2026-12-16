@@ -94,6 +94,43 @@ export const eventTabCountsSchema = z.object({
 });
 export type EventTabCounts = z.infer<typeof eventTabCountsSchema>;
 
+//* GET /api/organizer/dashboard/publish-readiness: "Ready to publish?" for the organizer's draft
+// that is closest to launch. It answers with the SAME checklist the Publish action enforces
+// (getPublishChecklist), so the dashboard can never say "ready" for an event Publish would refuse.
+
+export const publishChecklistItemSchema = z.object({
+  key: z.enum(["details", "content", "halls", "sessions"]),
+  title: z.string(),
+  ok: z.boolean(),
+  /** What is done, or what is still missing. */
+  description: z.string(),
+  /** Where to fix what is missing; null when it is done, or when the organizer cannot fix it. */
+  action: z.object({ label: z.string(), href: z.string() }).nullable(),
+});
+export type PublishChecklistItemDto = z.infer<
+  typeof publishChecklistItemSchema
+>;
+
+export const publishReadinessSchema = z.object({
+  event: z.object({
+    id: z.uuid(),
+    slug: z.string(),
+    title: z.string(),
+    /** UTC ISO string: the browser shows it in `timezone`. */
+    startAt: z.iso.datetime(),
+    timezone: z.string(),
+  }),
+  items: z.array(publishChecklistItemSchema),
+  /** "Missing: content, 2 unscheduled sessions", or null when nothing is missing. */
+  summary: z.string().nullable(),
+  /** Every item is done: the Publish action would not refuse the event for these reasons. */
+  canPublish: z.boolean(),
+});
+export type PublishReadinessDto = z.infer<typeof publishReadinessSchema>;
+
+/** `data` of the response: null = the organizer has no draft waiting to be published. */
+export const publishReadinessResponseSchema = publishReadinessSchema.nullable();
+
 //* GET /api/events/[eventId]: one event with the figures its overview page shows.
 
 /** A scheduled session that has no seats left. */

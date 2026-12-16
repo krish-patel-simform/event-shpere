@@ -1,5 +1,5 @@
 import "server-only";
-import type { NextRequest } from "next/server";
+import { connection, type NextRequest } from "next/server";
 import {
   assertPermission,
   requireCurrentUser,
@@ -88,6 +88,12 @@ export function route<P>(
   handler: PublicHandler<P> | SignedInHandler<P>,
 ): NextRouteHandler<P> {
   return async (req, ctx) => {
+    // With cacheComponents, Next tries to prerender every GET handler at build time. Every route
+    // here needs a real request (cookies, rate limit, database), so stop the prerender before
+    // the try/catch below: otherwise the catch swallows the "cookies() rejects" signal and logs
+    // it as a failed request.
+    await connection();
+
     const requestId = crypto.randomUUID();
 
     let response: Response;

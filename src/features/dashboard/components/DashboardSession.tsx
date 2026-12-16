@@ -20,6 +20,7 @@ import {
   useRetryMeWhileUnreachable,
 } from "@/src/features/auth";
 import { ticketsPersistRule } from "@/src/features/registrations";
+import { speakerSchedulePersistRule } from "@/src/features/sessions";
 import { roleLabel } from "@/src/core/auth/role-label";
 import { DashboardShell } from "./DashboardShell";
 
@@ -28,6 +29,7 @@ const PERSONAL_DATA_RULES = [
   mePersistRule,
   agendaPersistRule,
   ticketsPersistRule,
+  speakerSchedulePersistRule,
 ] as const;
 
 function SessionLoading({ label }: { label: string }) {

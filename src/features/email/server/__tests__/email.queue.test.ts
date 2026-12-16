@@ -3,13 +3,17 @@ import {
   EMAIL_QUEUE_NAME,
   enqueueAccountSetupEmail,
   enqueueCmsAccessEmail,
+  enqueueEmailRetry,
   enqueueOrganizerRejectedEmail,
 } from "../email.queue";
 
 // No Redis: Queue is replaced, so these tests only check how the queue is set up and used.
 const mockAdd = jest.fn().mockResolvedValue(undefined);
+const mockGetJob = jest.fn();
 jest.mock("bullmq", () => ({
-  Queue: jest.fn().mockImplementation(() => ({ add: mockAdd })),
+  Queue: jest
+    .fn()
+    .mockImplementation(() => ({ add: mockAdd, getJob: mockGetJob })),
 }));
 jest.mock("../../../../core/redis/redis", () => ({
   queueConnection: { url: "redis://test" },
@@ -25,6 +29,7 @@ const data = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGetJob.mockResolvedValue(undefined); // no earlier retry job unless a test says so
   // The queue is cached on globalThis between calls; start each test without one.
   delete (globalThis as { emailQueue?: unknown }).emailQueue;
 });
@@ -72,6 +77,73 @@ describe("enqueueAccountSetupEmail", () => {
         defaultJobOptions: expect.objectContaining({ removeOnComplete: true }),
       }),
     );
+  });
+});
+
+describe("enqueueEmailRetry", () => {
+  it("adds the email again with ONE attempt and the id 'retry-<original id>'", async () => {
+    await enqueueEmailRetry("account-setup", data, "42");
+
+    expect(mockAdd).toHaveBeenCalledWith("account-setup", data, {
+      jobId: "retry-42",
+      attempts: 1,
+    });
+  });
+
+  it("uses a job id without ':' (BullMQ rejects it in custom ids)", async () => {
+    await enqueueEmailRetry("account-setup", data, "42");
+
+    const [, , options] = mockAdd.mock.calls[0] as [
+      string,
+      unknown,
+      { jobId: string },
+    ];
+    expect(options.jobId).not.toContain(":");
+  });
+
+  it("removes an earlier retry job that FAILED, so BullMQ does not ignore the new add", async () => {
+    const remove = jest.fn().mockResolvedValue(undefined);
+    mockGetJob.mockResolvedValue({
+      isFailed: jest.fn().mockResolvedValue(true),
+      remove,
+    });
+
+    await enqueueEmailRetry("account-setup", data, "42");
+
+    expect(mockGetJob).toHaveBeenCalledWith("retry-42");
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.invocationCallOrder[0]).toBeLessThan(
+      mockAdd.mock.invocationCallOrder[0],
+    );
+    expect(mockAdd).toHaveBeenCalledWith("account-setup", data, {
+      jobId: "retry-42",
+      attempts: 1,
+    });
+  });
+
+  it("keeps an earlier retry job that is still queued or running (a double click sends one email)", async () => {
+    const remove = jest.fn();
+    mockGetJob.mockResolvedValue({
+      isFailed: jest.fn().mockResolvedValue(false),
+      remove,
+    });
+
+    await enqueueEmailRetry("account-setup", data, "42");
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(mockAdd).toHaveBeenCalledTimes(1); // BullMQ ignores it: same id
+  });
+
+  it("does not add when it could not clear a failed retry job (the dead letter must stay)", async () => {
+    mockGetJob.mockResolvedValue({
+      isFailed: jest.fn().mockResolvedValue(true),
+      remove: jest.fn().mockRejectedValue(new Error("job is locked")),
+    });
+
+    await expect(
+      enqueueEmailRetry("account-setup", data, "42"),
+    ).rejects.toThrow("job is locked");
+    expect(mockAdd).not.toHaveBeenCalled();
   });
 });
 

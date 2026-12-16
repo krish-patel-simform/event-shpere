@@ -1,5 +1,5 @@
 import type { ChartPalette } from "@/src/core/charts/chart-palette";
-import type { DailyRegistrations } from "../types/organizer-home";
+import type { DailyRegistrations } from "../schemas/organizer-dashboard.schemas";
 import { formatWeekLabel, type BarChartOption } from "./chart-options";
 
 // Pure option builders for the organizer dashboard: data + theme colours in, ECharts option out.

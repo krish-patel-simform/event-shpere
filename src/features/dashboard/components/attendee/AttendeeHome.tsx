@@ -1,101 +1,50 @@
-import { ATTENDEE_HOME_SAMPLE } from "../../utils/attendee-home.sample";
-import type { AttendeeHomeData } from "../../types/attendee-home";
-import { HOME_SAMPLE_NOW } from "../../utils/home-sample-now";
-import { formatWeekdayRange, plural } from "../../utils/home-format";
-import { HomeHero } from "../HomeHero";
-import { KpiCard } from "../KpiCard";
+"use client";
+
+import { useState } from "react";
 import { NotificationsCard } from "../NotificationsCard";
-import { BecomeOrganizerCard } from "./BecomeOrganizerCard";
-import { MyEventsCard } from "./MyEventsCard";
-import { MyScheduleCard } from "./MyScheduleCard";
-import { RateSessionCard } from "./RateSessionCard";
-
-function AttendeeHero({ data, now }: { data: AttendeeHomeData; now: string }) {
-  const { firstName, nextEvent } = data;
-
-  if (!nextEvent) {
-    return (
-      <HomeHero
-        eyebrow="Your next event"
-        heading={`Hi ${firstName}, find your next event`}
-        summary="You have no upcoming events yet."
-        actions={[{ label: "Browse events", href: "/events", style: "solid" }]}
-      />
-    );
-  }
-
-  return (
-    <HomeHero
-      eyebrow="Your next event"
-      heading={`Hi ${firstName}, ${nextEvent.title} is coming up`}
-      summary={
-        <>
-          {formatWeekdayRange(nextEvent.startsAt, nextEvent.endsAt)} ·{" "}
-          {nextEvent.venue}, {nextEvent.city} ·{" "}
-          <strong className="text-panel-foreground">
-            {plural(nextEvent.sessionsBooked, "session")} booked
-          </strong>
-        </>
-      }
-      actions={[
-        {
-          label: "View event",
-          href: `/events/${nextEvent.slug}`,
-          style: "solid",
-        },
-        { label: "My schedule", href: "/my-agenda", style: "outline" },
-        { label: "Browse more events", href: "/events", style: "outline" },
-      ]}
-      countdown={{
-        startsAt: nextEvent.startsAt,
-        now,
-        label: "until your next event",
-      }}
-    />
-  );
-}
+import { AttendeeEventsBlock } from "./AttendeeEventsBlock";
+import { AttendeeHeroBlock } from "./AttendeeHeroBlock";
+import { AttendeeKpisBlock } from "./AttendeeKpisBlock";
+import { AttendeeScheduleBlock } from "./AttendeeScheduleBlock";
 
 /**
- * The attendee's dashboard home: next event, a few numbers, registered events, today's
- * schedule, a session to rate and the latest notifications.
+ * The attendee's dashboard home. Four blocks on live data, each with its own request sent at the
+ * same moment (they load in parallel and fail alone): the banner (the event running now, else the
+ * next one) and "My events" (one shared request to GET /api/me/registrations), the KPI cards (one
+ * request to GET /api/me/dashboard/kpis) and today's schedule (the agenda, GET /api/me/agenda).
+ *
+ * Layout: the banner, the numbers, then "My events" and "My schedule" side by side at the same
+ * height (both fill their cell, so neither leaves a gap), then the notifications in a full row.
+ *
+ * Notifications have no source yet (the notifications module is not built), so that card stays,
+ * empty and marked Static, until it is.
  */
-export function AttendeeHome({
-  data = ATTENDEE_HOME_SAMPLE,
-  now = HOME_SAMPLE_NOW,
-}: {
-  data?: AttendeeHomeData;
-  /** ISO date-time "now", for the countdown and relative times (tests pass a fixed one). */
-  now?: string;
-}) {
-  const { stats } = data;
+export function AttendeeHome() {
+  // The notifications card needs a "now" for its relative times; it has none to print yet.
+  const [now] = useState(() => new Date().toISOString());
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5">
-      <AttendeeHero data={data} now={now} />
+      <AttendeeHeroBlock />
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
-        <KpiCard label="Upcoming events" value={stats.upcomingEvents} />
-        <KpiCard label="Sessions booked" value={stats.sessionsBooked} />
-        <KpiCard label="Sessions to rate" value={stats.sessionsToRate} />
-        <KpiCard label="Polls voted" value={stats.pollsVoted} />
-      </div>
+      <AttendeeKpisBlock />
 
       <div className="grid gap-5 lg:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
-          <MyEventsCard events={data.events} />
-          <MyScheduleCard schedule={data.schedule} />
+        <div className="min-w-0 lg:col-span-2">
+          <AttendeeEventsBlock />
         </div>
-        <div className="flex min-w-0 flex-col gap-5">
-          <RateSessionCard prompt={data.ratingPrompt} />
-          <NotificationsCard
-            title="Notifications"
-            notifications={data.notifications}
-            now={now}
-            seeAllHref="/notifications"
-          />
-          <BecomeOrganizerCard />
+        <div className="min-w-0">
+          <AttendeeScheduleBlock />
         </div>
       </div>
+
+      <NotificationsCard
+        title="Notifications"
+        notifications={[]}
+        now={now}
+        seeAllHref="/notifications"
+        isStatic
+      />
     </div>
   );
 }

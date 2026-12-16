@@ -99,6 +99,7 @@ const ADMIN: readonly PermissionCode[] = [
   "ORGANIZER_VERIFY",
   "ORGANIZER_MANAGE",
   "MODERATION_MANAGE",
+  "EMAIL_FAILURE_MANAGE",
   "VENUE_MANAGE",
   "HALL_MANAGE",
 ];

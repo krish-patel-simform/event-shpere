@@ -54,6 +54,7 @@ describe("getCachePolicy: what the service worker may save", () => {
       // The user's own pages: the HTML is a shell for everyone, the personal data is kept apart
       "/my-agenda",
       "/my-tickets",
+      "/speaker/schedule",
       "/privacy",
       "/terms",
     ])("%s", (path) => {
@@ -199,7 +200,9 @@ describe("isOfflinePagePath (used by the page to ask for itself to be saved)", (
     expect(isOfflinePagePath("/events/summer-fest/sessions/s1")).toBe(true);
   });
 
-  it("accepts the user's own agenda and tickets pages", () => {
+  it("accepts the user's own agenda, tickets and speaker schedule pages", () => {
+    expect(isOfflinePagePath("/speaker/schedule")).toBe(true);
+    expect(isOfflinePagePath("/speaker/sessions")).toBe(false);
     expect(isOfflinePagePath("/my-agenda")).toBe(true);
     expect(isOfflinePagePath("/my-tickets")).toBe(true);
     expect(isOfflinePagePath("/my-tickets/")).toBe(true);

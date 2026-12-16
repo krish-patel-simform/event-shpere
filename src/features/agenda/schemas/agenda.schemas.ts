@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fromDateKey } from "@/src/core/format/date-key";
+import { dateKeySchema } from "@/src/core/format/date-key-schema";
 import { sessionModeEnum, sessionTypeEnum } from "../../../db/schemas";
 
 // The agenda API's contract: what each route accepts and answers. The server validates every
@@ -14,12 +14,8 @@ export const MAX_PLANNABLE_SESSIONS = 500;
 /** The longest search text: nobody types a longer title, and it bounds the query. */
 export const MAX_SEARCH_LENGTH = 100;
 
-// A calendar day written "2026-12-09", a real one ("2026-02-31" is refused). It is an IST day:
-// the agenda screens show IST times.
-export const dateKeySchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must look like 2026-12-09")
-  .refine((value) => fromDateKey(value) !== null, "Date is not a real day");
+// The day text of `?date=` is a core schema now (the speaker's schedule takes it too).
+export { dateKeySchema };
 
 // A uuid, not just a string: a malformed id would otherwise reach Postgres and become a 500.
 export const agendaSessionParam = z.object({

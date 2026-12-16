@@ -200,7 +200,7 @@ function SessionForm({
           </Card>
         </div>
 
-        <aside className="space-y-4 lg:sticky lg:top-4">
+        <aside className="space-y-4 lg:sticky lg:top-20">
           <Card title="Status">
             <p className="text-muted">
               A new session is on the schedule as soon as it is saved. Its

@@ -1,6 +1,11 @@
 import "server-only";
 import { Worker, type Job } from "bullmq";
+import { reportFailure } from "../../../core/http/report-failure";
 import { queueConnection } from "../../../core/redis/redis";
+import {
+  EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS,
+  EMAIL_RETRY_JOB_ID_PREFIX,
+} from "../constants";
 import {
   accountSetupJobSchema,
   cmsAccessJobSchema,
@@ -9,8 +14,29 @@ import {
 import { accountSetupEmail } from "../templates/account-setup.template";
 import { cmsAccessEmail } from "../templates/cms-access.template";
 import { organizerRejectedEmail } from "../templates/organizer-rejected.template";
+import {
+  cleanEmailDeadLetters,
+  hasNoAttemptsLeft,
+  moveToEmailDeadLetter,
+} from "./email-dead-letter.queue";
 import { EMAIL_QUEUE_NAME } from "./email.queue";
 import { sendEmail } from "./email.service";
+
+/**
+ * The key Resend uses to ignore a second send of the same email: the job's name and id. A manual
+ * retry of a dead letter is a NEW job (id "retry-<original id>"), so the prefix is taken off:
+ * the retry then has the SAME key as the first attempt, and if that first send actually went out
+ * (and only our call timed out) Resend skips the retry instead of delivering the email twice.
+ * Resend remembers a key for a limited time (about a day); a retry after that sends again, which
+ * is what a retry is for.
+ */
+function idempotencyKeyOf(job: Job): string {
+  const id = String(job.id ?? "");
+  const originalId = id.startsWith(EMAIL_RETRY_JOB_ID_PREFIX)
+    ? id.slice(EMAIL_RETRY_JOB_ID_PREFIX.length)
+    : id;
+  return `${job.name}/${originalId}`;
+}
 
 /** Turns one queued job into one sent email. Throwing makes BullMQ retry it. */
 export async function processEmailJob(job: Job): Promise<void> {
@@ -19,7 +45,7 @@ export async function processEmailJob(job: Job): Promise<void> {
       const { to, ...data } = accountSetupJobSchema.parse(job.data);
       await sendEmail(
         { to, ...accountSetupEmail(data) },
-        { idempotencyKey: `${job.name}/${job.id}` },
+        { idempotencyKey: idempotencyKeyOf(job) },
       );
       return;
     }
@@ -27,7 +53,7 @@ export async function processEmailJob(job: Job): Promise<void> {
       const { to, ...data } = cmsAccessJobSchema.parse(job.data);
       await sendEmail(
         { to, ...cmsAccessEmail(data) },
-        { idempotencyKey: `${job.name}/${job.id}` },
+        { idempotencyKey: idempotencyKeyOf(job) },
       );
       return;
     }
@@ -35,7 +61,7 @@ export async function processEmailJob(job: Job): Promise<void> {
       const { to, ...data } = organizerRejectedJobSchema.parse(job.data);
       await sendEmail(
         { to, ...organizerRejectedEmail(data) },
-        { idempotencyKey: `${job.name}/${job.id}` },
+        { idempotencyKey: idempotencyKeyOf(job) },
       );
       return;
     }
@@ -54,11 +80,39 @@ export function startEmailWorker(): Worker {
   worker.on("completed", (job) =>
     console.log(`[email] sent ${job.name} (${job.id})`),
   );
-  worker.on("failed", (job, error) =>
+  worker.on("failed", (job, error) => {
+    if (job && hasNoAttemptsLeft(job)) {
+      // Failed for good: park it in the dead letter queue for an admin, and report it.
+      reportFailure(
+        `[email] ${job.name} (${job.id}) failed for good, moving it to the dead letter queue:`,
+        error,
+      );
+      moveToEmailDeadLetter(job, error).catch((moveError: unknown) =>
+        reportFailure(
+          `[email] ${job.name} (${job.id}) could not be moved to the dead letter queue:`,
+          moveError,
+        ),
+      );
+      return;
+    }
     console.error(
       `[email] ${job?.name} (${job?.id}) failed, attempt ${job?.attemptsMade}:`,
       error.message,
-    ),
-  );
+    );
+  });
   return worker;
+}
+
+/**
+ * Starts the regular cleanup of old dead letters (they hold one-time links, so they must not
+ * stay in Redis forever). Runs once now and then every hour. Returns the function that stops it.
+ */
+export function startEmailDeadLetterCleanup(): () => void {
+  const run = () =>
+    cleanEmailDeadLetters().catch((error: unknown) =>
+      reportFailure("[email] dead letter cleanup failed:", error),
+    );
+  void run();
+  const timer = setInterval(run, EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS);
+  return () => clearInterval(timer);
 }

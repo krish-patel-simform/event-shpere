@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Card } from "@/src/core/ui";
+import { Card, SourceBadge } from "@/src/core/ui";
 import type { HomeNotification } from "../types/home-shared";
 import { formatRelativeTime } from "../utils/home-format";
 import { EmptyState } from "./EmptyState";
@@ -10,20 +10,26 @@ export function NotificationsCard({
   notifications,
   now,
   seeAllHref,
+  isStatic = false,
 }: {
   title: string;
   notifications: readonly HomeNotification[];
   now: string;
   seeAllHref: string;
+  /** The notifications module is not built yet: the card stays, marked Static. */
+  isStatic?: boolean;
 }) {
   return (
     <Card
       title={title}
       flush
       action={
-        <Link href={seeAllHref} className="text-sm font-semibold text-link">
-          See all
-        </Link>
+        <span className="flex items-center gap-2">
+          {isStatic && <SourceBadge source="static" />}
+          <Link href={seeAllHref} className="text-sm font-semibold text-link">
+            See all
+          </Link>
+        </span>
       }
     >
       {notifications.length === 0 ? (

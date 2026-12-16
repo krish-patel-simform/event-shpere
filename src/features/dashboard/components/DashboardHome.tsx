@@ -1,7 +1,6 @@
 "use client";
 
 import { useHasPermission } from "@/src/features/auth";
-import { ADMIN_OVERVIEW_SAMPLE } from "../utils/admin-overview.sample";
 import { AdminOverview } from "./admin/AdminOverview";
 import { AttendeeHome } from "./attendee/AttendeeHome";
 import {
@@ -27,8 +26,8 @@ export function DashboardHome({
   const isSpeaker = useHasPermission("SPEAKER_MANAGE_OWN");
   const hasRegistrations = useHasPermission("REGISTRATION_VIEW_OWN");
 
-  // TODO(API): every home below shows sample data until its endpoints exist.
-  if (canViewPlatform) return <AdminOverview data={ADMIN_OVERVIEW_SAMPLE} />;
+  // Every home loads its own data, block by block.
+  if (canViewPlatform) return <AdminOverview />;
   if (canViewOwnEvents) return <OrganizerHome />;
   if (isSpeaker) return <SpeakerHome />;
   if (hasRegistrations) return <AttendeeHome />;

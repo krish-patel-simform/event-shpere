@@ -1,98 +1,126 @@
-import { CircleDot } from "lucide-react";
 import Link from "next/link";
-import { Badge, Card, Timeline, type TimelineItem } from "@/src/core/ui";
-import type {
-  AttendeeSchedule,
-  AttendeeScheduleEntry,
-} from "../../types/attendee-home";
 import {
-  formatTimeRange,
-  formatWeekdayDayMonth,
-} from "../../utils/home-format";
-import { EmptyState } from "../EmptyState";
+  Alert,
+  Badge,
+  Button,
+  buttonStyles,
+  Card,
+  Timeline,
+  type TimelineItem,
+} from "@/src/core/ui";
+import {
+  AGENDA_ROUTES,
+  agendaSessionHref,
+  formatAgendaRange,
+  type AgendaItemDto,
+} from "@/src/features/agenda";
+import { formatWeekdayDayMonth } from "../../utils/home-format";
 
-function toTimelineItem(entry: AttendeeScheduleEntry): TimelineItem {
-  const time = formatTimeRange(entry.startsAt, entry.endsAt);
+/** What the badge next to a session says about the person's seat. A session that needs no seat has none. */
+const SEAT_BADGES = {
+  booked: { label: "Booked", tone: "success" },
+  open: { label: "Seat needed", tone: "warning" },
+  full: { label: "Full", tone: "danger" },
+} as const;
 
-  if (entry.kind === "break") {
-    return {
-      title: (
-        <span className="text-muted">
-          {time} · {entry.title}
-        </span>
-      ),
-    };
-  }
+function toTimelineItem(session: AgendaItemDto, now: string): TimelineItem {
+  const badge = session.seat === "none" ? null : SEAT_BADGES[session.seat];
+  const over = new Date(session.endsAt).getTime() <= new Date(now).getTime();
+  const details = [
+    session.hall ?? "Online",
+    session.speakers.length > 0 ? session.speakers.join(", ") : null,
+    session.eventTitle,
+  ].filter(Boolean);
 
   return {
-    done: true,
+    // A filled dot for a session that is already over, an empty one for what is still to come.
+    done: over,
     title: (
       <span className="flex flex-wrap items-start justify-between gap-2">
-        <span className="font-semibold">
-          {time} · {entry.title}
+        <span>
+          <span className="font-semibold">
+            {formatAgendaRange(session.startsAt, session.endsAt)}
+          </span>{" "}
+          ·{" "}
+          <Link
+            href={agendaSessionHref(session.eventSlug, session.id)}
+            className="font-semibold hover:underline"
+          >
+            {session.title}
+          </Link>
         </span>
-        <Badge tone="success">Booked</Badge>
+        {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
       </span>
     ),
-    detail: (
-      <>
-        {entry.location}
-        {entry.location && entry.speakers.length > 0 && " · "}
-        {entry.speakers.map((speaker, index) => (
-          <span key={speaker.slug}>
-            {index > 0 && ", "}
-            <Link
-              href={`/speakers/${speaker.slug}`}
-              className="font-medium text-link hover:underline"
-            >
-              {speaker.name}
-            </Link>
-          </span>
-        ))}
-      </>
-    ),
+    detail: details.join(" · "),
   };
 }
 
-/** The attendee's booked sessions for one day, in time order, with the gaps between them. */
-export function MyScheduleCard({
-  schedule,
-}: {
-  schedule: AttendeeSchedule | null;
-}) {
-  const hasSessions = schedule?.entries.some(
-    (entry) => entry.kind === "session",
-  );
+type MyScheduleCardProps = {
+  /** Today's sessions in time order (see todaysAgenda). */
+  sessions: readonly AgendaItemDto[];
+  /** ISO date-time "now": names the day and marks the sessions already over. */
+  now: string;
+  /** The first load is running: a skeleton shows instead of the timeline. */
+  isLoading?: boolean;
+  /** The load failed: the message, with a retry. */
+  error?: string | null;
+  onRetry?: () => void;
+};
 
+/** Today's sessions from the attendee's agenda, in time order (the first choice of each clash). */
+export function MyScheduleCard({
+  sessions,
+  now,
+  isLoading = false,
+  error = null,
+  onRetry,
+}: MyScheduleCardProps) {
   return (
     <Card
       title="My schedule"
-      description={
-        schedule &&
-        `${schedule.eventTitle} · ${formatWeekdayDayMonth(schedule.day)}`
-      }
+      description={`Today · ${formatWeekdayDayMonth(now)}`}
+      fill
+      // The empty state draws its own padding and centring; the other states use the card's.
+      flush={!isLoading && !error && sessions.length === 0}
       action={
-        <Link href="/my-agenda" className="text-sm font-semibold text-link">
+        <Link
+          href={AGENDA_ROUTES.mine}
+          className="text-sm font-semibold text-link"
+        >
           Full schedule
         </Link>
       }
-      flush
     >
-      {schedule && hasSessions ? (
-        <>
-          <div className="p-5">
-            <Timeline items={schedule.entries.map(toTimelineItem)} />
-          </div>
-          <p className="flex items-center gap-2 border-t border-line bg-surface-subtle px-5 py-3 text-sm text-muted">
-            <CircleDot aria-hidden="true" className="size-4 shrink-0" />
-            Live polls for these sessions will appear here while they&apos;re
-            running.
-          </p>
-        </>
+      {isLoading ? (
+        <div
+          role="status"
+          aria-label="Loading your schedule"
+          className="h-40 animate-pulse rounded bg-surface-subtle motion-reduce:animate-none"
+        />
+      ) : error ? (
+        <Alert tone="error" title="We couldn't load your schedule">
+          {error}
+          {onRetry && (
+            <Button variant="secondary" onClick={onRetry} className="mt-3">
+              Try again
+            </Button>
+          )}
+        </Alert>
+      ) : sessions.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-5 py-8 text-center">
+          <p className="text-muted">Nothing planned for today.</p>
+          <Link
+            href={AGENDA_ROUTES.build}
+            className={buttonStyles({ variant: "secondary" })}
+          >
+            Plan your agenda
+          </Link>
+        </div>
       ) : (
-        <EmptyState>
-          No sessions booked yet. Add sessions from an event&apos;s schedule.
-        </EmptyState>
+        <Timeline
+          items={sessions.map((session) => toTimelineItem(session, now))}
+        />
       )}
     </Card>
   );

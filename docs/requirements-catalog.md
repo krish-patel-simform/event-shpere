@@ -148,17 +148,17 @@ IDs marked **(added)** are not in the original spec text; they were added after 
 
 ### Analytics dashboard
 
-| ID     | Requirement                                                                                                              | Week | Status |
-| ------ | ------------------------------------------------------------------------------------------------------------------------ | ---- | ------ |
-| DASH-1 | KPI card: total registrations                                                                                            | 7    | Todo   |
-| DASH-2 | Line chart: ticket sales                                                                                                 | 7    | Todo   |
-| DASH-3 | Bar chart: event attendance                                                                                              | 7    | Todo   |
-| DASH-4 | Pie chart: poll participation                                                                                            | 7    | Todo   |
-| DASH-5 | Donut chart: session popularity                                                                                          | 7    | Todo   |
-| DASH-6 | Date filtering                                                                                                           | 7    | Todo   |
-| DASH-7 | Interactive charts                                                                                                       | 7    | Todo   |
-| DASH-8 | Data refresh                                                                                                             | 7    | Todo   |
-| BE-6   | Analytics endpoints built with SQL aggregations in Drizzle (group by, date ranges), scoped to the organizer's own events | 7    | Todo   |
+| ID     | Requirement                                                                                                              | Week | Status      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------ | ---- | ----------- |
+| DASH-1 | KPI card: total registrations                                                                                            | 7    | In progress |
+| DASH-2 | Line chart: ticket sales                                                                                                 | 7    | In progress |
+| DASH-3 | Bar chart: event attendance                                                                                              | 7    | In progress |
+| DASH-4 | Pie chart: poll participation                                                                                            | 7    | In progress |
+| DASH-5 | Donut chart: session popularity                                                                                          | 7    | Todo        |
+| DASH-6 | Date filtering                                                                                                           | 7    | In progress |
+| DASH-7 | Interactive charts                                                                                                       | 7    | In progress |
+| DASH-8 | Data refresh                                                                                                             | 7    | In progress |
+| BE-6   | Analytics endpoints built with SQL aggregations in Drizzle (group by, date ranges), scoped to the organizer's own events | 7    | In progress |
 
 ---
 

@@ -43,7 +43,8 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 6. **Polls** (ORG-4, POLL-1 to 5): built, leftovers in section 5. Then **notifications,
    announcements and SSE** (NOTIF-1 to 7, ORG-3). They need registered attendees and produce the
    notifications.
-7. **Analytics dashboards** on real data (DASH-1 to 8, BE-6), replacing the sample files.
+7. **Analytics dashboards** on real data (DASH-1 to 8, BE-6), replacing the sample files. Admin and
+   organizer, speaker and user (attendee) dashboards are all built (tracker in section 5).
 8. **Quality and delivery**: Sentry, error pages, PWA, tests, CI and SonarCloud, Vercel deploy,
    API collection, test report, documentation.
 
@@ -109,11 +110,12 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
       `attendees/page.tsx` still says "sample data" (fix it with the CSV work).
 - [ ] **Quick actions** on the event overview (send notification, manage polls, view analytics) are
       switched off (`EventContentCards.tsx`). They come with NOTIF-6, ORG-3, ORG-4 and DASH.
-- [ ] **Speaker "My sessions"** `/speaker/sessions`, its detail page and **submit a session**
-      `/speaker/sessions/new` use sample data (`MySessions.tsx`). The spec has organizers assigning
-      speakers, not speakers proposing sessions. Decide: wire "My sessions" to real data
-      (`GET /api/me/sessions` through `session_speakers`) and drop the submission call, or build
-      it. File upload for materials and the live console are shown as not available.
+- [x] **Speaker "My sessions"** `/speaker/sessions` and its detail page are wired to real data
+      (`GET /api/me/speaker-sessions` through `session_speakers`). The spec has organizers assigning
+      speakers, not speakers proposing sessions, so the **submit a session** page
+      (`/speaker/sessions/new`, its form, schema, sample data and tests) was deleted on 2026-12-15,
+      and My sessions has no create button. Still shown as not available: file upload for materials
+      and the live console.
 
 ### 3E. Venues and halls
 
@@ -151,11 +153,21 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
       `proxy.ts`. Still open: the vote routes (with POLL-1), and a check by hand that a blocked
       request answers 429.
 - [ ] **ADM-6 to ADM-9** are marked In progress in the catalog: verify and close them.
-- [ ] **Admin dashboard on real data**: `DashboardHome` still uses `ADMIN_OVERVIEW_SAMPLE`. Wire the
-      approval queue to `useGetOrganizerList({ verification: "pending" })` and add
-      `GET /api/admin/stats` (users, new users, approved and pending organizers, suspended,
-      weekly sign-ups; the route does not exist). Published and draft events and registrations can
-      use the events and registration tables now.
+- [ ] **Admin dashboard on real data** (2026-12-14, feature `dashboard`): four live blocks, four
+      requests sent together on mount, each with its own skeleton / error / retry. The sample file
+      `admin-overview.sample.ts` is gone: `GET /api/admin/dashboard/charts` (the sign-ups chart,
+      events by status and accounts by role in ONE request, `Promise.all` in the service; 8 weeks
+      starting on Monday UTC, empty weeks and unused roles filled with zeros) completes the page.
+      The other three:
+      `GET /api/admin/dashboard/kpis` (all five KPI cards in ONE request; the service counts them
+      with `Promise.all`; `?periodDays=7|30|90`, default 30), `GET /api/admin/dashboard/pending-organizers`
+      (max 5 oldest + `meta.total`; a row's **View** link opens `/admin/organizers/[id]`, the decision
+      stays there) and `GET /api/admin/dashboard/upcoming-events` (next 5 live or upcoming events,
+      cancelled and completed never listed). Backend and UI are built and tested. Not run against a
+      real database yet (no Docker here): open `/dashboard` as the admin once and check the numbers.
+      Open: the period select of the design (the KPI API already takes it; the chart is fixed at 8 weeks);
+      "suspended this month" was dropped because `users` has no `suspended_at` column; the design's
+      "Recent activity" was left out on purpose.
 - [ ] **Organizer review screen** `app/(app)/dashboard/page.tsx` still uses `SAMPLE_APPLICATION`:
       load `GET /api/me/organizer-application` (the route exists). Known gap: an attendee with a
       pending or rejected application sees the attendee home instead of the review screen until this
@@ -171,8 +183,30 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 - [ ] **User profile page**: "Last active" and Change role (`USER_ROLE_MANAGE`, one role per user).
       The user decided on 2026-10-27 that this page shows the account only (no organizer or speaker
       data). Event registrations and an audit log are open: ask before adding them here.
-- [ ] **Role home dashboards** (attendee, speaker, organizer) are sample data. They get real data
-      as registrations, sessions and analytics arrive.
+- [x] **User (attendee) dashboard**: built, see the tracker in section 5 ("Dashboards: progress
+      tracker"). Every role's home is now on live data.
+- [ ] **Organizer dashboard** (2026-12-15, feature `dashboard`): four live blocks, four requests
+      sent together, each scoped to the signed-in organizer from the login (never an id in the URL),
+      each with skeleton / error / retry: `GET /api/organizer/dashboard/kpis` (published, draft and
+      completed events, registrations and this week's, seats filled %; ONE request, `Promise.all`),
+      `GET /api/organizer/dashboard/registrations-chart` (last 14 days + change against the 14 before),
+      `GET /api/organizer/dashboard/publish-readiness` ("Ready to publish?": the checklist of the
+      draft that starts soonest and has not ended, built by `eventService.getNextDraftReadiness`
+      with the SAME `getPublishChecklist` the Publish action enforces; `data: null` when no draft is
+      waiting; a CMS outage shows the content item as "could not be checked", not ready, and still
+      answers 200) and `GET /api/organizer/dashboard/top-events` ("My events": the 5 events with the
+      most registrations). When the draft is ready the card's button links to the event page, where
+      the Publish dialog (registration window) lives: publishing from the dashboard itself is not
+      built. Built and tested, not yet run against a real database. Removed from the screen on
+      purpose: "Needs attention" and "Avg. session rating" (there is no ratings table).
+- [x] **UI fixes (2026-12-15)**: side panels that stick while scrolling (agenda, check-in, event
+      form, session form, profile settings, organizer review, public session) now stop below the
+      sticky top bar (`lg:top-below-header`, `--app-header-height` in `globals.css`) instead of
+      sliding under it (plain `lg:top-20`, the top bar is `h-16`; a custom CSS utility was tried
+      first and dropped because the dev server never recompiled it; `sticky-panels.test.ts` fails if a
+      panel is pinned too high); the top bar got the same side padding as the page (`sm:px-8`); a chart
+      card next to a taller card now stretches to its height (`Card` `fill`) instead of leaving a gap,
+      on the organizer and the admin dashboards.
 
 ## 5. Modules not started or partly started
 
@@ -492,11 +526,103 @@ What is left (from the 2026-12-07 review; the number is the review finding):
       poll announcements, organizer announcements, notification center UI and unread badge
       (`/notifications` is on sample data, and there are no notification routes).
 
-### Analytics dashboard (DASH-1 to 8, BE-6)
+### Dashboards: progress tracker (DASH-1 to 8, BE-6)
 
-- [ ] KPI, line, bar, pie and donut charts, date filter, interaction and refresh, built on SQL
-      aggregations scoped to the organizer's own events. `echarts` is installed; the dashboard
-      widgets are on sample data.
+Updated 2026-12-15 (speaker built). `/dashboard` picks the home by permission (`DashboardHome.tsx`, most powerful
+first: admin, organizer, speaker, attendee, else the organizer review screen). Every live home
+sends one request per block, all at once, each with skeleton / error / retry (React Query, one hook
+per file, no stale rows). Backend pattern: route → service (`Promise.all` for parallel counts) →
+repository, Zod on the response, DTOs, scoped by the login (never an id from the client).
+
+| Dashboard                                 | Status | What is there                                                                                                                                                                   |
+| ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin                                     | Built  | KPIs (one request), approval queue (5, View link), upcoming events (5, live or upcoming), charts (sign-ups by week, events by status, accounts by role).                        |
+| Organizer                                 | Built  | KPIs (one request), registrations per day (14 days), My events (top 5 by registrations), Ready to publish? (real checklist).                                                    |
+| Speaker (`SPEAKER_MANAGE_OWN`)            | Built  | KPIs (one request), registrations running total (14 days), to-dos (profile, polls), banner and upcoming sessions (`GET /api/me/speaker-sessions`). Static: average rating only. |
+| User / attendee (`REGISTRATION_VIEW_OWN`) | Built  | Banner (event on now, else the next), KPIs (one request), My events (top 5), today's schedule (agenda). Static: Notifications card (empty).                                     |
+
+Built and unit tested, **not yet run against a real database** (no Docker here): open `/dashboard`
+as the admin, an organizer, a speaker and an attendee once and check the numbers. Last full run: 685 suites, all passing.
+
+**Spec widgets (Module 9, organizer dashboard): "Built" above is NOT "DASH finished".** Status per
+requirement (the catalog has the same):
+
+| ID     | Widget                               | State                                                                                                                                                    |
+| ------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DASH-1 | KPI card: total registrations        | In progress: live (organizer KPIs); not yet checked on a real database                                                                                   |
+| DASH-2 | Ticket sales, **line chart**         | In progress: built 2026-12-16 (`GET /api/organizer/dashboard/ticket-sales`, `TicketSalesChart`); unit tested, not run on a real database or in a browser |
+| DASH-3 | Event attendance, **bar chart**      | In progress: built 2026-12-16 (`.../attendance`, `AttendanceChart`); same: not verified on real data                                                     |
+| DASH-4 | Poll participation, **pie chart**    | In progress: built 2026-12-16 (`.../poll-participation`, `PollParticipationChart`); same                                                                 |
+| DASH-5 | Session popularity, **donut chart**  | **Skipped on purpose** (decision 2026-12-16): no endpoint, no chart. Stays Todo.                                                                         |
+| DASH-6 | Date filtering                       | In progress: one period (7 / 30 / 90 days or custom, IST days, max 366) for the three widgets above                                                      |
+| DASH-7 | Interactive charts                   | In progress: tooltips on all three, legend click hides a series or a slice                                                                               |
+| DASH-8 | Data refresh                         | In progress: "Refresh" button on the organizer dashboard reads every block again (no timed refetch)                                                      |
+| BE-6   | SQL aggregations scoped to organizer | In progress: queries scoped by organizer; no real-database test yet (review finding #6)                                                                  |
+
+Who sees them: the organizer (`ANALYTICS_VIEW_EVENT`, own events only), below "My events" on
+`/dashboard`. The spec has no admin or speaker version of these widgets. Decisions taken (defaults,
+change them if you disagree): **ticket sales** = gross price of paid event tickets (platform fee
+left out, a later refund does not take a sale off its day, session seats not included), per IST day
+of payment; **attendance** = registered against people checked in at least once, for the 8 most
+recent published events that started in the period; **poll participation** = voters per poll for
+polls opened in the period, top 5 plus "Other polls"; the period applies to those three widgets
+only (the KPI cards and the 14-day registrations chart stay as they were). Amounts are shown with
+`$` (label only, see the currency decision).
+
+- [x] **Speaker "My schedule"** (`SpeakerSchedule.tsx`, page `/speaker/schedule`, menu link under
+      Speaking): built 2026-12-16 from the design board "Speaker · My schedule". Permission:
+      `SPEAKER_MANAGE_OWN`. Two new routes: `GET /api/me/speaker-schedule/days?scope=` (the IST days
+      that have a session, for the dots on the calendar) and `GET /api/me/speaker-schedule?date=&scope=`
+      (one IST day, earliest first). `scope=mine` lists the sessions the speaker presents
+      (scheduled or cancelled, in a published or cancelled event); `scope=programme` ("Full
+      programme") adds the other speakers' scheduled sessions of the published events the speaker
+      presents in. The calendar is the shared `DateBar` (moved from the agenda to `src/core/ui`, with
+      the IST day helpers in `src/core/format/india-day.ts`; the agenda imports them from there).
+      Decisions: days are IST days like the agenda; a cancelled session stays, struck through, with a
+      Cancelled badge (an event cancelled shows "Event cancelled"); the page opens on the next day
+      with a session. Removed from the design on purpose: "Export to calendar (.ics)". Instead of
+      an "Add" button on other speakers' rows, they link to the public session page (adding to the
+      agenda needs a booked seat, which the speaker books there). The Organizer notes and Upcoming
+      commitments cards were removed (no data behind them). **Offline** (2026-12-16): kept in
+      IndexedDB through the same personal persister as the agenda (not the service worker's Cache
+      Storage): `speakerSchedulePersistRule` (both queries, registered in `DashboardSession`), the
+      page `/speaker/schedule` added to the worker's saved pages (`sw-routes.ts`), and the next 7
+      days with sessions fetched ahead while online. Offline, a day that was never opened or fetched
+      says "This day isn't saved on this device" (the calendar stays); a refresh that fails with no
+      connection keeps the saved copy. The "Available offline" card is **Live** (shows the real last
+      sync). The speaker banner's "My schedule" buttons now open `/speaker/schedule` (they opened
+      the attendee agenda). Not run against a real database or a real offline browser yet: turn
+      the network off in DevTools after opening the page once.
+
+- [x] **User (attendee) dashboard** (`AttendeeHome.tsx`): built 2026-12-15, no sample data left.
+      Permission: `REGISTRATION_VIEW_OWN`. One new route, `GET /api/me/dashboard/kpis` (upcoming
+      events, sessions booked, polls voted, counted together). The banner and "My events" share one
+      call to `GET /api/me/registrations?when=upcoming&status=all&pageSize=10`; today's schedule
+      reads the whole agenda (`GET /api/me/agenda`, the same query as the agenda page, kept offline)
+      and keeps today's IST day. Decisions: the banner shows the event running now ("Happening
+      now", day X of Y) and otherwise the next one with a countdown; My events lists at most 5 (the
+      user's own cancelled tickets are dropped, an organizer-cancelled event is shown as cancelled);
+      today's schedule shows the first choice of each clash and leaves out cancelled sessions;
+      "Sessions booked" counts booked seats in the user's current and upcoming events (the event
+      must not be over; a session already over in a running event still counts; a seat held for a
+      payment does not); "Polls voted" counts different polls, all time. Removed: Sessions to rate,
+      Rate your session, Become an organizer. Still **Static**: the Notifications card (empty,
+      until the notifications module exists). Not done: a "View all" link from My events to the
+      tickets page for the events beyond the first 5.
+- [x] **Speaker dashboard** (`SpeakerHome.tsx`): built 2026-12-15, no sample data left. Permission:
+      `SPEAKER_MANAGE_OWN` (the one "My sessions" uses). Routes `GET /api/speaker/dashboard/kpis`,
+      `/registrations-chart`, `/todos`; the banner and "Your upcoming sessions" share one call to
+      `GET /api/me/speaker-sessions?status=scheduled&pageSize=5`. Decisions: "Under review" is
+      gone (sessions are only draft, scheduled or cancelled); the chart is a running total per day
+      (UTC) drawn with ECharts (hover for the day, the total and the day's new bookings); to-dos
+      are worked out from real data (profile has no bio or photo, upcoming session with no poll),
+      nothing is stored, a CMS outage only hides the profile item. The Attendee feedback and Recent
+      updates cards were removed (no ratings table, no notifications module). Still **Static**:
+      only the Average rating KPI card (shows a dash).
+- [ ] **Left over from the spec, not built**: a date filter on the organizer dashboard (DASH-6;
+      the KPI API takes `periodDays` for the admin, the organizer one is fixed), pie and donut on the
+      organizer dashboard (the admin one has them), and a Refresh button (DASH-7). Quick actions on
+      the event overview link to analytics (section 3D).
 
 ### PWA (PWA-1 to 5)
 

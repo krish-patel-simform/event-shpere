@@ -111,6 +111,9 @@ export {
   managedEventSchema,
   myEventListQuerySchema,
   myEventListResponseSchema,
+  publishChecklistItemSchema,
+  publishReadinessResponseSchema,
+  publishReadinessSchema,
   type EventDisplayStatus,
   type EventOverviewData,
   type EventSort,
@@ -119,6 +122,8 @@ export {
   type FullSession,
   type ManagedEvent,
   type MyEventListQuery,
+  type PublishChecklistItemDto,
+  type PublishReadinessDto,
 } from "./schemas/event-manage.schemas";
 export {
   createEventBodySchema,

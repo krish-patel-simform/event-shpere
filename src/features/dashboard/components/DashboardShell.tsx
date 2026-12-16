@@ -159,7 +159,11 @@ export function DashboardShell({
 
       <div className="flex min-h-dvh min-w-0 flex-col">
         {/* Sticky: the top bar stays in view while the page scrolls under it. */}
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
+        {/* h-16 = 4rem. A side panel that sticks while scrolling must stop BELOW this bar:
+            `lg:sticky lg:top-20` (4rem for the bar + 1rem of space). A smaller top (top-4) slides the
+            panel under the bar. A test checks every sticky panel. The side padding is the same as
+            <main>'s (px-4, sm:px-8), so the search box and the avatar line up with the content. */}
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 sm:px-8">
           <button
             type="button"
             onClick={() => drawer.current?.showModal()}

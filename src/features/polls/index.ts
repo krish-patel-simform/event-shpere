@@ -3,7 +3,12 @@ export { AttendeePollDetail } from "./components/AttendeePollDetail";
 export { AttendeePollsPage } from "./components/AttendeePollsPage";
 export { PollsOverview } from "./components/PollsOverview";
 export { SessionPollsPanel } from "./components/SessionPollsPanel";
-export { POLL_ROUTES, attendeePollHref, sessionPollsHref } from "./routes";
+export {
+  POLL_ROUTES,
+  attendeePollHref,
+  sessionPollsHref,
+  speakerSessionPollsHref,
+} from "./routes";
 export type { SessionPollContext } from "./types/session-polls.types";
 export {
   listMyPollsQuerySchema,

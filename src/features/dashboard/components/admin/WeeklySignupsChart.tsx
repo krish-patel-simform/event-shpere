@@ -3,14 +3,16 @@
 import dynamic from "next/dynamic";
 import { useCallback } from "react";
 import type { ChartPalette } from "@/src/core/charts/chart-palette";
-import type { WeeklySignups } from "../../types/admin-overview";
+import type { WeeklySignups } from "../../schemas/admin-dashboard.schemas";
 import {
   buildWeeklySignupsOption,
   formatWeekLabel,
 } from "../../utils/chart-options";
 import { formatCount } from "@/src/core/format/format-number";
 
-const CHART_HEIGHT = "h-48";
+// At least 12rem tall, and it grows to fill the card: the card stretches to the height of the
+// breakdown card next to it, so the chart takes the space instead of leaving a gap.
+const CHART_HEIGHT = "min-h-48 flex-1";
 
 function ChartSkeleton() {
   return (
@@ -58,7 +60,7 @@ export function WeeklySignupsChart({
   );
 
   return (
-    <section className="min-w-0 rounded-lg border border-line bg-surface">
+    <section className="flex h-full min-w-0 flex-col rounded-lg border border-line bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <h2 className="font-semibold">New sign-ups per week</h2>
@@ -77,7 +79,7 @@ export function WeeklySignupsChart({
         </ul>
       </div>
 
-      <div className="p-5">
+      <div className="flex min-h-0 flex-1 flex-col p-5">
         {weeks.length === 0 || isEmpty ? (
           <p
             className={`${CHART_HEIGHT} grid place-items-center text-center text-muted`}

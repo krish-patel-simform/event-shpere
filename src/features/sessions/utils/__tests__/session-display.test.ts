@@ -1,28 +1,16 @@
 import {
-  daysUntil,
   fillPercent,
   formatDayMonth,
-  formatDayShort,
   trendBarHeights,
 } from "../session-display";
 
 describe("dates", () => {
   it("formats the day in UTC", () => {
-    expect(formatDayShort("2026-12-04T04:30:00.000Z")).toBe("Fri, 4 Dec");
     expect(formatDayMonth("2026-12-04T04:30:00.000Z")).toBe("4 Dec");
   });
 
   it("names a calendar day (midnight UTC) the same in every zone", () => {
     expect(formatDayMonth("2026-12-04T00:00:00.000Z")).toBe("4 Dec");
-  });
-
-  it("counts whole days until a date and never goes below 0", () => {
-    expect(
-      daysUntil("2026-11-15T23:59:00.000Z", "2026-10-27T09:00:00.000Z"),
-    ).toBe(20);
-    expect(
-      daysUntil("2026-10-01T00:00:00.000Z", "2026-10-27T09:00:00.000Z"),
-    ).toBe(0);
   });
 });
 

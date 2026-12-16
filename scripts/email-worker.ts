@@ -4,14 +4,19 @@
 // `--conditions=react-server` in the npm script turns `server-only` imports into no-ops,
 // the same way the seed script reuses server code.
 import "dotenv/config";
-import { startEmailWorker } from "../src/features/email/server/email.worker";
+import {
+  startEmailDeadLetterCleanup,
+  startEmailWorker,
+} from "../src/features/email/server/email.worker";
 
 const worker = startEmailWorker();
+const stopCleanup = startEmailDeadLetterCleanup();
 console.log("[email] worker started, waiting for jobs…");
 
 // Finish the job in progress before exiting (Ctrl+C or a platform shutdown).
 async function shutdown(signal: string) {
   console.log(`[email] ${signal} received, closing worker…`);
+  stopCleanup();
   await worker.close();
   process.exit(0);
 }

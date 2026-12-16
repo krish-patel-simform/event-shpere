@@ -21,6 +21,16 @@ export const sessionQueryKeys = {
    */
   admin: (query: object) => ["sessions", "admin", query] as const,
   adminAll: ["sessions", "admin"] as const,
+  /**
+   * The speaker's "My schedule": the days with sessions (the calendar's dots) and one day's
+   * sessions, per scope (`mine` or `programme`). Under `mineAll`, so whatever refreshes the
+   * speaker's sessions (a move, a cancel) refreshes their schedule too.
+   */
+  scheduleAll: ["sessions", "mine", "schedule"] as const,
+  scheduleDays: (scope: string) =>
+    ["sessions", "mine", "schedule", "days", scope] as const,
+  scheduleDay: (scope: string, date: string) =>
+    ["sessions", "mine", "schedule", "day", scope, date] as const,
   /** One of the speaker's own sessions: their session page. Also under `mineAll`. */
   mineDetail: (sessionId: string) =>
     ["sessions", "mine", "detail", sessionId] as const,

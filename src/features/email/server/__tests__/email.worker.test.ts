@@ -1,7 +1,18 @@
 import type { Job } from "bullmq";
 import { Worker } from "bullmq";
+import { reportFailure } from "../../../../core/http/report-failure";
+import { EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS } from "../../constants";
+import {
+  cleanEmailDeadLetters,
+  hasNoAttemptsLeft,
+  moveToEmailDeadLetter,
+} from "../email-dead-letter.queue";
 import { sendEmail } from "../email.service";
-import { processEmailJob, startEmailWorker } from "../email.worker";
+import {
+  processEmailJob,
+  startEmailDeadLetterCleanup,
+  startEmailWorker,
+} from "../email.worker";
 
 // No Redis, no BullMQ internals, no Resend: the worker's own logic is what is under test.
 jest.mock("bullmq", () => ({
@@ -11,6 +22,15 @@ jest.mock("../../../../core/redis/redis", () => ({
   queueConnection: { url: "redis://test" },
 }));
 jest.mock("../email.service", () => ({ sendEmail: jest.fn() }));
+// The dead letter queue has its own tests: here only WHEN the worker uses it is checked.
+jest.mock("../email-dead-letter.queue", () => ({
+  cleanEmailDeadLetters: jest.fn(),
+  hasNoAttemptsLeft: jest.fn(),
+  moveToEmailDeadLetter: jest.fn(),
+}));
+jest.mock("../../../../core/http/report-failure", () => ({
+  reportFailure: jest.fn(),
+}));
 
 const send = jest.mocked(sendEmail);
 
@@ -43,6 +63,49 @@ describe("processEmailJob", () => {
 
     expect(send.mock.calls[0][1]).toEqual({
       idempotencyKey: "account-setup/42",
+    });
+  });
+
+  it("gives a manual retry (job 'retry-42') the SAME key as the first attempt (job '42'), so a send that was delivered but timed out is not delivered twice", async () => {
+    await processEmailJob(fakeJob("account-setup", jobData, "42"));
+    await processEmailJob(fakeJob("account-setup", jobData, "retry-42"));
+
+    expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
+    expect(send.mock.calls[1][1]).toEqual({
+      idempotencyKey: "account-setup/42",
+    });
+  });
+
+  it.each([
+    ["cms-access", "cms-access-1"],
+    ["organizer-rejected", "organizer-rejected-1"],
+  ])("takes the retry prefix off for '%s' too", async (name, id) => {
+    const data =
+      name === "cms-access"
+        ? {
+            to: "olga@acme.test",
+            firstName: "Olga",
+            registerUrl:
+              "http://cms.test/admin/auth/register?registrationToken=abc",
+          }
+        : {
+            to: "olga@acme.test",
+            firstName: "Olga",
+            organizationName: "Acme Events",
+            reason: "Website could not be verified",
+            loginUrl: "https://app.test/login",
+          };
+
+    await processEmailJob(fakeJob(name, data, `retry-${id}`));
+
+    expect(send.mock.calls[0][1]).toEqual({ idempotencyKey: `${name}/${id}` });
+  });
+
+  it("only takes off a PREFIX: 'retry-' inside an id is kept", async () => {
+    await processEmailJob(fakeJob("account-setup", jobData, "x-retry-42"));
+
+    expect(send.mock.calls[0][1]).toEqual({
+      idempotencyKey: "account-setup/x-retry-42",
     });
   });
 
@@ -158,5 +221,112 @@ describe("startEmailWorker", () => {
     expect(logged).toContain("Resend is down");
     expect(logged).not.toContain(jobData.passwordSetupUrl);
     error.mockRestore();
+  });
+});
+
+describe("startEmailWorker: a job that failed", () => {
+  const job = {
+    name: "account-setup",
+    id: "42",
+    attemptsMade: 3,
+    data: jobData,
+  };
+
+  function failedHandler() {
+    const worker = startEmailWorker();
+    const onFailed = jest
+      .mocked(worker.on)
+      .mock.calls.find(([event]) => event === "failed")?.[1];
+    return onFailed as (job: unknown, error: Error) => void;
+  }
+
+  it("moves it to the dead letter queue when it has no attempts left, and reports it", () => {
+    jest.mocked(hasNoAttemptsLeft).mockReturnValueOnce(true);
+    jest.mocked(moveToEmailDeadLetter).mockResolvedValue(undefined);
+    const error = new Error("Resend failed (rate_limit_exceeded, HTTP 429)");
+
+    failedHandler()(job, error);
+
+    expect(moveToEmailDeadLetter).toHaveBeenCalledWith(job, error);
+    expect(reportFailure).toHaveBeenCalledTimes(1);
+    // Where is reported with the name and id only, never the job data.
+    const [where] = jest.mocked(reportFailure).mock.calls[0];
+    expect(where).toContain("account-setup");
+    expect(where).toContain("42");
+    expect(where).not.toContain(jobData.passwordSetupUrl);
+  });
+
+  it("does not use the dead letter queue while BullMQ will still retry it", () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    jest.mocked(hasNoAttemptsLeft).mockReturnValueOnce(false);
+
+    failedHandler()({ ...job, attemptsMade: 1 }, new Error("Resend is down"));
+
+    expect(moveToEmailDeadLetter).not.toHaveBeenCalled();
+    expect(reportFailure).not.toHaveBeenCalled();
+    jest.mocked(console.error).mockRestore();
+  });
+
+  it("reports it when the move to the dead letter queue fails, without crashing the worker", async () => {
+    jest.mocked(hasNoAttemptsLeft).mockReturnValueOnce(true);
+    jest
+      .mocked(moveToEmailDeadLetter)
+      .mockRejectedValueOnce(new Error("Redis down"));
+
+    failedHandler()(job, new Error("Resend is down"));
+    await new Promise(process.nextTick);
+
+    // Once for the failed email, once for the move that failed.
+    expect(reportFailure).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(reportFailure).mock.calls[1][0]).toContain(
+      "could not be moved",
+    );
+  });
+});
+
+describe("startEmailDeadLetterCleanup", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.mocked(cleanEmailDeadLetters).mockResolvedValue([]);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it("cleans once at start and then every hour", () => {
+    const stop = startEmailDeadLetterCleanup();
+    expect(cleanEmailDeadLetters).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS);
+    expect(cleanEmailDeadLetters).toHaveBeenCalledTimes(2);
+
+    jest.advanceTimersByTime(EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS);
+    expect(cleanEmailDeadLetters).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it("stops cleaning when the returned function is called", () => {
+    const stop = startEmailDeadLetterCleanup();
+    stop();
+
+    jest.advanceTimersByTime(EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS * 3);
+
+    expect(cleanEmailDeadLetters).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a failed cleanup and keeps running", async () => {
+    jest
+      .mocked(cleanEmailDeadLetters)
+      .mockRejectedValueOnce(new Error("Redis down"));
+
+    const stop = startEmailDeadLetterCleanup();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(reportFailure).toHaveBeenCalledWith(
+      "[email] dead letter cleanup failed:",
+      expect.any(Error),
+    );
+    jest.advanceTimersByTime(EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS);
+    expect(cleanEmailDeadLetters).toHaveBeenCalledTimes(2);
+    stop();
   });
 });

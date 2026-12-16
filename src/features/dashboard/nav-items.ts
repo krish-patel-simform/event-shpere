@@ -2,12 +2,14 @@ import {
   Bell,
   Building2,
   CalendarCheck,
+  CalendarClock,
   CalendarDays,
   Clock,
   CreditCard,
   Landmark,
   LayoutDashboard,
   ListChecks,
+  MailWarning,
   MapPin,
   Mic,
   Percent,
@@ -26,6 +28,7 @@ import {
 import type { PermissionCode } from "@/src/core/auth/permission-catalog";
 import { AGENDA_ROUTES } from "@/src/features/agenda";
 import { EARNINGS_ROUTES } from "@/src/features/earnings";
+import { EMAIL_ROUTES } from "@/src/features/email";
 import { EVENT_ROUTES } from "@/src/features/events";
 import { NOTIFICATION_ROUTES } from "@/src/features/notifications";
 import { ORGANIZER_ROUTES } from "@/src/features/organizer";
@@ -67,6 +70,7 @@ export const ADMIN_ROUTES = {
   polls: POLL_ROUTES.admin,
   users: USER_ROUTES.list,
   venues: VENUE_ROUTES.list,
+  emailFailures: EMAIL_ROUTES.failures,
   platformFee: PAYMENT_ROUTES.platformFee,
   payoutAccounts: PAYMENT_ROUTES.payoutAccounts,
 } as const;
@@ -178,6 +182,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         access: "SPEAKER_MANAGE_OWN",
       },
       {
+        // The speaker's calendar: their sessions by day, optionally with the whole programme.
+        label: "My schedule",
+        href: SESSION_ROUTES.schedule,
+        icon: CalendarClock,
+        access: "SPEAKER_MANAGE_OWN",
+      },
+      {
         // The polls of the sessions the speaker presents (events → sessions → their polls).
         label: "Polls",
         href: POLL_ROUTES.speaker,
@@ -232,6 +243,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: ADMIN_ROUTES.venues,
         icon: Building2,
         access: "VENUE_MANAGE",
+      },
+      {
+        // Emails that failed every attempt (the dead letter queue): retry or discard.
+        label: "Email failures",
+        href: ADMIN_ROUTES.emailFailures,
+        icon: MailWarning,
+        access: "EMAIL_FAILURE_MANAGE",
       },
     ],
   },
