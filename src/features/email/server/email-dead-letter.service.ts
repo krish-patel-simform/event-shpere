@@ -1,5 +1,5 @@
 import "server-only";
-import { NotFoundError } from "../../../core/http/errors";
+import { ConflictError, NotFoundError } from "../../../core/http/errors";
 import type { PageMeta } from "../../../core/http/response";
 import type {
   EmailDeadLetterDetailDto,
@@ -8,6 +8,7 @@ import type {
   RetryEmailDeadLetterDto,
 } from "../schemas/email-dead-letter.schemas";
 import {
+  getLinkExpiresAt,
   toEmailDeadLetterDetail,
   toEmailDeadLetterListItem,
 } from "./email-dead-letter.dto";
@@ -22,6 +23,7 @@ import {
  */
 export function createEmailDeadLetterService(
   repository: EmailDeadLetterRepository,
+  now: () => number = Date.now,
 ) {
   async function getRecord(id: string) {
     const record = await repository.findById(id);
@@ -52,9 +54,20 @@ export function createEmailDeadLetterService(
      * A manual retry. The email goes back into the email queue with one attempt. If that attempt
      * fails, the worker puts it back here and the admin can retry it again (after fixing the
      * cause) or discard it. If it succeeds, nothing is left anywhere.
+     *
+     * 409 LINK_EXPIRED when the link in the email has stopped working: sending it again would
+     * only deliver a dead link, so nothing is queued and the entry stays (the admin can discard
+     * it and invite the person again).
      */
     async retry(id: string): Promise<RetryEmailDeadLetterDto> {
       const record = await getRecord(id);
+      const expiresAt = getLinkExpiresAt(record);
+      if (expiresAt !== undefined && expiresAt <= now()) {
+        throw new ConflictError(
+          "LINK_EXPIRED",
+          "The link in this email has expired. Discard it and invite the person again.",
+        );
+      }
       // Queue the retry BEFORE removing the entry: a failure in between leaves the entry (the
       // admin can try again; the fixed retry id and the Resend idempotency key stop a duplicate)
       // instead of losing the email.

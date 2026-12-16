@@ -1,5 +1,7 @@
 import { NotFoundError } from "../../../../core/http/errors";
 import {
+  cmsAccessData,
+  CREATED_AT,
   deadLetterDetail,
   deadLetterListItem,
   deadLetterRecord,
@@ -20,12 +22,16 @@ const repository = {
   remove: jest.fn(),
   enqueueRetry: jest.fn(),
 } satisfies Record<keyof EmailDeadLetterRepository, jest.Mock>;
+// The fixture's setup link lives 24 hours from CREATED_AT; the clock decides if it is still good.
+let nowMs = FAILED_AT;
 const service = createEmailDeadLetterService(
   repository as unknown as EmailDeadLetterRepository,
+  () => nowMs,
 );
 
 beforeEach(() => {
   jest.resetAllMocks();
+  nowMs = FAILED_AT;
   repository.findById.mockResolvedValue(deadLetterRecord());
   repository.enqueueRetry.mockResolvedValue(undefined);
   repository.remove.mockResolvedValue(undefined);
@@ -116,6 +122,45 @@ describe("emailDeadLetterService.retry", () => {
     const result = await service.retry("dead-42");
 
     expect(result).toEqual({ id: "dead-42", status: "retrying" });
+    expect(repository.enqueueRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a 409 LINK_EXPIRED when the setup link has expired, and queues and removes nothing", async () => {
+    nowMs = CREATED_AT + 24 * 60 * 60 * 1000; // the very moment the link stops working
+
+    await expect(service.retry("dead-42")).rejects.toMatchObject({
+      status: 409,
+      code: "LINK_EXPIRED",
+    });
+    expect(repository.enqueueRetry).not.toHaveBeenCalled();
+    expect(repository.remove).not.toHaveBeenCalled();
+  });
+
+  it("retries a setup link that is still valid, one millisecond before it expires", async () => {
+    nowMs = CREATED_AT + 24 * 60 * 60 * 1000 - 1;
+
+    await expect(service.retry("dead-42")).resolves.toEqual({
+      id: "dead-42",
+      status: "retrying",
+    });
+    expect(repository.enqueueRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not block an email whose link has no known deadline (cms-access), however old", async () => {
+    nowMs = CREATED_AT + 365 * 24 * 60 * 60 * 1000;
+    repository.findById.mockResolvedValue(
+      deadLetterRecord("dead-42", {
+        original: {
+          name: "cms-access",
+          data: cmsAccessData,
+          jobId: "42",
+          createdAt: CREATED_AT,
+        },
+      }),
+    );
+
+    await service.retry("dead-42");
+
     expect(repository.enqueueRetry).toHaveBeenCalledTimes(1);
   });
 

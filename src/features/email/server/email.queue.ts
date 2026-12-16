@@ -34,18 +34,25 @@ async function enqueue<N extends EmailJobName>(
 
 /**
  * The admin's one manual retry of a dead letter: the same email again, with ONE attempt and no
- * backoff. The fixed job id makes BullMQ ignore a second add (a double click sends one email).
- * `originalJobId` is the id the email had when it first failed.
+ * backoff. The fixed job id makes BullMQ ignore a second add while a retry is still queued or
+ * running (a double click sends one email). `originalJobId` is the id the email had when it
+ * first failed.
+ *
+ * A retry that already FAILED stays in the queue for a day (`removeOnFail`), and BullMQ would
+ * ignore a new add with the same id, so the admin's Retry would send nothing while the dead
+ * letter is removed. So a failed retry job is removed first, and the add always creates a job or
+ * finds one that is still live.
  */
 export async function enqueueEmailRetry(
   name: string,
   data: unknown,
   originalJobId: string,
 ): Promise<void> {
-  await getEmailQueue().add(name, data, {
-    jobId: `${EMAIL_RETRY_JOB_ID_PREFIX}${originalJobId}`,
-    attempts: 1,
-  });
+  const queue = getEmailQueue();
+  const jobId = `${EMAIL_RETRY_JOB_ID_PREFIX}${originalJobId}`;
+  const previous = await queue.getJob(jobId);
+  if (previous && (await previous.isFailed())) await previous.remove();
+  await queue.add(name, data, { jobId, attempts: 1 });
 }
 
 /** Queued, not sent: the email worker process delivers it. Call only after the DB commit. */

@@ -23,6 +23,21 @@ export function maskEmail(address: string | undefined): string {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+/**
+ * When the link in the email stops working, in ms. Only an account-setup link expires; the others
+ * have no deadline we know of (undefined). Shown in the detail and checked before a retry.
+ */
+export function getLinkExpiresAt(
+  record: EmailDeadLetterRecord,
+): number | undefined {
+  const { original } = record.envelope;
+  if (original.name !== "account-setup") return undefined;
+  const setup = accountSetupJobSchema.safeParse(original.data);
+  return setup.success
+    ? original.createdAt + setup.data.expiresInHours * 60 * 60 * 1000
+    : undefined;
+}
+
 export function toEmailDeadLetterListItem(
   record: EmailDeadLetterRecord,
   safe = safeFieldsSchema.safeParse(record.envelope.original.data),
@@ -42,18 +57,11 @@ export function toEmailDeadLetterListItem(
 export function toEmailDeadLetterDetail(
   record: EmailDeadLetterRecord,
 ): EmailDeadLetterDetailDto {
-  const { original } = record.envelope;
-  const safe = safeFieldsSchema.safeParse(original.data);
-  // Only an account-setup link expires; the others have no deadline we know of.
-  const setup =
-    original.name === "account-setup"
-      ? accountSetupJobSchema.safeParse(original.data)
-      : undefined;
+  const safe = safeFieldsSchema.safeParse(record.envelope.original.data);
+  const expiresAt = getLinkExpiresAt(record);
   return {
     ...toEmailDeadLetterListItem(record, safe),
     firstName: safe.success ? (safe.data.firstName ?? null) : null,
-    linkExpiresAt: setup?.success
-      ? iso(original.createdAt + setup.data.expiresInHours * 60 * 60 * 1000)
-      : null,
+    linkExpiresAt: expiresAt === undefined ? null : iso(expiresAt),
   };
 }
