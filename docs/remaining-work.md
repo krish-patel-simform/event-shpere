@@ -544,6 +544,25 @@ repository, Zod on the response, DTOs, scoped by the login (never an id from the
 Built and unit tested, **not yet run against a real database** (no Docker here): open `/dashboard`
 as the admin, an organizer, a speaker and an attendee once and check the numbers. Last full run: 685 suites, all passing.
 
+**Spec widgets (Module 9, organizer dashboard): "Built" above is NOT "DASH finished".** Status per
+requirement (the catalog has the same):
+
+| ID     | Widget                               | State                                                                                   |
+| ------ | ------------------------------------ | --------------------------------------------------------------------------------------- |
+| DASH-1 | KPI card: total registrations        | In progress: live (organizer KPIs); not yet checked on a real database                  |
+| DASH-2 | Ticket sales, **line chart**         | Todo: the organizer chart is a **bar** chart of registrations per day, not ticket sales |
+| DASH-3 | Event attendance, **bar chart**      | Todo: no endpoint, no chart                                                             |
+| DASH-4 | Poll participation, **pie chart**    | Todo: no endpoint, no chart                                                             |
+| DASH-5 | Session popularity, **donut chart**  | Todo: no endpoint, no chart                                                             |
+| DASH-6 | Date filtering                       | Todo: the chart is a fixed 14 days (only the admin KPIs take `periodDays`)              |
+| DASH-7 | Interactive charts                   | Todo: comes with the charts above (tooltips, legend toggles)                            |
+| DASH-8 | Data refresh                         | Todo: blocks have a retry button for errors, but no Refresh button or timed refetch     |
+| BE-6   | SQL aggregations scoped to organizer | In progress: queries scoped by organizer; no real-database test yet (review finding #6) |
+
+Who sees them: the organizer (`ANALYTICS_VIEW_EVENT`, own events only). The spec has no admin or
+speaker version of these five widgets. Decisions needed before building: what "ticket sales"
+means (gross or net of refunds), what "attendance" means (checked in), what the poll pie compares.
+
 - [x] **Speaker "My schedule"** (`SpeakerSchedule.tsx`, page `/speaker/schedule`, menu link under
       Speaking): built 2026-12-16 from the design board "Speaker · My schedule". Permission:
       `SPEAKER_MANAGE_OWN`. Two new routes: `GET /api/me/speaker-schedule/days?scope=` (the IST days
