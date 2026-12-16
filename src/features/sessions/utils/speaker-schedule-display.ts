@@ -18,7 +18,7 @@ export function scheduleWindow(
   today: string,
 ): ScheduleWindow {
   if (days.length === 0) return { min: today, max: today, start: today };
-  const sorted = [...days].sort();
+  const sorted = [...days].sort((a, b) => a.localeCompare(b));
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
   return {
