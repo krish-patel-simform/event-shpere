@@ -1,6 +1,9 @@
-import { cn } from "@/src/core/ui";
+import { cn } from "./cn";
 
-/** A row of buttons where exactly one is pressed: "Chart | Table", "Bar | Pie | Donut". */
+/**
+ * A row of buttons where exactly one is pressed: "Chart | Table", "Bar | Pie | Donut",
+ * "My items | Full programme".
+ */
 export function SegmentedControl<Key extends string>({
   label,
   options,

@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 import type { ChartPalette } from "@/src/core/charts/chart-palette";
 import { formatCount } from "@/src/core/format/format-number";
-import { StateMessage } from "@/src/core/ui";
+import { SegmentedControl, StateMessage } from "@/src/core/ui";
 import type { PollDto } from "../schemas/poll.schemas";
 import {
   buildPollChartOption,
@@ -16,7 +16,6 @@ import {
   type PollChartKind,
 } from "../utils/poll-chart-option";
 import { participation } from "../utils/session-polls";
-import { SegmentedControl } from "./SegmentedControl";
 
 const CHART_HEIGHT = "h-64";
 

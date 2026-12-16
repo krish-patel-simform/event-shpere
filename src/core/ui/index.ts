@@ -14,6 +14,7 @@ export {
   type CursorPaginationProps,
 } from "./CursorPagination";
 export { DataTable, type DataColumn } from "./DataTable";
+export { DateBar } from "./DateBar";
 export { DatePicker } from "./DatePicker";
 export { DescriptionList, type DescriptionItem } from "./DescriptionList";
 export { Dialog, DialogBody, DialogFooter } from "./Dialog";
@@ -34,6 +35,7 @@ export {
 } from "./SearchableSelect";
 export { RefreshButton } from "./RefreshButton";
 export { SearchBox } from "./SearchBox";
+export { SegmentedControl } from "./SegmentedControl";
 export { SourceBadge, type DataSource } from "./SourceBadge";
 export { StateMessage } from "./StateMessage";
 export { StaticPreviewPicker } from "./StaticPreviewPicker";

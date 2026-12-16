@@ -19,6 +19,7 @@ import {
   Alert,
   Button,
   buttonStyles,
+  DateBar,
   SearchBox,
   StateMessage,
 } from "@/src/core/ui";
@@ -56,7 +57,6 @@ import {
   AgendaSkeleton,
   SavingNotice,
 } from "./AgendaStates";
-import { DateBar } from "./DateBar";
 import { OverlapDialog } from "./OverlapDialog";
 import { ProgrammeRow } from "./ProgrammeRow";
 import { AGENDA_DROP_ID, YourAgendaPanel } from "./YourAgendaPanel";

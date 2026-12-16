@@ -4,16 +4,17 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
-import "@/src/core/ui/date-picker.css";
-import "./agenda-calendar.css";
-import { cn } from "@/src/core/ui";
-import { fromDateKey, toDateKey } from "@/src/core/format/date-key";
-import { addDays, dayStart, formatDayLong } from "../utils/agenda-time";
+import "./date-picker.css";
+import "./date-bar.css";
+import { fromDateKey, toDateKey } from "../format/date-key";
+import { addDays, dayStart, formatDayLong } from "../format/india-day";
+import { cn } from "./cn";
 
 /**
- * Picks the day of the Build page: arrows for the day before and after, a button that opens a
+ * Picks one day (an IST day key): arrows for the day before and after, a button that opens a
  * month calendar, and "Today". Days before `min` and after `max` are greyed out and cannot be
  * chosen; any day inside can, with or without sessions. A dot marks the days that have sessions.
+ * Used by the agenda pages and the speaker's schedule.
  */
 export function DateBar({
   value,

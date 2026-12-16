@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { showsStoredCopy } from "@/src/core/api-client/network-error";
 import { useIsOffline } from "@/src/core/network/use-is-offline";
-import { Alert, Button, buttonStyles } from "@/src/core/ui";
+import { Alert, Button, buttonStyles, DateBar } from "@/src/core/ui";
 import { GoogleCalendarSection } from "../../calendar";
 import { useAddSessionToAgenda } from "../hooks/useAddSessionToAgenda";
 import { useGetMyAgenda } from "../hooks/useGetMyAgenda";
@@ -50,7 +50,6 @@ import {
 } from "./AgendaStates";
 import { AgendaStatsBar } from "./AgendaStatsBar";
 import { AgendaTimeline, clashElementId } from "./AgendaTimeline";
-import { DateBar } from "./DateBar";
 
 /** How long "Removed" offers Undo. */
 const UNDO_MS = 8_000;
