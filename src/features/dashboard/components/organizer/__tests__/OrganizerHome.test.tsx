@@ -26,6 +26,9 @@ jest.mock("../../../api/organizer-dashboard-api.service", () => ({
     getRegistrationsChart: jest.fn(),
     getPublishReadiness: jest.fn(),
     getTopEvents: jest.fn(),
+    getTicketSales: jest.fn(),
+    getAttendance: jest.fn(),
+    getPollParticipation: jest.fn(),
   },
 }));
 const api = jest.mocked(organizerDashboardApiService);
@@ -183,6 +186,26 @@ beforeEach(() => {
   api.getRegistrationsChart.mockResolvedValue(chart);
   api.getPublishReadiness.mockResolvedValue(readiness);
   api.getTopEvents.mockResolvedValue(events);
+  // The analytics section has its own tests (OrganizerAnalytics.test.tsx): here it only has to
+  // answer, with nothing in it.
+  api.getTicketSales.mockResolvedValue({
+    from: "2026-11-15",
+    to: "2026-12-14",
+    days: [],
+    totalCents: 0,
+    totalTickets: 0,
+  });
+  api.getAttendance.mockResolvedValue({
+    from: "2026-11-15",
+    to: "2026-12-14",
+    events: [],
+  });
+  api.getPollParticipation.mockResolvedValue({
+    from: "2026-11-15",
+    to: "2026-12-14",
+    slices: [],
+    totalParticipations: 0,
+  });
 });
 
 describe("OrganizerHome", () => {

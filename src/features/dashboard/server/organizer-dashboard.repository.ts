@@ -1,13 +1,30 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "../../../db/dbClient";
 import {
+  eventCheckInsTable,
   eventRegistrationsTable,
   eventsTable,
+  paymentsTable,
+  pollsTable,
+  pollVotesTable,
   sessionsTable,
   venuesTable,
 } from "../../../db/schemas";
+
+/** The most polls one query reads: the service shows the top few and adds up the rest. */
+const ANALYTICS_POLL_QUERY_LIMIT = 50;
 
 // Every method takes the organizer's PROFILE id (organizer_profiles.id, what events.organizer_id
 // holds) and uses it in its WHERE. The service finds that id from the login; nothing here reads it
@@ -228,6 +245,121 @@ export const organizerDashboardRepository = {
       )
       .limit(limit);
     return rows;
+  },
+
+  //* The analytics widgets. `from` is included and `to` is excluded: the service turns the
+  // organizer's first and last IST day into the midnight that starts the first day and the
+  // midnight that starts the day after the last one.
+
+  /**
+   * Ticket sales per day (IST) for payments CONFIRMED in the range: the price of the event tickets
+   * (the platform fee is not the organizer's, so it is left out) and how many tickets. Gross: a
+   * ticket that was refunded later still counts on the day it was paid. Event tickets only, not
+   * session seats. A day with no sale has no row (the service fills it with zeros).
+   */
+  async sumTicketSalesByDay(
+    organizerId: string,
+    from: Date,
+    to: Date,
+  ): Promise<{ date: string; amountCents: number; tickets: number }[]> {
+    const day = dayOf(paymentsTable.paidAt);
+    return db
+      .select({
+        date: day,
+        amountCents: sql<number>`coalesce(sum(${paymentsTable.itemAmount}), 0)::int`,
+        tickets: sql<number>`count(*)::int`,
+      })
+      .from(paymentsTable)
+      .where(
+        and(
+          eq(paymentsTable.organizerId, organizerId),
+          eq(paymentsTable.kind, "event_ticket"),
+          // paid_at is set exactly when the money was received, so this also leaves out the
+          // pending, failed and cancelled payments.
+          gte(paymentsTable.paidAt, from),
+          lt(paymentsTable.paidAt, to),
+        ),
+      )
+      .groupBy(day);
+  },
+
+  /**
+   * Registered against checked in, for the organizer's published events that STARTED in the range
+   * and have already begun (`now`), the most recent `limit` first. An event with no registration
+   * is still listed, with zeros. A person who checked in on two days counts once: the check is
+   * "has at least one check-in", which cannot multiply the row the way a join to check-ins would.
+   */
+  async countAttendanceByEvent(
+    organizerId: string,
+    from: Date,
+    to: Date,
+    now: Date,
+    limit: number,
+  ): Promise<
+    { id: string; title: string; registered: number; attended: number }[]
+  > {
+    const registered = sql<number>`count(${eventRegistrationsTable.id})::int`;
+    const attended = sql<number>`(count(${eventRegistrationsTable.id}) filter (where exists (
+      select 1 from ${eventCheckInsTable}
+      where ${eventCheckInsTable.registrationId} = ${eventRegistrationsTable.id}
+    )))::int`;
+    return db
+      .select({
+        id: eventsTable.id,
+        title: eventsTable.title,
+        registered,
+        attended,
+      })
+      .from(eventsTable)
+      .leftJoin(
+        eventRegistrationsTable,
+        and(
+          eq(eventRegistrationsTable.eventId, eventsTable.id),
+          eq(eventRegistrationsTable.status, "registered"),
+        ),
+      )
+      .where(
+        and(
+          ownEvents(organizerId),
+          eq(eventsTable.status, "published"),
+          gte(eventsTable.startAt, from),
+          lt(eventsTable.startAt, to),
+          lt(eventsTable.startAt, now),
+        ),
+      )
+      .groupBy(eventsTable.id)
+      .orderBy(desc(eventsTable.startAt), desc(eventsTable.id))
+      .limit(limit);
+  },
+
+  /**
+   * People who voted, per poll, for the polls of the organizer's events that OPENED in the range
+   * (a draft has no votes), most voters first. A poll nobody voted in is left out. A person who
+   * picked two options of a multiple-choice poll counts once (`count(distinct user_id)`).
+   */
+  async countVotersByPoll(
+    organizerId: string,
+    from: Date,
+    to: Date,
+  ): Promise<{ id: string; question: string; voters: number }[]> {
+    const voters = sql<number>`count(distinct ${pollVotesTable.userId})::int`;
+    return db
+      .select({ id: pollsTable.id, question: pollsTable.question, voters })
+      .from(pollsTable)
+      .innerJoin(sessionsTable, eq(sessionsTable.id, pollsTable.sessionId))
+      .innerJoin(eventsTable, eq(eventsTable.id, sessionsTable.eventId))
+      .innerJoin(pollVotesTable, eq(pollVotesTable.pollId, pollsTable.id))
+      .where(
+        and(
+          ownEvents(organizerId),
+          inArray(pollsTable.status, ["open", "closed"]),
+          gte(pollsTable.openedAt, from),
+          lt(pollsTable.openedAt, to),
+        ),
+      )
+      .groupBy(pollsTable.id)
+      .orderBy(desc(voters), pollsTable.id)
+      .limit(ANALYTICS_POLL_QUERY_LIMIT);
   },
 };
 

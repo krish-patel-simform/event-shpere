@@ -2,16 +2,20 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { buttonStyles } from "@/src/core/ui";
 import { EVENT_ROUTES } from "@/src/features/events";
+import { OrganizerAnalytics } from "./OrganizerAnalytics";
 import { OrganizerChartBlock } from "./OrganizerChartBlock";
 import { OrganizerEventsBlock } from "./OrganizerEventsBlock";
 import { OrganizerKpisBlock } from "./OrganizerKpisBlock";
+import { OrganizerRefreshButton } from "./OrganizerRefreshButton";
 import { PublishReadinessBlock } from "./PublishReadinessBlock";
 
 /**
  * An approved organizer's dashboard home, all on live data. Four blocks, each with its own request
  * sent at the same moment (they load in parallel and fail alone): the KPI cards (one request for
  * all of them), registrations per day, "Ready to publish?" (the checklist of the draft closest to
- * launch) and "My events" ranked by registrations.
+ * launch) and "My events" ranked by registrations. Below them the analytics: ticket sales,
+ * attendance and poll participation for a chosen period, each with its own request. "Refresh"
+ * reads all of it again.
  */
 export function OrganizerHome() {
   return (
@@ -23,13 +27,16 @@ export function OrganizerHome() {
             Your events and how many people have registered.
           </p>
         </div>
-        <Link
-          href={EVENT_ROUTES.new}
-          className={buttonStyles({ variant: "primary" })}
-        >
-          <Plus aria-hidden="true" className="size-4" />
-          Create event
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <OrganizerRefreshButton />
+          <Link
+            href={EVENT_ROUTES.new}
+            className={buttonStyles({ variant: "primary" })}
+          >
+            <Plus aria-hidden="true" className="size-4" />
+            Create event
+          </Link>
+        </div>
       </div>
 
       <OrganizerKpisBlock />
@@ -45,6 +52,8 @@ export function OrganizerHome() {
       </div>
 
       <OrganizerEventsBlock />
+
+      <OrganizerAnalytics />
     </div>
   );
 }

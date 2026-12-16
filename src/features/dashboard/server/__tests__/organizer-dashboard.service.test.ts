@@ -57,6 +57,9 @@ function setup() {
   const listTopEventsByRegistrations = jest
     .fn()
     .mockResolvedValue([eventRow()]);
+  const sumTicketSalesByDay = jest.fn().mockResolvedValue([]);
+  const countAttendanceByEvent = jest.fn().mockResolvedValue([]);
+  const countVotersByPoll = jest.fn().mockResolvedValue([]);
   const assertVerifiedOrganizer = jest
     .fn()
     .mockResolvedValue(ORGANIZER_PROFILE_ID);
@@ -67,6 +70,9 @@ function setup() {
       sumSeats,
       countRegistrationsByDay,
       listTopEventsByRegistrations,
+      sumTicketSalesByDay,
+      countAttendanceByEvent,
+      countVotersByPoll,
     },
     organizerVerification: { assertVerifiedOrganizer },
     now: () => NOW,
@@ -78,6 +84,9 @@ function setup() {
     sumSeats,
     countRegistrationsByDay,
     listTopEventsByRegistrations,
+    sumTicketSalesByDay,
+    countAttendanceByEvent,
+    countVotersByPoll,
     assertVerifiedOrganizer,
   };
 }
@@ -386,5 +395,253 @@ describe("organizerDashboardService.getTopEvents", () => {
     listTopEventsByRegistrations.mockResolvedValue([]);
 
     expect(await service.getTopEvents(organizer)).toEqual([]);
+  });
+});
+
+//* The analytics widgets. NOW is 14 Dec 2026, 15:30 IST, so the default range is 15 Nov to 14 Dec
+// (30 days, today included): it starts at 00:00 IST on 15 Nov (18:30 UTC on the 14th) and ends
+// before 00:00 IST on 15 Dec (18:30 UTC on the 14th).
+const DEFAULT_FROM_AT = new Date("2026-11-14T18:30:00Z");
+const DEFAULT_TO_AT = new Date("2026-12-14T18:30:00Z");
+
+describe.each([
+  ["getTicketSales"],
+  ["getAttendance"],
+  ["getPollParticipation"],
+] as const)("organizerDashboardService.%s: who may ask", (method) => {
+  it("refuses an admin (403) and reads nothing", async () => {
+    const ctx = setup();
+
+    await expect(ctx.service[method]({}, admin)).rejects.toThrow(
+      ForbiddenError,
+    );
+    expect(ctx.assertVerifiedOrganizer).not.toHaveBeenCalled();
+    expect(ctx.sumTicketSalesByDay).not.toHaveBeenCalled();
+    expect(ctx.countAttendanceByEvent).not.toHaveBeenCalled();
+    expect(ctx.countVotersByPoll).not.toHaveBeenCalled();
+  });
+
+  it("refuses an organizer who is not approved (403) and reads nothing", async () => {
+    const ctx = setup();
+    ctx.assertVerifiedOrganizer.mockRejectedValue(
+      new ForbiddenError("waiting", "ORGANIZER_NOT_VERIFIED"),
+    );
+
+    await expect(ctx.service[method]({}, organizer)).rejects.toThrow(
+      ForbiddenError,
+    );
+    expect(ctx.sumTicketSalesByDay).not.toHaveBeenCalled();
+    expect(ctx.countAttendanceByEvent).not.toHaveBeenCalled();
+    expect(ctx.countVotersByPoll).not.toHaveBeenCalled();
+  });
+
+  it("reads only the organizer's own events: the profile id comes from the login", async () => {
+    const ctx = setup();
+
+    await ctx.service[method]({}, organizer);
+
+    expect(ctx.assertVerifiedOrganizer).toHaveBeenCalledWith(organizer);
+    const calls = [
+      ctx.sumTicketSalesByDay,
+      ctx.countAttendanceByEvent,
+      ctx.countVotersByPoll,
+    ].flatMap((fn) => fn.mock.calls);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe(ORGANIZER_PROFILE_ID);
+  });
+});
+
+describe("organizerDashboardService.getTicketSales", () => {
+  it("reads the last 30 days (IST) when no range is asked for", async () => {
+    const { service, sumTicketSalesByDay } = setup();
+
+    const result = await service.getTicketSales({}, organizer);
+
+    expect(sumTicketSalesByDay).toHaveBeenCalledWith(
+      ORGANIZER_PROFILE_ID,
+      DEFAULT_FROM_AT,
+      DEFAULT_TO_AT,
+    );
+    expect(result.from).toBe("2026-11-15");
+    expect(result.to).toBe("2026-12-14");
+    expect(result.days).toHaveLength(30);
+  });
+
+  it("reads exactly the range that was asked for: its first IST midnight to the midnight after its last day", async () => {
+    const { service, sumTicketSalesByDay } = setup();
+
+    await service.getTicketSales(
+      { from: "2026-12-01", to: "2026-12-03" },
+      organizer,
+    );
+
+    expect(sumTicketSalesByDay).toHaveBeenCalledWith(
+      ORGANIZER_PROFILE_ID,
+      new Date("2026-11-30T18:30:00Z"),
+      new Date("2026-12-03T18:30:00Z"),
+    );
+  });
+
+  it("gives every day of the range, a day without a sale as zeros, and the totals", async () => {
+    const { service, sumTicketSalesByDay } = setup();
+    sumTicketSalesByDay.mockResolvedValue([
+      { date: "2026-12-01", amountCents: 30000, tickets: 2 },
+      { date: "2026-12-03", amountCents: 15000, tickets: 1 },
+    ]);
+
+    const result = await service.getTicketSales(
+      { from: "2026-12-01", to: "2026-12-03" },
+      organizer,
+    );
+
+    expect(result.days).toEqual([
+      { date: "2026-12-01", amountCents: 30000, tickets: 2 },
+      { date: "2026-12-02", amountCents: 0, tickets: 0 },
+      { date: "2026-12-03", amountCents: 15000, tickets: 1 },
+    ]);
+    expect(result.totalCents).toBe(45000);
+    expect(result.totalTickets).toBe(3);
+  });
+
+  it("is all zeros, never an error, for an organizer with no sales", async () => {
+    const { service } = setup();
+
+    const result = await service.getTicketSales(
+      { from: "2026-12-01", to: "2026-12-02" },
+      organizer,
+    );
+
+    expect(result.totalCents).toBe(0);
+    expect(result.totalTickets).toBe(0);
+    expect(result.days.every((day) => day.tickets === 0)).toBe(true);
+  });
+});
+
+describe("organizerDashboardService.getAttendance", () => {
+  const row = (
+    over: Partial<{
+      id: string;
+      title: string;
+      registered: number;
+      attended: number;
+    }>,
+  ) => ({
+    id: "22222222-2222-4222-8222-222222222222",
+    title: "Design Systems Day",
+    registered: 100,
+    attended: 80,
+    ...over,
+  });
+
+  it("asks for the events that started in the range and have begun, at most 8", async () => {
+    const { service, countAttendanceByEvent } = setup();
+
+    await service.getAttendance({}, organizer);
+
+    expect(countAttendanceByEvent).toHaveBeenCalledWith(
+      ORGANIZER_PROFILE_ID,
+      DEFAULT_FROM_AT,
+      DEFAULT_TO_AT,
+      NOW,
+      8,
+    );
+  });
+
+  it("turns the newest-first rows around: the chart reads oldest to newest", async () => {
+    const { service, countAttendanceByEvent } = setup();
+    countAttendanceByEvent.mockResolvedValue([
+      row({ title: "Newest" }),
+      row({ title: "Oldest" }),
+    ]);
+
+    const result = await service.getAttendance({}, organizer);
+
+    expect(result.events.map((event) => event.title)).toEqual([
+      "Oldest",
+      "Newest",
+    ]);
+  });
+
+  it("never says more people came than registered", async () => {
+    const { service, countAttendanceByEvent } = setup();
+    countAttendanceByEvent.mockResolvedValue([
+      row({ registered: 10, attended: 12 }),
+    ]);
+
+    const result = await service.getAttendance({}, organizer);
+
+    expect(result.events[0].attended).toBe(10);
+  });
+
+  it("is an empty list when no event started in the range", async () => {
+    const { service } = setup();
+
+    expect((await service.getAttendance({}, organizer)).events).toEqual([]);
+  });
+});
+
+describe("organizerDashboardService.getPollParticipation", () => {
+  const poll = (n: number, voters: number) => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    question: `Poll ${n}?`,
+    voters,
+  });
+
+  it("reads the polls that opened in the default range", async () => {
+    const { service, countVotersByPoll } = setup();
+
+    await service.getPollParticipation({}, organizer);
+
+    expect(countVotersByPoll).toHaveBeenCalledWith(
+      ORGANIZER_PROFILE_ID,
+      DEFAULT_FROM_AT,
+      DEFAULT_TO_AT,
+    );
+  });
+
+  it("gives each of up to 5 polls its own slice, with no 'Other polls' slice", async () => {
+    const { service, countVotersByPoll } = setup();
+    countVotersByPoll.mockResolvedValue([
+      poll(1, 50),
+      poll(2, 30),
+      poll(3, 20),
+    ]);
+
+    const result = await service.getPollParticipation({}, organizer);
+
+    expect(result.slices).toEqual([
+      { label: "Poll 1?", voters: 50 },
+      { label: "Poll 2?", voters: 30 },
+      { label: "Poll 3?", voters: 20 },
+    ]);
+    expect(result.totalParticipations).toBe(100);
+  });
+
+  it("adds the polls after the fifth up as one 'Other polls' slice", async () => {
+    const { service, countVotersByPoll } = setup();
+    countVotersByPoll.mockResolvedValue([
+      poll(1, 60),
+      poll(2, 50),
+      poll(3, 40),
+      poll(4, 30),
+      poll(5, 20),
+      poll(6, 7),
+      poll(7, 3),
+    ]);
+
+    const result = await service.getPollParticipation({}, organizer);
+
+    expect(result.slices).toHaveLength(6);
+    expect(result.slices[5]).toEqual({ label: "Other polls", voters: 10 });
+    expect(result.totalParticipations).toBe(210);
+  });
+
+  it("has no slices and a total of 0 when nobody voted", async () => {
+    const { service } = setup();
+
+    const result = await service.getPollParticipation({}, organizer);
+
+    expect(result.slices).toEqual([]);
+    expect(result.totalParticipations).toBe(0);
   });
 });

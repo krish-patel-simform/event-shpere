@@ -1,6 +1,11 @@
 import { apiRequest } from "../../../../core/api-client/base-api.service";
 import { publishReadinessResponseSchema } from "../../../events";
 import {
+  attendanceSchema,
+  pollParticipationSchema,
+  ticketSalesSchema,
+} from "../../schemas/organizer-analytics.schemas";
+import {
   organizerKpisSchema,
   organizerRegistrationsChartSchema,
   organizerTopEventsResponseSchema,
@@ -49,5 +54,51 @@ describe("organizerDashboardApiService", () => {
       { method: "GET", url: "/organizer/dashboard/top-events" },
       organizerTopEventsResponseSchema,
     );
+  });
+
+  describe.each([
+    [
+      "getTicketSales",
+      "/organizer/dashboard/ticket-sales",
+      ticketSalesSchema,
+    ] as const,
+    [
+      "getAttendance",
+      "/organizer/dashboard/attendance",
+      attendanceSchema,
+    ] as const,
+    [
+      "getPollParticipation",
+      "/organizer/dashboard/poll-participation",
+      pollParticipationSchema,
+    ] as const,
+  ])("%s", (method, url, schema) => {
+    it("sends no query when no range is chosen, so the server's default applies", () => {
+      organizerDashboardApiService[method]();
+
+      expect(apiRequest).toHaveBeenCalledWith({ method: "GET", url }, schema);
+    });
+
+    it("sends both ends of a chosen range as the query, parsed with its own schema", () => {
+      organizerDashboardApiService[method]({
+        from: "2026-12-01",
+        to: "2026-12-14",
+      });
+
+      expect(apiRequest).toHaveBeenCalledWith(
+        {
+          method: "GET",
+          url,
+          params: { from: "2026-12-01", to: "2026-12-14" },
+        },
+        schema,
+      );
+    });
+
+    it("never sends half a range", () => {
+      organizerDashboardApiService[method]({ from: "2026-12-01" });
+
+      expect(apiRequest).toHaveBeenCalledWith({ method: "GET", url }, schema);
+    });
   });
 });

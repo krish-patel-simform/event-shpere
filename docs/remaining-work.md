@@ -547,21 +547,27 @@ as the admin, an organizer, a speaker and an attendee once and check the numbers
 **Spec widgets (Module 9, organizer dashboard): "Built" above is NOT "DASH finished".** Status per
 requirement (the catalog has the same):
 
-| ID     | Widget                               | State                                                                                   |
-| ------ | ------------------------------------ | --------------------------------------------------------------------------------------- |
-| DASH-1 | KPI card: total registrations        | In progress: live (organizer KPIs); not yet checked on a real database                  |
-| DASH-2 | Ticket sales, **line chart**         | Todo: the organizer chart is a **bar** chart of registrations per day, not ticket sales |
-| DASH-3 | Event attendance, **bar chart**      | Todo: no endpoint, no chart                                                             |
-| DASH-4 | Poll participation, **pie chart**    | Todo: no endpoint, no chart                                                             |
-| DASH-5 | Session popularity, **donut chart**  | Todo: no endpoint, no chart                                                             |
-| DASH-6 | Date filtering                       | Todo: the chart is a fixed 14 days (only the admin KPIs take `periodDays`)              |
-| DASH-7 | Interactive charts                   | Todo: comes with the charts above (tooltips, legend toggles)                            |
-| DASH-8 | Data refresh                         | Todo: blocks have a retry button for errors, but no Refresh button or timed refetch     |
-| BE-6   | SQL aggregations scoped to organizer | In progress: queries scoped by organizer; no real-database test yet (review finding #6) |
+| ID     | Widget                               | State                                                                                                                                                    |
+| ------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DASH-1 | KPI card: total registrations        | In progress: live (organizer KPIs); not yet checked on a real database                                                                                   |
+| DASH-2 | Ticket sales, **line chart**         | In progress: built 2026-12-16 (`GET /api/organizer/dashboard/ticket-sales`, `TicketSalesChart`); unit tested, not run on a real database or in a browser |
+| DASH-3 | Event attendance, **bar chart**      | In progress: built 2026-12-16 (`.../attendance`, `AttendanceChart`); same: not verified on real data                                                     |
+| DASH-4 | Poll participation, **pie chart**    | In progress: built 2026-12-16 (`.../poll-participation`, `PollParticipationChart`); same                                                                 |
+| DASH-5 | Session popularity, **donut chart**  | **Skipped on purpose** (decision 2026-12-16): no endpoint, no chart. Stays Todo.                                                                         |
+| DASH-6 | Date filtering                       | In progress: one period (7 / 30 / 90 days or custom, IST days, max 366) for the three widgets above                                                      |
+| DASH-7 | Interactive charts                   | In progress: tooltips on all three, legend click hides a series or a slice                                                                               |
+| DASH-8 | Data refresh                         | In progress: "Refresh" button on the organizer dashboard reads every block again (no timed refetch)                                                      |
+| BE-6   | SQL aggregations scoped to organizer | In progress: queries scoped by organizer; no real-database test yet (review finding #6)                                                                  |
 
-Who sees them: the organizer (`ANALYTICS_VIEW_EVENT`, own events only). The spec has no admin or
-speaker version of these five widgets. Decisions needed before building: what "ticket sales"
-means (gross or net of refunds), what "attendance" means (checked in), what the poll pie compares.
+Who sees them: the organizer (`ANALYTICS_VIEW_EVENT`, own events only), below "My events" on
+`/dashboard`. The spec has no admin or speaker version of these widgets. Decisions taken (defaults,
+change them if you disagree): **ticket sales** = gross price of paid event tickets (platform fee
+left out, a later refund does not take a sale off its day, session seats not included), per IST day
+of payment; **attendance** = registered against people checked in at least once, for the 8 most
+recent published events that started in the period; **poll participation** = voters per poll for
+polls opened in the period, top 5 plus "Other polls"; the period applies to those three widgets
+only (the KPI cards and the 14-day registrations chart stay as they were). Amounts are shown with
+`$` (label only, see the currency decision).
 
 - [x] **Speaker "My schedule"** (`SpeakerSchedule.tsx`, page `/speaker/schedule`, menu link under
       Speaking): built 2026-12-16 from the design board "Speaker · My schedule". Permission:

@@ -8,6 +8,14 @@ import {
   type OrganizerService,
 } from "../../organizer/server";
 import {
+  ANALYTICS_ATTENDANCE_EVENT_LIMIT,
+  ANALYTICS_POLL_SLICE_LIMIT,
+  type AnalyticsRangeQuery,
+  type AttendanceDto,
+  type PollParticipationDto,
+  type TicketSalesDto,
+} from "../schemas/organizer-analytics.schemas";
+import {
   ORGANIZER_DASHBOARD_CHART_DAYS,
   ORGANIZER_DASHBOARD_EVENT_LIMIT,
   type OrganizerEventStatus,
@@ -16,6 +24,7 @@ import {
   type OrganizerTopEventDto,
 } from "../schemas/organizer-dashboard.schemas";
 import { addDays, dayStart } from "../../../core/format/india-day";
+import { daysInRange, resolveAnalyticsRange } from "../utils/analytics-range";
 import { lastDays } from "../utils/last-days";
 import {
   organizerDashboardRepository,
@@ -36,6 +45,9 @@ export type OrganizerDashboardServiceDeps = {
     | "sumSeats"
     | "countRegistrationsByDay"
     | "listTopEventsByRegistrations"
+    | "sumTicketSalesByDay"
+    | "countAttendanceByEvent"
+    | "countVotersByPoll"
   >;
   /** An organizer sees figures only while an admin's approval stands. */
   organizerVerification: Pick<OrganizerService, "assertVerifiedOrganizer">;
@@ -167,6 +179,103 @@ export function createOrganizerDashboardService(
       const current = days.reduce((sum, day) => sum + day.count, 0);
 
       return { days, changePct: changePercent(current, previous) };
+    },
+
+    /**
+     * Ticket sales for the chosen range (default: the last 30 days): per IST day the money paid
+     * for event tickets and how many tickets, with a zero for a day without a sale.
+     */
+    async getTicketSales(
+      query: AnalyticsRangeQuery,
+      actor: OrganizerDashboardActor,
+    ): Promise<TicketSalesDto> {
+      const organizerId = await requireOrganizerId(actor);
+      const range = resolveAnalyticsRange(query, now());
+      const rows = await deps.repository.sumTicketSalesByDay(
+        organizerId,
+        range.fromAt,
+        range.toAt,
+      );
+      const byDay = new Map(rows.map((row) => [row.date, row]));
+      const days = daysInRange(range.from, range.to).map((date) => ({
+        date,
+        amountCents: byDay.get(date)?.amountCents ?? 0,
+        tickets: byDay.get(date)?.tickets ?? 0,
+      }));
+      return {
+        from: range.from,
+        to: range.to,
+        days,
+        totalCents: days.reduce((sum, day) => sum + day.amountCents, 0),
+        totalTickets: days.reduce((sum, day) => sum + day.tickets, 0),
+      };
+    },
+
+    /**
+     * Registered against checked in, for the events that started in the range (the 8 most recent
+     * that have begun), oldest first so the chart reads left to right in time.
+     */
+    async getAttendance(
+      query: AnalyticsRangeQuery,
+      actor: OrganizerDashboardActor,
+    ): Promise<AttendanceDto> {
+      const organizerId = await requireOrganizerId(actor);
+      const at = now();
+      const range = resolveAnalyticsRange(query, at);
+      const rows = await deps.repository.countAttendanceByEvent(
+        organizerId,
+        range.fromAt,
+        range.toAt,
+        at,
+        ANALYTICS_ATTENDANCE_EVENT_LIMIT,
+      );
+      return {
+        from: range.from,
+        to: range.to,
+        // The query answers newest first (to keep the latest 8); the chart wants oldest first.
+        events: [...rows].reverse().map((row) => ({
+          ...row,
+          // A check-in belongs to a registration, so this cannot happen; the clamp keeps the
+          // contract (attended <= registered) even if the data is ever wrong.
+          attended: Math.min(row.attended, row.registered),
+        })),
+      };
+    },
+
+    /**
+     * Who took part in polls: the 5 polls with the most voters, and one "Other polls" slice for
+     * the rest. Polls that opened in the range; a poll nobody voted in is not a slice.
+     */
+    async getPollParticipation(
+      query: AnalyticsRangeQuery,
+      actor: OrganizerDashboardActor,
+    ): Promise<PollParticipationDto> {
+      const organizerId = await requireOrganizerId(actor);
+      const range = resolveAnalyticsRange(query, now());
+      const rows = await deps.repository.countVotersByPoll(
+        organizerId,
+        range.fromAt,
+        range.toAt,
+      );
+      const top = rows.slice(0, ANALYTICS_POLL_SLICE_LIMIT);
+      const restVoters = rows
+        .slice(ANALYTICS_POLL_SLICE_LIMIT)
+        .reduce((sum, row) => sum + row.voters, 0);
+      const slices = top.map((row) => ({
+        label: row.question,
+        voters: row.voters,
+      }));
+      if (restVoters > 0)
+        slices.push({ label: "Other polls", voters: restVoters });
+      return {
+        from: range.from,
+        to: range.to,
+        slices,
+        totalParticipations: slices.reduce(
+          (sum, slice) => sum + slice.voters,
+          0,
+        ),
+      };
     },
 
     /** "My events": the organizer's 5 events with the most registrations, most first. */

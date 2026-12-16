@@ -55,6 +55,29 @@ export {
   type OrganizerRegistrationsChartDto,
   type OrganizerTopEventDto,
 } from "./schemas/organizer-dashboard.schemas";
+// The organizer's analytics widgets (ticket sales, attendance, poll participation) and the date
+// range they share.
+export {
+  ANALYTICS_ATTENDANCE_EVENT_LIMIT,
+  ANALYTICS_DEFAULT_RANGE_DAYS,
+  ANALYTICS_MAX_RANGE_DAYS,
+  ANALYTICS_POLL_SLICE_LIMIT,
+  analyticsRangeQuerySchema,
+  attendanceSchema,
+  eventAttendanceSchema,
+  pollParticipationSchema,
+  pollSliceSchema,
+  ticketSalesDaySchema,
+  ticketSalesSchema,
+  type AnalyticsRangeQuery,
+  type AnalyticsRangeRequest,
+  type AttendanceDto,
+  type EventAttendance,
+  type PollParticipationDto,
+  type PollSlice,
+  type TicketSalesDay,
+  type TicketSalesDto,
+} from "./schemas/organizer-analytics.schemas";
 // The attendee dashboard's API contract (its KPI cards).
 export {
   attendeeKpisSchema,

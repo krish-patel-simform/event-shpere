@@ -8,6 +8,15 @@ import {
   type PublishReadinessDto,
 } from "../../events";
 import {
+  attendanceSchema,
+  pollParticipationSchema,
+  ticketSalesSchema,
+  type AnalyticsRangeRequest,
+  type AttendanceDto,
+  type PollParticipationDto,
+  type TicketSalesDto,
+} from "../schemas/organizer-analytics.schemas";
+import {
   organizerKpisSchema,
   organizerRegistrationsChartSchema,
   organizerTopEventsResponseSchema,
@@ -15,6 +24,11 @@ import {
   type OrganizerRegistrationsChartDto,
   type OrganizerTopEventDto,
 } from "../schemas/organizer-dashboard.schemas";
+
+/** The query string of a range. Left out when none is chosen, so the server uses its default. */
+function rangeParams({ from, to }: AnalyticsRangeRequest) {
+  return from && to ? { params: { from, to } } : {};
+}
 
 export const organizerDashboardApiService = {
   /** Every KPI card in one request. */
@@ -41,6 +55,44 @@ export const organizerDashboardApiService = {
     return apiRequest(
       { method: "GET", url: "/organizer/dashboard/publish-readiness" },
       publishReadinessResponseSchema,
+    );
+  },
+
+  /** Ticket sales per day for a range. No range = the server's default (the last 30 days). */
+  getTicketSales(range: AnalyticsRangeRequest = {}): Promise<TicketSalesDto> {
+    return apiRequest(
+      {
+        method: "GET",
+        url: "/organizer/dashboard/ticket-sales",
+        ...rangeParams(range),
+      },
+      ticketSalesSchema,
+    );
+  },
+
+  /** Registered against checked in, per event, for a range. */
+  getAttendance(range: AnalyticsRangeRequest = {}): Promise<AttendanceDto> {
+    return apiRequest(
+      {
+        method: "GET",
+        url: "/organizer/dashboard/attendance",
+        ...rangeParams(range),
+      },
+      attendanceSchema,
+    );
+  },
+
+  /** Voters per poll, for the polls that opened in a range. */
+  getPollParticipation(
+    range: AnalyticsRangeRequest = {},
+  ): Promise<PollParticipationDto> {
+    return apiRequest(
+      {
+        method: "GET",
+        url: "/organizer/dashboard/poll-participation",
+        ...rangeParams(range),
+      },
+      pollParticipationSchema,
     );
   },
 
