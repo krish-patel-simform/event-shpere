@@ -35,6 +35,14 @@ import {
   type PublicSessionDetailDto,
 } from "../schemas/session-public.schemas";
 import {
+  speakerScheduleDaysSchema,
+  speakerScheduleSchema,
+  type ScheduleDayDto,
+  type ScheduleItemDto,
+  type SpeakerScheduleDaysRequest,
+  type SpeakerScheduleRequest,
+} from "../schemas/speaker-schedule.schemas";
+import {
   sessionListResponseSchema,
   sessionResponseSchema,
   type CreateSessionRequest,
@@ -68,6 +76,31 @@ export const sessionApiService = {
       { method: "GET", url: "/me/speaker-sessions", params: query },
       mySessionsResponseSchema,
       mySessionsMetaSchema,
+    );
+  },
+
+  /**
+   * The IST days that have a session in the speaker's schedule, with how many: the dots on the
+   * calendar of "My schedule". `scope` = `mine` (default) or `programme`. 403 for someone who is
+   * not a speaker.
+   */
+  listScheduleDays(
+    query: SpeakerScheduleDaysRequest = {},
+  ): Promise<ScheduleDayDto[]> {
+    return apiRequest(
+      { method: "GET", url: "/me/speaker-schedule/days", params: query },
+      speakerScheduleDaysSchema,
+    );
+  },
+
+  /**
+   * One IST day of the speaker's schedule, earliest first (an empty list for a day with no
+   * sessions). 400 for a `date` that is not a real day, 403 for someone who is not a speaker.
+   */
+  getScheduleDay(query: SpeakerScheduleRequest): Promise<ScheduleItemDto[]> {
+    return apiRequest(
+      { method: "GET", url: "/me/speaker-schedule", params: query },
+      speakerScheduleSchema,
     );
   },
 

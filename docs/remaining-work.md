@@ -542,7 +542,32 @@ repository, Zod on the response, DTOs, scoped by the login (never an id from the
 | User / attendee (`REGISTRATION_VIEW_OWN`) | Built  | Banner (event on now, else the next), KPIs (one request), My events (top 5), today's schedule (agenda). Static: Notifications card (empty).                                     |
 
 Built and unit tested, **not yet run against a real database** (no Docker here): open `/dashboard`
-as the admin, an organizer, a speaker and an attendee once and check the numbers. Last full run: 679 suites, all passing.
+as the admin, an organizer, a speaker and an attendee once and check the numbers. Last full run: 685 suites, all passing.
+
+- [x] **Speaker "My schedule"** (`SpeakerSchedule.tsx`, page `/speaker/schedule`, menu link under
+      Speaking): built 2026-12-16 from the design board "Speaker · My schedule". Permission:
+      `SPEAKER_MANAGE_OWN`. Two new routes: `GET /api/me/speaker-schedule/days?scope=` (the IST days
+      that have a session, for the dots on the calendar) and `GET /api/me/speaker-schedule?date=&scope=`
+      (one IST day, earliest first). `scope=mine` lists the sessions the speaker presents
+      (scheduled or cancelled, in a published or cancelled event); `scope=programme` ("Full
+      programme") adds the other speakers' scheduled sessions of the published events the speaker
+      presents in. The calendar is the shared `DateBar` (moved from the agenda to `src/core/ui`, with
+      the IST day helpers in `src/core/format/india-day.ts`; the agenda imports them from there).
+      Decisions: days are IST days like the agenda; a cancelled session stays, struck through, with a
+      Cancelled badge (an event cancelled shows "Event cancelled"); the page opens on the next day
+      with a session. Removed from the design on purpose: "Export to calendar (.ics)". Instead of
+      an "Add" button on other speakers' rows, they link to the public session page (adding to the
+      agenda needs a booked seat, which the speaker books there). The Organizer notes and Upcoming
+      commitments cards were removed (no data behind them). **Offline** (2026-12-16): kept in
+      IndexedDB through the same personal persister as the agenda (not the service worker's Cache
+      Storage): `speakerSchedulePersistRule` (both queries, registered in `DashboardSession`), the
+      page `/speaker/schedule` added to the worker's saved pages (`sw-routes.ts`), and the next 7
+      days with sessions fetched ahead while online. Offline, a day that was never opened or fetched
+      says "This day isn't saved on this device" (the calendar stays); a refresh that fails with no
+      connection keeps the saved copy. The "Available offline" card is **Live** (shows the real last
+      sync). The speaker banner's "My schedule" buttons now open `/speaker/schedule` (they opened
+      the attendee agenda). Not run against a real database or a real offline browser yet: turn
+      the network off in DevTools after opening the page once.
 
 - [x] **User (attendee) dashboard** (`AttendeeHome.tsx`): built 2026-12-15, no sample data left.
       Permission: `REGISTRATION_VIEW_OWN`. One new route, `GET /api/me/dashboard/kpis` (upcoming

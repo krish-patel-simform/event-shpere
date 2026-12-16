@@ -2,6 +2,7 @@ import {
   Bell,
   Building2,
   CalendarCheck,
+  CalendarClock,
   CalendarDays,
   Clock,
   CreditCard,
@@ -178,6 +179,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         label: "My sessions",
         href: SESSION_ROUTES.list,
         icon: Mic,
+        access: "SPEAKER_MANAGE_OWN",
+      },
+      {
+        // The speaker's calendar: their sessions by day, optionally with the whole programme.
+        label: "My schedule",
+        href: SESSION_ROUTES.schedule,
+        icon: CalendarClock,
         access: "SPEAKER_MANAGE_OWN",
       },
       {

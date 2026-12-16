@@ -16,9 +16,11 @@ export { MySessions } from "./components/MySessions";
 export { PublicSessionDetail } from "./components/PublicSessionDetail";
 export { PublicSessionDetailSkeleton } from "./components/PublicSessionDetailSkeleton";
 export { SessionDetail } from "./components/SessionDetail";
+export { SpeakerSchedule } from "./components/SpeakerSchedule";
 export { SessionDetailSkeleton } from "./components/SessionDetailSkeleton";
 export { SessionListSkeleton } from "./components/SessionListSkeleton";
 export { useGetMySessions } from "./hooks/useGetMySessions";
+export { speakerSchedulePersistRule } from "./persist-rule";
 export {
   eventSessionEditHref,
   eventSessionHref,
@@ -71,6 +73,20 @@ export {
   type MySessionTabCounts,
   type MySessionsMeta,
 } from "./schemas/my-sessions.schemas";
+export {
+  scheduleDaySchema,
+  scheduleItemSchema,
+  scheduleScopes,
+  speakerScheduleDaysQuerySchema,
+  speakerScheduleDaysSchema,
+  speakerScheduleQuerySchema,
+  speakerScheduleSchema,
+  type ScheduleDayDto,
+  type ScheduleItemDto,
+  type ScheduleScope,
+  type SpeakerScheduleDaysRequest,
+  type SpeakerScheduleRequest,
+} from "./schemas/speaker-schedule.schemas";
 export {
   createSessionBodySchema,
   sessionListResponseSchema,

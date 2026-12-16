@@ -10,5 +10,9 @@ export {
   type AdminSessionService,
 } from "./admin-session.service";
 export { mySessionService, type MySessionService } from "./my-session.service";
+export {
+  speakerScheduleService,
+  type SpeakerScheduleService,
+} from "./speaker-schedule.service";
 export { sessionService, type SessionService } from "./session.service";
 export { readCoverUpload } from "./session-cover";
