@@ -44,7 +44,7 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
    announcements and SSE** (NOTIF-1 to 7, ORG-3). They need registered attendees and produce the
    notifications.
 7. **Analytics dashboards** on real data (DASH-1 to 8, BE-6), replacing the sample files. Admin and
-   organizer and speaker are built; the **user (attendee) dashboard remains** (tracker in section 5).
+   organizer, speaker and user (attendee) dashboards are all built (tracker in section 5).
 8. **Quality and delivery**: Sentry, error pages, PWA, tests, CI and SonarCloud, Vercel deploy,
    API collection, test report, documentation.
 
@@ -183,8 +183,8 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 - [ ] **User profile page**: "Last active" and Change role (`USER_ROLE_MANAGE`, one role per user).
       The user decided on 2026-10-27 that this page shows the account only (no organizer or speaker
       data). Event registrations and an audit log are open: ask before adding them here.
-- [ ] **User (attendee) dashboard**: still sample data, see the tracker in section 5
-      ("Dashboards: progress tracker"). The speaker dashboard is built.
+- [x] **User (attendee) dashboard**: built, see the tracker in section 5 ("Dashboards: progress
+      tracker"). Every role's home is now on live data.
 - [ ] **Organizer dashboard** (2026-12-15, feature `dashboard`): four live blocks, four requests
       sent together, each scoped to the signed-in organizer from the login (never an id in the URL),
       each with skeleton / error / retry: `GET /api/organizer/dashboard/kpis` (published, draft and
@@ -534,27 +534,31 @@ sends one request per block, all at once, each with skeleton / error / retry (Re
 per file, no stale rows). Backend pattern: route → service (`Promise.all` for parallel counts) →
 repository, Zod on the response, DTOs, scoped by the login (never an id from the client).
 
-| Dashboard                                 | Status    | What is there                                                                                                                                                                   |
-| ----------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin                                     | Built     | KPIs (one request), approval queue (5, View link), upcoming events (5, live or upcoming), charts (sign-ups by week, events by status, accounts by role).                        |
-| Organizer                                 | Built     | KPIs (one request), registrations per day (14 days), My events (top 5 by registrations), Ready to publish? (real checklist).                                                    |
-| Speaker (`SPEAKER_MANAGE_OWN`)            | Built     | KPIs (one request), registrations running total (14 days), to-dos (profile, polls), banner and upcoming sessions (`GET /api/me/speaker-sessions`). Static: average rating only. |
-| User / attendee (`REGISTRATION_VIEW_OWN`) | Remaining | `AttendeeHome` runs on `attendee-home.sample.ts`. No dashboard routes, schemas, services or hooks yet.                                                                          |
+| Dashboard                                 | Status | What is there                                                                                                                                                                   |
+| ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin                                     | Built  | KPIs (one request), approval queue (5, View link), upcoming events (5, live or upcoming), charts (sign-ups by week, events by status, accounts by role).                        |
+| Organizer                                 | Built  | KPIs (one request), registrations per day (14 days), My events (top 5 by registrations), Ready to publish? (real checklist).                                                    |
+| Speaker (`SPEAKER_MANAGE_OWN`)            | Built  | KPIs (one request), registrations running total (14 days), to-dos (profile, polls), banner and upcoming sessions (`GET /api/me/speaker-sessions`). Static: average rating only. |
+| User / attendee (`REGISTRATION_VIEW_OWN`) | Built  | Banner (event on now, else the next), KPIs (one request), My events (top 5), today's schedule (agenda). Static: Notifications card (empty).                                     |
 
 Built and unit tested, **not yet run against a real database** (no Docker here): open `/dashboard`
-as the admin, an organizer and a speaker once and check the numbers. Last full run: 675 suites, all passing.
+as the admin, an organizer, a speaker and an attendee once and check the numbers. Last full run: 679 suites, all passing.
 
-- [ ] **User (attendee) dashboard** (`AttendeeHome.tsx`). Blocks and the data each one can use:
-  - KPI cards: upcoming events, sessions booked, polls voted (all from `registrations`, session
-    seats and `votes`, scoped to the signed-in user, one request with `Promise.all`).
-    **Sessions to rate** has no source (no ratings table): drop it or keep it switched off with a
-    Static badge.
-  - My events: the user's next registered events (reuse `GET /api/me/registrations`, or add a
-    small dashboard route that returns the next 3).
-  - My schedule: the user's next booked or agenda sessions (`agenda_items` and session seats).
-  - Rate a session: no ratings table, so it stays static or goes.
-  - Notifications card: waits for the notifications module (section 5), keep it Static until then.
-  - Become an organizer card: static call to action, nothing to wire.
+- [x] **User (attendee) dashboard** (`AttendeeHome.tsx`): built 2026-12-15, no sample data left.
+      Permission: `REGISTRATION_VIEW_OWN`. One new route, `GET /api/me/dashboard/kpis` (upcoming
+      events, sessions booked, polls voted, counted together). The banner and "My events" share one
+      call to `GET /api/me/registrations?when=upcoming&status=all&pageSize=10`; today's schedule
+      reads the whole agenda (`GET /api/me/agenda`, the same query as the agenda page, kept offline)
+      and keeps today's IST day. Decisions: the banner shows the event running now ("Happening
+      now", day X of Y) and otherwise the next one with a countdown; My events lists at most 5 (the
+      user's own cancelled tickets are dropped, an organizer-cancelled event is shown as cancelled);
+      today's schedule shows the first choice of each clash and leaves out cancelled sessions;
+      "Sessions booked" counts booked seats in the user's current and upcoming events (the event
+      must not be over; a session already over in a running event still counts; a seat held for a
+      payment does not); "Polls voted" counts different polls, all time. Removed: Sessions to rate,
+      Rate your session, Become an organizer. Still **Static**: the Notifications card (empty,
+      until the notifications module exists). Not done: a "View all" link from My events to the
+      tickets page for the events beyond the first 5.
 - [x] **Speaker dashboard** (`SpeakerHome.tsx`): built 2026-12-15, no sample data left. Permission:
       `SPEAKER_MANAGE_OWN` (the one "My sessions" uses). Routes `GET /api/speaker/dashboard/kpis`,
       `/registrations-chart`, `/todos`; the banner and "Your upcoming sessions" share one call to
@@ -565,9 +569,6 @@ as the admin, an organizer and a speaker once and check the numbers. Last full r
       nothing is stored, a CMS outage only hides the profile item. The Attendee feedback and Recent
       updates cards were removed (no ratings table, no notifications module). Still **Static**:
       only the Average rating KPI card (shows a dash).
-- Do the attendee one the same way as the organizer and speaker ones: schemas, repository (tests on
-  the generated SQL), service, routes with route tests, hooks, per-block components, then delete the
-  `*.sample.ts` file and its types. Ask before choosing a permission for the routes.
 - [ ] **Left over from the spec, not built**: a date filter on the organizer dashboard (DASH-6;
       the KPI API takes `periodDays` for the admin, the organizer one is fixed), pie and donut on the
       organizer dashboard (the admin one has them), and a Refresh button (DASH-7). Quick actions on

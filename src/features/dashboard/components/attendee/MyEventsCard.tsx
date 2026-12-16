@@ -1,18 +1,29 @@
 import Link from "next/link";
-import { Badge, buttonStyles, Card, cn } from "@/src/core/ui";
-import type { AttendeeEvent } from "../../types/attendee-home";
+import { formatEventDates, zoneLabel } from "@/src/core/format/format-zoned";
 import {
-  formatDateRange,
-  formatDayMonth,
-  formatPrice,
-  plural,
-} from "../../utils/home-format";
+  Alert,
+  Badge,
+  Button,
+  buttonStyles,
+  Card,
+  cn,
+  ListSkeleton,
+} from "@/src/core/ui";
+import { publicEventHref } from "@/src/features/events";
+import { formatMoney } from "@/src/features/payments";
+import type { MyTicketDto } from "@/src/features/registrations";
+import { isHappeningNow } from "../../utils/attendee-event";
+import { plural } from "../../utils/home-format";
 import { DateTile } from "../DateTile";
 import { EmptyState } from "../EmptyState";
 
-function EventRow({ event }: { event: AttendeeEvent }) {
+function EventRow({ ticket, now }: { ticket: MyTicketDto; now: string }) {
+  const { event, registration, bookedSessionCount } = ticket;
   const isCancelled = event.status === "cancelled";
-  const href = `/events/${event.slug}`;
+  const live = !isCancelled && isHappeningNow(event, now);
+  const href = publicEventHref(event.slug);
+  const price =
+    registration.amount === 0 ? "Free" : formatMoney(registration.amount);
 
   return (
     <li
@@ -21,7 +32,11 @@ function EventRow({ event }: { event: AttendeeEvent }) {
         isCancelled && "bg-danger-soft",
       )}
     >
-      <DateTile iso={event.startsAt} muted={isCancelled} />
+      <DateTile
+        iso={event.startAt}
+        timezone={event.timezone}
+        muted={isCancelled}
+      />
       <div className="min-w-0 flex-1 basis-60">
         {isCancelled ? (
           <>
@@ -29,9 +44,8 @@ function EventRow({ event }: { event: AttendeeEvent }) {
               {event.title}
             </p>
             <p className="text-sm text-danger">
-              Cancelled by the organizer
-              {event.cancelledAt && ` on ${formatDayMonth(event.cancelledAt)}`}.
-              Your registration and bookings were cancelled.
+              Cancelled by the organizer. Your registration and bookings were
+              cancelled.
             </p>
           </>
         ) : (
@@ -40,9 +54,9 @@ function EventRow({ event }: { event: AttendeeEvent }) {
               {event.title}
             </Link>
             <p className="text-sm text-muted">
-              {formatDateRange(event.startsAt, event.endsAt)} · {event.city} ·{" "}
-              {formatPrice(event.priceInr)} ·{" "}
-              {plural(event.sessionsBooked, "session")} booked
+              {formatEventDates(event.startAt, event.endAt, event.timezone)}{" "}
+              {zoneLabel(event.timezone)} · {event.venueCity ?? "Online"} ·{" "}
+              {price} · {plural(bookedSessionCount, "session")} booked
             </p>
           </>
         )}
@@ -51,7 +65,7 @@ function EventRow({ event }: { event: AttendeeEvent }) {
         <Badge tone="danger">Event cancelled</Badge>
       ) : (
         <>
-          <Badge tone="success">Registered</Badge>
+          <Badge tone="success">{live ? "Happening now" : "Registered"}</Badge>
           <Link
             href={href}
             aria-label={`Manage ${event.title}`}
@@ -65,24 +79,60 @@ function EventRow({ event }: { event: AttendeeEvent }) {
   );
 }
 
+type MyEventsCardProps = {
+  /** Already narrowed to the ones to list (see eventsToList). */
+  tickets: readonly MyTicketDto[];
+  /** ISO date-time "now": an event that has started is marked Happening now. */
+  now: string;
+  /** The first load is running: a skeleton shows instead of the rows. */
+  isLoading?: boolean;
+  /** The load failed: the message, with a retry. */
+  error?: string | null;
+  onRetry?: () => void;
+};
+
 /** The events the attendee registered for, soonest first, with cancelled ones marked. */
-export function MyEventsCard({ events }: { events: readonly AttendeeEvent[] }) {
+export function MyEventsCard({
+  tickets,
+  now,
+  isLoading = false,
+  error = null,
+  onRetry,
+}: MyEventsCardProps) {
   return (
     <Card
       title="My events"
       flush
+      fill
       action={
         <Link href="/events" className="text-sm font-semibold text-link">
           Browse events
         </Link>
       }
     >
-      {events.length === 0 ? (
+      {isLoading ? (
+        <ListSkeleton
+          label="Loading your events"
+          rows={3}
+          cells={["h-12 w-14", "h-5 flex-1", "h-5 w-1/6"]}
+        />
+      ) : error ? (
+        <div className="p-5">
+          <Alert tone="error" title="We couldn't load your events">
+            {error}
+            {onRetry && (
+              <Button variant="secondary" onClick={onRetry} className="mt-3">
+                Try again
+              </Button>
+            )}
+          </Alert>
+        </div>
+      ) : tickets.length === 0 ? (
         <EmptyState>No upcoming events. Browse events to register.</EmptyState>
       ) : (
         <ul>
-          {events.map((event) => (
-            <EventRow key={event.id} event={event} />
+          {tickets.map((ticket) => (
+            <EventRow key={ticket.registration.id} ticket={ticket} now={now} />
           ))}
         </ul>
       )}

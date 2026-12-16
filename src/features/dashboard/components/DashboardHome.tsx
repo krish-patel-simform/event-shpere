@@ -26,8 +26,7 @@ export function DashboardHome({
   const isSpeaker = useHasPermission("SPEAKER_MANAGE_OWN");
   const hasRegistrations = useHasPermission("REGISTRATION_VIEW_OWN");
 
-  // The admin, organizer and speaker homes load their own data. TODO(API): the attendee home
-  // below shows sample data until its endpoints exist.
+  // Every home loads its own data, block by block.
   if (canViewPlatform) return <AdminOverview />;
   if (canViewOwnEvents) return <OrganizerHome />;
   if (isSpeaker) return <SpeakerHome />;

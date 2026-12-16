@@ -109,6 +109,29 @@ jest.mock("../../../sessions/api/session-api.service", () => ({
   },
 }));
 
+// The attendee home's live blocks call the attendee KPI API, the tickets API (its banner and its
+// events) and the agenda API (today's schedule): stand-ins answer them (nothing booked yet).
+jest.mock("../../api/attendee-dashboard-api.service", () => ({
+  attendeeDashboardApiService: {
+    getKpis: jest.fn().mockResolvedValue({
+      upcomingEvents: 0,
+      sessionsBooked: 0,
+      pollsVoted: 0,
+    }),
+  },
+}));
+jest.mock("../../../registrations/api/registration-api.service", () => ({
+  registrationApiService: {
+    listMyTickets: jest.fn().mockResolvedValue({
+      items: [],
+      meta: { page: 1, pageSize: 10, total: 0 },
+    }),
+  },
+}));
+jest.mock("../../../agenda/api/agenda-api.service", () => ({
+  agendaApiService: { listAgenda: jest.fn().mockResolvedValue([]) },
+}));
+
 const application: OrganizerApplication = {
   status: "pending",
   organisationName: "Acme Events Pvt Ltd",
