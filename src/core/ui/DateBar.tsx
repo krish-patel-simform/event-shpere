@@ -58,8 +58,21 @@ export function DateBar({
         setOpen(false);
       }
     }
+    // Escape closes the calendar and puts focus back on the button that opened it. It is a
+    // document listener (not an onKeyDown on the wrapper div) because the wrapper is not an
+    // interactive element; the buttons and the calendar inside it are.
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOpen(false);
+      button.current?.focus();
+    }
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [open, setOpen]);
 
   const first = fromDateKey(min) ?? undefined;
@@ -84,18 +97,7 @@ export function DateBar({
         <ChevronLeft aria-hidden="true" className="size-5" />
       </button>
 
-      <div
-        ref={root}
-        className="relative"
-        onKeyDown={(event) => {
-          if (open && event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            setOpen(false);
-            button.current?.focus();
-          }
-        }}
-      >
+      <div ref={root} className="relative">
         <button
           ref={button}
           type="button"
