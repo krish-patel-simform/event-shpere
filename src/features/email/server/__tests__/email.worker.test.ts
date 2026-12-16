@@ -66,6 +66,49 @@ describe("processEmailJob", () => {
     });
   });
 
+  it("gives a manual retry (job 'retry-42') the SAME key as the first attempt (job '42'), so a send that was delivered but timed out is not delivered twice", async () => {
+    await processEmailJob(fakeJob("account-setup", jobData, "42"));
+    await processEmailJob(fakeJob("account-setup", jobData, "retry-42"));
+
+    expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
+    expect(send.mock.calls[1][1]).toEqual({
+      idempotencyKey: "account-setup/42",
+    });
+  });
+
+  it.each([
+    ["cms-access", "cms-access-1"],
+    ["organizer-rejected", "organizer-rejected-1"],
+  ])("takes the retry prefix off for '%s' too", async (name, id) => {
+    const data =
+      name === "cms-access"
+        ? {
+            to: "olga@acme.test",
+            firstName: "Olga",
+            registerUrl:
+              "http://cms.test/admin/auth/register?registrationToken=abc",
+          }
+        : {
+            to: "olga@acme.test",
+            firstName: "Olga",
+            organizationName: "Acme Events",
+            reason: "Website could not be verified",
+            loginUrl: "https://app.test/login",
+          };
+
+    await processEmailJob(fakeJob(name, data, `retry-${id}`));
+
+    expect(send.mock.calls[0][1]).toEqual({ idempotencyKey: `${name}/${id}` });
+  });
+
+  it("only takes off a PREFIX: 'retry-' inside an id is kept", async () => {
+    await processEmailJob(fakeJob("account-setup", jobData, "x-retry-42"));
+
+    expect(send.mock.calls[0][1]).toEqual({
+      idempotencyKey: "account-setup/x-retry-42",
+    });
+  });
+
   it("throws for an unknown job name, so BullMQ marks it failed", async () => {
     await expect(
       processEmailJob(fakeJob("newsletter", jobData)),

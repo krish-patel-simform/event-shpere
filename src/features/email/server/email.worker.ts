@@ -2,7 +2,10 @@ import "server-only";
 import { Worker, type Job } from "bullmq";
 import { reportFailure } from "../../../core/http/report-failure";
 import { queueConnection } from "../../../core/redis/redis";
-import { EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS } from "../constants";
+import {
+  EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS,
+  EMAIL_RETRY_JOB_ID_PREFIX,
+} from "../constants";
 import {
   accountSetupJobSchema,
   cmsAccessJobSchema,
@@ -19,6 +22,22 @@ import {
 import { EMAIL_QUEUE_NAME } from "./email.queue";
 import { sendEmail } from "./email.service";
 
+/**
+ * The key Resend uses to ignore a second send of the same email: the job's name and id. A manual
+ * retry of a dead letter is a NEW job (id "retry-<original id>"), so the prefix is taken off:
+ * the retry then has the SAME key as the first attempt, and if that first send actually went out
+ * (and only our call timed out) Resend skips the retry instead of delivering the email twice.
+ * Resend remembers a key for a limited time (about a day); a retry after that sends again, which
+ * is what a retry is for.
+ */
+function idempotencyKeyOf(job: Job): string {
+  const id = String(job.id ?? "");
+  const originalId = id.startsWith(EMAIL_RETRY_JOB_ID_PREFIX)
+    ? id.slice(EMAIL_RETRY_JOB_ID_PREFIX.length)
+    : id;
+  return `${job.name}/${originalId}`;
+}
+
 /** Turns one queued job into one sent email. Throwing makes BullMQ retry it. */
 export async function processEmailJob(job: Job): Promise<void> {
   switch (job.name) {
@@ -26,7 +45,7 @@ export async function processEmailJob(job: Job): Promise<void> {
       const { to, ...data } = accountSetupJobSchema.parse(job.data);
       await sendEmail(
         { to, ...accountSetupEmail(data) },
-        { idempotencyKey: `${job.name}/${job.id}` },
+        { idempotencyKey: idempotencyKeyOf(job) },
       );
       return;
     }
@@ -34,7 +53,7 @@ export async function processEmailJob(job: Job): Promise<void> {
       const { to, ...data } = cmsAccessJobSchema.parse(job.data);
       await sendEmail(
         { to, ...cmsAccessEmail(data) },
-        { idempotencyKey: `${job.name}/${job.id}` },
+        { idempotencyKey: idempotencyKeyOf(job) },
       );
       return;
     }
@@ -42,7 +61,7 @@ export async function processEmailJob(job: Job): Promise<void> {
       const { to, ...data } = organizerRejectedJobSchema.parse(job.data);
       await sendEmail(
         { to, ...organizerRejectedEmail(data) },
-        { idempotencyKey: `${job.name}/${job.id}` },
+        { idempotencyKey: idempotencyKeyOf(job) },
       );
       return;
     }
