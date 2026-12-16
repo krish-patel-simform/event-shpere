@@ -40,9 +40,9 @@ export type SessionWithoutPollRow = {
 const countWhere = (condition: SQL | undefined) =>
   sql<number>`(count(*) filter (where ${condition ?? sql`true`}))::int`;
 
-/** The day (UTC) a timestamp falls in, as "yyyy-mm-dd". Used in SELECT and GROUP BY alike. */
+/** The day (IST) a timestamp falls in, as "yyyy-mm-dd". Used in SELECT and GROUP BY alike. */
 const dayOf = (column: PgColumn) =>
-  sql<string>`to_char(date_trunc('day', ${column} at time zone 'UTC'), 'YYYY-MM-DD')`;
+  sql<string>`to_char(date_trunc('day', ${column} at time zone 'Asia/Kolkata'), 'YYYY-MM-DD')`;
 
 const isMine = (userId: string) => eq(speakersProfilesTable.userId, userId);
 
@@ -118,7 +118,7 @@ export const speakerDashboardRepository = {
   //* The registrations chart: a running total, so two reads (the days, and what came before).
 
   /**
-   * Bookings still on, counted per day (UTC) from `since` on. A day with none has no row (the
+   * Bookings still on, counted per day (IST) from `since` on. A day with none has no row (the
    * service fills it in).
    */
   async countRegistrationsByDay(

@@ -188,12 +188,12 @@ describe("speakerDashboardService.getRegistrationsChart", () => {
     expect(days[13]).toEqual({ date: "2026-12-14", total: 415 });
   });
 
-  it("reads the window and the opening total from the same first day (UTC midnight)", async () => {
+  it("reads the window and the opening total from the same first day (midnight IST)", async () => {
     const ctx = setup();
 
     await ctx.service.getRegistrationsChart(speaker);
 
-    const first = new Date("2026-12-01T00:00:00Z");
+    const first = new Date("2026-11-30T18:30:00Z"); // 1 Dec, 00:00 IST
     expect(ctx.countRegistrationsByDay).toHaveBeenCalledWith(speaker.id, first);
     expect(ctx.countRegistrationsBefore).toHaveBeenCalledWith(
       speaker.id,

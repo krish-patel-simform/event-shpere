@@ -162,9 +162,9 @@ describe("organizerDashboardRepository.sumSeats", () => {
 
 describe("organizerDashboardRepository.countRegistrationsByDay", () => {
   const DAY =
-    "to_char(date_trunc('day', \"event_registrations\".\"registered_at\" at time zone 'UTC'), 'YYYY-MM-DD')";
+    "to_char(date_trunc('day', \"event_registrations\".\"registered_at\" at time zone 'Asia/Kolkata'), 'YYYY-MM-DD')";
 
-  it("groups registrations that are still on by their day (UTC), from the start of the earlier period", async () => {
+  it("groups registrations that are still on by their IST day, from the start of the earlier period", async () => {
     const result = await organizerDashboardRepository.countRegistrationsByDay(
       ORGANIZER,
       SINCE,

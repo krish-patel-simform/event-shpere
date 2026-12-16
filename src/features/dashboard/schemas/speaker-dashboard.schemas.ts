@@ -32,7 +32,7 @@ export type SpeakerKpisDto = z.infer<typeof speakerKpisSchema>;
 // total per day.
 
 export const speakerRegistrationPointSchema = z.object({
-  /** The day (UTC) as yyyy-mm-dd. */
+  /** The day (IST, like the agenda) as yyyy-mm-dd. */
   date: z.iso.date(),
   /** Bookings still on up to the end of this day: a running total, never goes down. */
   total: count(),

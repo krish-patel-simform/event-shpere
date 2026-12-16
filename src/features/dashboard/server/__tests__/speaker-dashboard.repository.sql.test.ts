@@ -146,9 +146,9 @@ describe("speakerDashboardRepository.countRegistrations", () => {
 
 describe("speakerDashboardRepository.countRegistrationsByDay", () => {
   const DAY =
-    "to_char(date_trunc('day', \"session_registrations\".\"registered_at\" at time zone 'UTC'), 'YYYY-MM-DD')";
+    "to_char(date_trunc('day', \"session_registrations\".\"registered_at\" at time zone 'Asia/Kolkata'), 'YYYY-MM-DD')";
 
-  it("groups bookings that are still on by their day (UTC), from the first day", async () => {
+  it("groups bookings that are still on by their IST day, from the first day", async () => {
     const result = await speakerDashboardRepository.countRegistrationsByDay(
       SPEAKER,
       SINCE,

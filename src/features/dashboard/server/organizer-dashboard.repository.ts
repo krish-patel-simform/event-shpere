@@ -35,9 +35,9 @@ export type OrganizerTopEventRow = {
 const countWhere = (condition: SQL | undefined) =>
   sql<number>`(count(*) filter (where ${condition ?? sql`true`}))::int`;
 
-/** The day (UTC) a timestamp falls in, as "yyyy-mm-dd". Used in SELECT and GROUP BY alike. */
+/** The day (IST) a timestamp falls in, as "yyyy-mm-dd". Used in SELECT and GROUP BY alike. */
 const dayOf = (column: PgColumn) =>
-  sql<string>`to_char(date_trunc('day', ${column} at time zone 'UTC'), 'YYYY-MM-DD')`;
+  sql<string>`to_char(date_trunc('day', ${column} at time zone 'Asia/Kolkata'), 'YYYY-MM-DD')`;
 
 const ownEvents = (organizerId: string) =>
   eq(eventsTable.organizerId, organizerId);
@@ -131,7 +131,7 @@ export const organizerDashboardRepository = {
   //* The registrations chart.
 
   /**
-   * Registrations that are still on, counted per day (UTC) from `since` on. A day with none has
+   * Registrations that are still on, counted per day (IST) from `since` on. A day with none has
    * no row (the service fills it with a zero). It reads one period more than the chart shows, so
    * the service can compare the last days with the days before them.
    */

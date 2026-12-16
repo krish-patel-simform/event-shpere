@@ -36,7 +36,7 @@ export type OrganizerKpisDto = z.infer<typeof organizerKpisSchema>;
 //* GET /api/organizer/dashboard/registrations-chart: registrations per day.
 
 export const dailyRegistrationsSchema = z.object({
-  /** The day (UTC) as yyyy-mm-dd. */
+  /** The day (IST, like the agenda) as yyyy-mm-dd. */
   date: z.iso.date(),
   count: count(),
 });

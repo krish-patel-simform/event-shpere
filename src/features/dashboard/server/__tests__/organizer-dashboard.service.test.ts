@@ -244,11 +244,12 @@ describe("organizerDashboardService.getRegistrationsChart", () => {
 
     await service.getRegistrationsChart(organizer);
 
-    // The chart starts on 1 Dec, so the period before starts 14 days earlier, on 17 Nov.
+    // The chart starts on 1 Dec, so the period before starts 14 days earlier, on 17 Nov. Days are
+    // IST days: 17 Nov starts at 18:30 UTC on 16 Nov.
     expect(countRegistrationsByDay).toHaveBeenCalledTimes(1);
     expect(countRegistrationsByDay).toHaveBeenCalledWith(
       ORGANIZER_PROFILE_ID,
-      new Date("2026-11-17T00:00:00Z"),
+      new Date("2026-11-16T18:30:00Z"),
     );
   });
 

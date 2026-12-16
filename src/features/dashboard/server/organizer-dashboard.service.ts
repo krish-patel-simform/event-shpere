@@ -15,6 +15,7 @@ import {
   type OrganizerRegistrationsChartDto,
   type OrganizerTopEventDto,
 } from "../schemas/organizer-dashboard.schemas";
+import { addDays, dayStart } from "../../../core/format/india-day";
 import { lastDays } from "../utils/last-days";
 import {
   organizerDashboardRepository,
@@ -147,10 +148,9 @@ export function createOrganizerDashboardService(
       const organizerId = await requireOrganizerId(actor);
       const dates = lastDays(now(), ORGANIZER_DASHBOARD_CHART_DAYS);
       const firstDay = dates[0];
-      // The first day of the period before: as many days back again.
+      // The first day of the period before: as many days back again, from midnight IST.
       const since = new Date(
-        Date.parse(`${firstDay}T00:00:00Z`) -
-          ORGANIZER_DASHBOARD_CHART_DAYS * DAY_MS,
+        dayStart(addDays(firstDay, -ORGANIZER_DASHBOARD_CHART_DAYS)),
       );
 
       const rows = await deps.repository.countRegistrationsByDay(

@@ -12,6 +12,7 @@ import {
   type SpeakerRegistrationsChartDto,
   type SpeakerTodoDto,
 } from "../schemas/speaker-dashboard.schemas";
+import { dayStart } from "../../../core/format/india-day";
 import { lastDays } from "../utils/last-days";
 import {
   speakerDashboardRepository,
@@ -101,7 +102,7 @@ export function createSpeakerDashboardService(
     ): Promise<SpeakerRegistrationsChartDto> {
       assertSpeaker(actor);
       const dates = lastDays(now(), SPEAKER_DASHBOARD_CHART_DAYS);
-      const firstDay = new Date(`${dates[0]}T00:00:00Z`);
+      const firstDay = new Date(dayStart(dates[0])); // midnight IST
 
       const [perDay, before] = await Promise.all([
         deps.repository.countRegistrationsByDay(actor.id, firstDay),
