@@ -6,8 +6,9 @@ const envSchema = z.object({
   AUTH_JWT_SECRET: z.string().min(32),
   // Base URL used to build links in emails (set-password, login). Set it in production.
   APP_URL: z.url().default("http://localhost:3000"),
-  // Redis for the background job queue (BullMQ). Default = a Redis running locally.
-  REDIS_URL: z.string().startsWith("redis").default("redis://localhost:6379"),
+  // Redis for the background job queue (BullMQ), OTP codes and counters. Required, no fallback:
+  // the app and the worker must use the Redis you configured, never silently a local one.
+  REDIS_URL: z.string().startsWith("redis"),
   // Email delivery (Resend). Only the email worker needs them, so the app boots without;
   // sendEmail checks them when it runs. EMAIL_FROM must be on a domain verified in Resend
   // (for testing, Resend allows "onboarding@resend.dev").
