@@ -21,6 +21,7 @@ const repository = {
   findById: jest.fn(),
   remove: jest.fn(),
   enqueueRetry: jest.fn(),
+  removeExpired: jest.fn(),
 } satisfies Record<keyof EmailDeadLetterRepository, jest.Mock>;
 // The fixture's setup link lives 24 hours from CREATED_AT; the clock decides if it is still good.
 let nowMs = FAILED_AT;
@@ -170,6 +171,21 @@ describe("emailDeadLetterService.retry", () => {
     await expect(service.retry("dead-9")).rejects.toBeInstanceOf(NotFoundError);
     expect(repository.enqueueRetry).not.toHaveBeenCalled();
     expect(repository.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("emailDeadLetterService.cleanExpired", () => {
+  it("removes the expired dead letters and answers only how many", async () => {
+    repository.removeExpired.mockResolvedValue(3);
+
+    await expect(service.cleanExpired()).resolves.toEqual({ removed: 3 });
+    expect(repository.removeExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 0 when nothing is old enough", async () => {
+    repository.removeExpired.mockResolvedValue(0);
+
+    await expect(service.cleanExpired()).resolves.toEqual({ removed: 0 });
   });
 });
 

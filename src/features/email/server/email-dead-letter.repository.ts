@@ -4,7 +4,10 @@ import {
   emailDeadLetterEnvelopeSchema,
   type EmailDeadLetterEnvelope,
 } from "../schemas/email-dead-letter.schemas";
-import { getEmailDeadLetterQueue } from "./email-dead-letter.queue";
+import {
+  cleanEmailDeadLetters,
+  getEmailDeadLetterQueue,
+} from "./email-dead-letter.queue";
 import { enqueueEmailRetry } from "./email.queue";
 
 /** One entry of the dead letter queue: its id there, and the envelope the worker stored. */
@@ -60,6 +63,11 @@ export const emailDeadLetterRepository = {
   /** Takes the entry out of the dead letter queue (discard, or after the retry was queued). */
   async remove(id: string): Promise<void> {
     await (await getEmailDeadLetterQueue().getJob(id))?.remove();
+  },
+
+  /** Removes the dead letters older than the retention. Returns how many it removed. */
+  async removeExpired(): Promise<number> {
+    return (await cleanEmailDeadLetters()).length;
   },
 
   /** Queues the email again in the email queue: one attempt, id "retry-<original id>". */

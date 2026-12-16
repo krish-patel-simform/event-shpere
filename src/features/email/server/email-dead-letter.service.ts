@@ -76,6 +76,15 @@ export function createEmailDeadLetterService(
       return { id, status: "retrying" };
     },
 
+    /**
+     * Removes the dead letters older than the retention (they hold one-time links). Called by
+     * the cron route; the email worker does the same every hour. Safe to run twice. Answers
+     * only a count.
+     */
+    async cleanExpired(): Promise<{ removed: number }> {
+      return { removed: await repository.removeExpired() };
+    },
+
     async discard(id: string): Promise<void> {
       await getRecord(id);
       await repository.remove(id);

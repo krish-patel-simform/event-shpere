@@ -2,11 +2,14 @@
 export const EMAIL_JOB_ATTEMPTS = 3;
 
 /**
- * How long a dead letter stays in the dead letter queue before it is cleaned away. Long enough
- * for an admin to look at it by hand. A queue never expires waiting jobs by itself, and each one
- * holds a one-time link, so the worker cleans them (see email-dead-letter.queue.ts).
+ * How long a dead letter stays in the dead letter queue before it is cleaned away. Each one holds
+ * a one-time link in plaintext (Redis), so it must not outlive the link: 24 hours, the life of an
+ * account-setup link (`ACCOUNT_SETUP_TOKEN_TTL_HOURS` in auth; a test keeps the two in step).
+ * After that the link is dead and a retry is refused anyway (409 LINK_EXPIRED). A queue never
+ * expires waiting jobs by itself, so the cleanup removes them: the worker every hour, and a daily
+ * cron route (`/api/cron/email/clean-dead-letters`) for when the worker is not running.
  */
-export const EMAIL_DEAD_LETTER_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+export const EMAIL_DEAD_LETTER_RETENTION_MS = 24 * 60 * 60 * 1000;
 /** How often the worker removes dead letters older than the retention. */
 export const EMAIL_DEAD_LETTER_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 

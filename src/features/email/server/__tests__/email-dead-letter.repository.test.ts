@@ -13,8 +13,10 @@ const mockQueue = {
   getWaitingCount: jest.fn(),
   getJob: jest.fn(),
 };
+const mockCleanEmailDeadLetters = jest.fn();
 jest.mock("../email-dead-letter.queue", () => ({
   getEmailDeadLetterQueue: () => mockQueue,
+  cleanEmailDeadLetters: () => mockCleanEmailDeadLetters(),
 }));
 jest.mock("../email.queue", () => ({ enqueueEmailRetry: jest.fn() }));
 jest.mock("../../../../core/http/report-failure", () => ({
@@ -27,6 +29,14 @@ const queuedJob = (id: string, data: unknown = deadLetterEnvelope()) => ({
 });
 
 beforeEach(() => jest.resetAllMocks());
+
+describe("emailDeadLetterRepository.removeExpired", () => {
+  it("cleans the old dead letters and answers how many were removed", async () => {
+    mockCleanEmailDeadLetters.mockResolvedValue(["dead-1", "dead-2"]);
+
+    await expect(emailDeadLetterRepository.removeExpired()).resolves.toBe(2);
+  });
+});
 
 describe("emailDeadLetterRepository.findPage", () => {
   it("reads the waiting jobs newest first, for the requested page", async () => {
