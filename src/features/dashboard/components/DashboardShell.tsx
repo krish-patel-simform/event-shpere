@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, LogOut, Menu, Search, X } from "lucide-react";
+import { LogOut, Menu, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 import {
@@ -14,6 +14,7 @@ import {
 import { OfflineBanner } from "@/src/core/network/OfflineBanner";
 import { InstallButton } from "@/src/core/pwa/InstallButton";
 import { AUTH_ROUTES } from "@/src/features/auth";
+import { NotificationBell } from "@/src/features/notifications";
 import { SidebarNav } from "./SidebarNav";
 
 export type DashboardUser = {
@@ -196,13 +197,7 @@ export function DashboardShell({
             <ThemeToggle />
             {user ? (
               <>
-                <Link
-                  href="/notifications"
-                  aria-label="Notifications"
-                  className="rounded-md border border-field p-2 text-muted hover:bg-surface-subtle"
-                >
-                  <Bell aria-hidden="true" className="size-4" />
-                </Link>
+                <NotificationBell />
                 <Avatar name={user.name} />
               </>
             ) : isOffline ? null : (

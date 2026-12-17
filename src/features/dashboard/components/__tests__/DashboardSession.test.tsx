@@ -21,6 +21,11 @@ import {
 import { DashboardSession } from "../DashboardSession";
 
 const mockReplace = jest.fn();
+// The bell in the top bar asks for the unread count; these tests are about the session, not it.
+jest.mock(
+  "@/src/features/notifications/hooks/useGetUnreadNotificationCount",
+  () => ({ useGetUnreadNotificationCount: () => ({ data: { count: 0 } }) }),
+);
 jest.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
   useRouter: () => ({ replace: mockReplace }),

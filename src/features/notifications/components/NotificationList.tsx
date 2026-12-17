@@ -19,7 +19,7 @@ export function NotificationList({
   onMarkAsRead: (id: string) => void;
 }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-line bg-surface">
+    <div>
       {groupByDay(notifications, now).map((group) => {
         const headingId = `${idPrefix}-group-${group.key}`;
         return (

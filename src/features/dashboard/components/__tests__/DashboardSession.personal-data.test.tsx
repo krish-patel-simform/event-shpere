@@ -23,6 +23,11 @@ import { ticketsPersistRule } from "@/src/features/registrations";
 import { DashboardSession } from "../DashboardSession";
 
 // The real shell and the real keeping/wiping; only the browser's IndexedDB is a Map here.
+// The bell in the top bar asks for the unread count; these tests are about the session, not it.
+jest.mock(
+  "@/src/features/notifications/hooks/useGetUnreadNotificationCount",
+  () => ({ useGetUnreadNotificationCount: () => ({ data: { count: 0 } }) }),
+);
 jest.mock("@/src/core/pwa/personal-store", () => ({
   ...jest.requireActual("@/src/core/pwa/personal-store"),
   idbStorage: jest

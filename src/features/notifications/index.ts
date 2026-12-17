@@ -1,3 +1,21 @@
 // Client-safe public API of the notifications feature. Never export anything from ./server here.
+export { NotificationBell } from "./components/NotificationBell";
 export { Notifications } from "./components/Notifications";
+export { useGetUnreadNotificationCount } from "./hooks/useGetUnreadNotificationCount";
 export { NOTIFICATION_ROUTES } from "./routes";
+export {
+  NOTIFICATION_PAGE_SIZES,
+  notificationIdParam,
+  notificationListQuery,
+  notificationListSchema,
+  notificationSchema,
+  notificationStreamEventSchema,
+  notificationTypeSchema,
+  readAllResultSchema,
+  unreadCountSchema,
+  type NotificationDto,
+  type NotificationFilter,
+  type NotificationListQuery,
+  type NotificationStreamEvent,
+  type NotificationType,
+} from "./schemas/notification.schema";

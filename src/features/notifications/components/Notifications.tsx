@@ -2,30 +2,26 @@
 
 import { CheckCheck } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { Button, Tabs, tabId, type Tab } from "@/src/core/ui";
-import { useHasAnyPermission, useHasPermission } from "@/src/features/auth";
-import type { NotificationDto } from "../schemas/notification.schema";
 import {
-  notificationCategories,
+  Alert,
+  Button,
+  NumberedPagination,
+  Tabs,
+  tabId,
+  type Tab,
+} from "@/src/core/ui";
+import { useHasPermission } from "@/src/features/auth";
+import { useGetNotificationList } from "../hooks/useGetNotificationList";
+import { useGetUnreadNotificationCount } from "../hooks/useGetUnreadNotificationCount";
+import { useMarkAllNotificationsRead } from "../hooks/useMarkAllNotificationsRead";
+import { useMarkNotificationRead } from "../hooks/useMarkNotificationRead";
+import {
+  NOTIFICATION_PAGE_SIZES,
+  notificationTypeSchema,
   type NotificationFilter,
-} from "../types/notification";
-import {
-  categoriesPresent,
-  countUnread,
-  filterNotifications,
-  markAllAsRead,
-  markAsRead,
-  visibleNotifications,
-} from "../utils/notification-state";
-import {
-  CATEGORY_LABELS,
-  PLATFORM_NOTIFICATION_PERMISSIONS,
-} from "../utils/notification-types";
-import {
-  NOTIFICATION_PREFERENCES_SAMPLE,
-  NOTIFICATIONS_SAMPLE,
-  NOTIFICATIONS_SAMPLE_NOW,
-} from "../utils/notifications.sample";
+} from "../schemas/notification.schema";
+import { NOTIFICATION_PREFERENCES } from "../utils/notification-preferences";
+import { NOTIFICATION_TYPE_LABELS } from "../utils/notification-registry";
 import { NotificationList } from "./NotificationList";
 import { NotificationPreferences } from "./NotificationPreferences";
 import {
@@ -34,47 +30,133 @@ import {
   NotificationsSkeleton,
 } from "./NotificationStates";
 
-type NotificationsProps = {
-  /** The notifications to show. The sample until the API is wired. */
-  initialNotifications?: readonly NotificationDto[];
-  /** The reference "now" for grouping and "2 hours ago". A prop so the output is deterministic. */
-  now?: string;
-  /** Which view to show; the API's loading / error state will drive this later. */
-  status?: "ready" | "loading" | "error";
-  onRetry?: () => void;
-};
+const TABS: Tab<NotificationFilter>[] = [
+  { key: "all", label: "All" },
+  { key: "unread", label: "Unread", tone: "brand" },
+  ...notificationTypeSchema.options.map((type) => ({
+    key: type,
+    label: NOTIFICATION_TYPE_LABELS[type],
+  })),
+];
 
 /**
- * The notification center, the same page for every role: the list in day sections with an
- * unread marker, the All / Unread / topic tabs, "Mark all as read" and, with
- * NOTIFICATION_MANAGE, the delivery preferences. Platform-wide notifications (organizer
- * applications, suspended accounts) show only for someone who may act on them. Read / unread is
- * local state for now (see notification-state.ts); it will move to the API.
+ * The notification center, the same page for every role: the list in day sections with an unread
+ * marker, the All / Unread / one tab per type, pages, "Mark all as read" and, with
+ * NOTIFICATION_MANAGE, the delivery preferences (not saveable yet, marked as such). The list and
+ * the unread count come from the API; a new tab or page shows the skeleton, never the old rows.
  */
-export function Notifications({
-  initialNotifications = NOTIFICATIONS_SAMPLE,
-  now = NOTIFICATIONS_SAMPLE_NOW,
-  status = "ready",
-  onRetry,
-}: NotificationsProps) {
-  if (status === "loading") {
-    return (
-      <PageFrame>
-        <NotificationsSkeleton />
-      </PageFrame>
-    );
+export function Notifications({ now }: { now?: string }) {
+  const panelId = useId();
+  const [filter, setFilter] = useState<NotificationFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(NOTIFICATION_PAGE_SIZES[0]);
+
+  const canManage = useHasPermission("NOTIFICATION_MANAGE");
+
+  const list = useGetNotificationList({ filter, page, pageSize });
+  const unreadCount = useGetUnreadNotificationCount();
+  const markRead = useMarkNotificationRead();
+  const markAllRead = useMarkAllNotificationsRead();
+
+  const unread = unreadCount.data?.count;
+  const items = list.data?.items ?? [];
+  // The time for "2 hours ago": when the list was read, so the text matches what was fetched.
+  const reference = now ?? new Date(list.dataUpdatedAt).toISOString();
+
+  function changeFilter(next: NotificationFilter) {
+    setFilter(next);
+    setPage(1);
   }
-  if (status === "error") {
-    return (
-      <PageFrame>
-        <NotificationsError onRetry={onRetry} />
-      </PageFrame>
-    );
-  }
-  return <NotificationCenter initial={initialNotifications} now={now} />;
+
+  return (
+    <PageFrame
+      summary={
+        unread === undefined ? null : (
+          <p role="status" className="mt-1 text-sm font-medium">
+            {unread === 0
+              ? "You're all caught up."
+              : `${unread} unread ${unread === 1 ? "notification" : "notifications"}`}
+          </p>
+        )
+      }
+      actions={
+        <Button
+          variant="secondary"
+          onClick={() => markAllRead.mutate()}
+          disabled={!unread || markAllRead.isPending}
+        >
+          <CheckCheck aria-hidden="true" className="size-4" />
+          Mark all as read
+        </Button>
+      }
+    >
+      {(markRead.isError || markAllRead.isError) && (
+        <Alert tone="error" title="We couldn't update your notifications">
+          Please try again.
+        </Alert>
+      )}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-4">
+          <Tabs
+            label="Filter notifications"
+            tabs={TABS}
+            counts={unread === undefined ? {} : { unread }}
+            value={filter}
+            onChange={changeFilter}
+            panelId={panelId}
+          />
+          <div
+            role="tabpanel"
+            id={panelId}
+            aria-labelledby={tabId(panelId, filter)}
+          >
+            {list.isPending ? (
+              <NotificationsSkeleton />
+            ) : list.isError ? (
+              <NotificationsError onRetry={() => void list.refetch()} />
+            ) : items.length === 0 ? (
+              <NotificationsEmpty
+                kind={
+                  filter === "all"
+                    ? "none"
+                    : filter === "unread"
+                      ? "unread"
+                      : "category"
+                }
+              />
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-line bg-surface">
+                <NotificationList
+                  notifications={items}
+                  now={reference}
+                  idPrefix={panelId}
+                  onMarkAsRead={(id) => markRead.mutate(id)}
+                />
+                <NumberedPagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={list.data.meta.total}
+                  itemCount={items.length}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }}
+                  pageSizes={NOTIFICATION_PAGE_SIZES}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+        {canManage && (
+          <NotificationPreferences preferences={NOTIFICATION_PREFERENCES} />
+        )}
+      </div>
+    </PageFrame>
+  );
 }
 
-/** The title, shared by the loading, error and loaded views. */
+/** The title and the actions, shared by the loading, error and loaded views. */
 function PageFrame({
   actions,
   summary,
@@ -98,103 +180,5 @@ function PageFrame({
       </div>
       {children}
     </div>
-  );
-}
-
-function NotificationCenter({
-  initial,
-  now,
-}: {
-  initial: readonly NotificationDto[];
-  now: string;
-}) {
-  const panelId = useId();
-  const [notifications, setNotifications] = useState(initial);
-  const [filter, setFilter] = useState<NotificationFilter>("all");
-
-  const canSeePlatform = useHasAnyPermission(PLATFORM_NOTIFICATION_PERMISSIONS);
-  const canManage = useHasPermission("NOTIFICATION_MANAGE");
-
-  const visible = visibleNotifications(notifications, canSeePlatform);
-  const unread = countUnread(visible);
-
-  const tabs: Tab<NotificationFilter>[] = [
-    { key: "all", label: "All" },
-    { key: "unread", label: "Unread", tone: "brand" },
-    ...categoriesPresent(visible, notificationCategories).map((category) => ({
-      key: category,
-      label: CATEGORY_LABELS[category],
-    })),
-  ];
-  // A topic tab can disappear (the person lost a permission): fall back to everything.
-  const active = tabs.some((tab) => tab.key === filter) ? filter : "all";
-  const shown = filterNotifications(visible, active);
-
-  const readNow = () => new Date().toISOString();
-  const onMarkAsRead = (id: string) =>
-    setNotifications((list) => markAsRead(list, id, readNow()));
-  const onMarkAllAsRead = () =>
-    setNotifications((list) => markAllAsRead(list, readNow()));
-
-  const emptyKind =
-    visible.length === 0 ? "none" : active === "unread" ? "unread" : "category";
-
-  return (
-    <PageFrame
-      summary={
-        <p role="status" className="mt-1 text-sm font-medium">
-          {unread === 0
-            ? "You're all caught up."
-            : `${unread} unread ${unread === 1 ? "notification" : "notifications"}`}
-        </p>
-      }
-      actions={
-        <Button
-          variant="secondary"
-          onClick={onMarkAllAsRead}
-          disabled={unread === 0}
-        >
-          <CheckCheck aria-hidden="true" className="size-4" />
-          Mark all as read
-        </Button>
-      }
-    >
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-4">
-          <Tabs
-            label="Filter notifications"
-            tabs={tabs}
-            counts={{ unread }}
-            value={active}
-            onChange={setFilter}
-            panelId={panelId}
-          />
-          <div
-            role="tabpanel"
-            id={panelId}
-            aria-labelledby={tabId(panelId, active)}
-          >
-            {shown.length === 0 ? (
-              <NotificationsEmpty kind={emptyKind} />
-            ) : (
-              <NotificationList
-                notifications={shown}
-                now={now}
-                idPrefix={panelId}
-                onMarkAsRead={onMarkAsRead}
-              />
-            )}
-          </div>
-        </div>
-        {canManage && (
-          <NotificationPreferences
-            preferences={NOTIFICATION_PREFERENCES_SAMPLE.filter(
-              (preference) =>
-                canSeePlatform || preference.audience === "personal",
-            )}
-          />
-        )}
-      </div>
-    </PageFrame>
   );
 }

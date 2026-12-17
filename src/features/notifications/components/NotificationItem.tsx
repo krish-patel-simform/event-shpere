@@ -52,9 +52,7 @@ export function NotificationItem({
           <time dateTime={notification.createdAt} className="text-muted">
             {formatNotificationTime(notification.createdAt, now)}
           </time>
-          {notification.source && (
-            <span className="text-muted">{notification.source}</span>
-          )}
+          {notification.isUrgent && <Badge tone="danger">Urgent</Badge>}
           {notification.action && (
             <Link
               href={notification.action.href}
