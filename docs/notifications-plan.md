@@ -154,7 +154,8 @@ One phase at a time. Mentor workflow per phase: explain, you choose Learn or Bui
   **Done 2026-12-17, typecheck green.**
 - Migration `0025_green_lockjaw.sql` generated and applied (creates the enum, both tables, 8 FKs,
   3 indexes). **Done 2026-12-17.** Still to commit together with the schema.
-- Schema test (**still todo**) (like `calendar.schema.test.ts`): table and column names, the enum values, the
+- Schema test `src/db/schemas/__tests__/notifications.schema.test.ts`, 13 tests passing
+  (**done 2026-12-17**) (like `calendar.schema.test.ts`): table and column names, the enum values, the
   `is_urgent` default, `ON DELETE` rules of the FKs.
 - Done when: migration committed with the schema, tests green, `pnpm db:studio` shows the tables.
 
@@ -260,14 +261,14 @@ collection, architecture diagram.
 
 ## 8. Tracker
 
-| Phase                            | Status                                                                    | Date       |
-| -------------------------------- | ------------------------------------------------------------------------- | ---------- |
-| 0 Design (matrix + schema)       | Done                                                                      | 2026-12-17 |
-| 1 Schema and migration           | Mostly done: schema + migration 0025 applied; schema test and commit left | 2026-12-17 |
-| 2 In-app: inbox + first producer | Todo                                                                      |            |
-| 3 In-app: queue, worker, SSE     | Todo                                                                      |            |
-| 4 Push channel                   | Todo                                                                      |            |
-| 5 Dead letter queues             | Todo                                                                      |            |
-| 6 Producers                      | Todo                                                                      |            |
-| 7 Email channel (last)           | Todo                                                                      |            |
-| 8 Hardening + docs               | Todo                                                                      |            |
+| Phase                            | Status                                                                              | Date       |
+| -------------------------------- | ----------------------------------------------------------------------------------- | ---------- |
+| 0 Design (matrix + schema)       | Done                                                                                | 2026-12-17 |
+| 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left) | 2026-12-17 |
+| 2 In-app: inbox + first producer | Todo                                                                                |            |
+| 3 In-app: queue, worker, SSE     | Todo                                                                                |            |
+| 4 Push channel                   | Todo                                                                                |            |
+| 5 Dead letter queues             | Todo                                                                                |            |
+| 6 Producers                      | Todo                                                                                |            |
+| 7 Email channel (last)           | Todo                                                                                |            |
+| 8 Hardening + docs               | Todo                                                                                |            |
