@@ -20,6 +20,7 @@ jest.mock("../event-seats.repository", () => ({}));
 jest.mock("../payment-refund.repository", () => ({}));
 jest.mock("../stripe-payment.gateway", () => ({}));
 jest.mock("../stripe-webhook-event.repository", () => ({}));
+jest.mock("../../../notifications/server", () => ({}));
 
 const NOW = new Date("2026-11-26T10:00:00.000Z");
 const MINUTE = 60 * 1000;
@@ -85,6 +86,7 @@ const event = (
 
 const publishedEvent = {
   id: EVENT_ID,
+  title: "Cloud Native Day",
   status: "published" as const,
   endAt: new Date(NOW.getTime() + 24 * 60 * MINUTE),
   capacity: 100 as number | null,
@@ -134,6 +136,13 @@ function setup(
   const refundRepository = {
     hasLiveRefund: jest.fn().mockResolvedValue(false),
   };
+  // The buyer's notification (notifications feature), written with the ticket.
+  const notifications = {
+    notify: jest
+      .fn()
+      .mockResolvedValue({ id: "notification-1", channels: ["in_app"] }),
+    dispatch: jest.fn().mockResolvedValue(undefined),
+  };
   const service = createPaymentWebhookService({
     checkoutRepository,
     seats,
@@ -141,6 +150,7 @@ function setup(
     refundRepository,
     gateway,
     refunds,
+    notifications,
     secret: "whsec_unit",
     now: () => NOW,
   } as unknown as PaymentWebhookDeps);
@@ -152,6 +162,7 @@ function setup(
     refundRepository,
     gateway,
     refunds,
+    notifications,
   };
 }
 
@@ -253,6 +264,34 @@ describe("payment_intent.succeeded: the normal payment", () => {
       NOW,
     );
     expect(ctx.gateway.refundFullPayment).not.toHaveBeenCalled();
+  });
+
+  it("tells the buyer their ticket is confirmed, in the transaction of the ticket", async () => {
+    const ctx = setup();
+
+    await ctx.service.handle(RAW, SIG);
+
+    expect(ctx.notifications.notify).toHaveBeenCalledTimes(1);
+    expect(ctx.notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "user-1",
+        type: "registration_confirmed",
+        title: "You're registered for Cloud Native Day.",
+        eventId: EVENT_ID,
+        registrationId: REGISTRATION_ID,
+        paymentId: PAYMENT_ID,
+      }),
+      tx,
+    );
+  });
+
+  it("does not notify twice when Stripe delivers the same event again", async () => {
+    const ctx = setup();
+    ctx.webhookEventRepository.recordInTransaction.mockResolvedValue(false);
+
+    await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("duplicate");
+
+    expect(ctx.notifications.notify).not.toHaveBeenCalled();
   });
 
   it("records the event id in the SAME transaction, before anything else", async () => {
@@ -981,6 +1020,99 @@ describe("payment_intent.payment_failed", () => {
       ctx.checkoutRepository.cancelPendingRegistration,
     ).not.toHaveBeenCalled();
     expect(ctx.gateway.refundFullPayment).not.toHaveBeenCalled();
+  });
+
+  describe("the buyer's notification", () => {
+    it("tells the buyer the payment failed, with the same safe sentence the checkout page shows, in the same transaction", async () => {
+      const ctx = setup(
+        failed({ code: "card_declined", declineCode: "insufficient_funds" }),
+      );
+      const result = { id: "notification-1", channels: ["in_app", "push"] };
+      ctx.notifications.notify.mockResolvedValue(result);
+
+      await ctx.service.handle(RAW, SIG);
+
+      expect(ctx.notifications.notify).toHaveBeenCalledTimes(1);
+      expect(ctx.notifications.notify).toHaveBeenCalledWith(
+        {
+          userId: "user-1",
+          type: "payment_failed",
+          title: "Your payment didn't go through.",
+          body: "Your card has insufficient funds. Try another card.",
+          paymentId: PAYMENT_ID,
+        },
+        tx,
+      );
+      // After the failure was stored, and queued only after the commit.
+      expect(
+        ctx.checkoutRepository.recordFailure.mock.invocationCallOrder[0],
+      ).toBeLessThan(ctx.notifications.notify.mock.invocationCallOrder[0]);
+      expect(ctx.notifications.dispatch).toHaveBeenCalledWith([result]);
+      expect(ctx.notifications.notify.mock.invocationCallOrder[0]).toBeLessThan(
+        ctx.notifications.dispatch.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("never puts a hint of fraud in the notification: only the plain declined sentence", async () => {
+      const ctx = setup(
+        failed({ code: "card_declined", declineCode: "stolen_card" }),
+      );
+
+      await ctx.service.handle(RAW, SIG);
+
+      expect(ctx.notifications.notify.mock.calls[0][0].body).toBe(
+        "Your card was declined. Try another card.",
+      );
+    });
+
+    it("tells the buyer once per Stripe event, never twice for a repeated delivery", async () => {
+      const ctx = setup(failed({ code: "card_declined", declineCode: null }));
+      ctx.webhookEventRepository.recordInTransaction.mockResolvedValue(false);
+
+      await expect(ctx.service.handle(RAW, SIG)).resolves.toBe("duplicate");
+
+      expect(ctx.notifications.notify).not.toHaveBeenCalled();
+      expect(ctx.notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each(["succeeded", "cancelled", "refunded"] as const)(
+      "tells nobody about a failure that arrives after the payment is %s",
+      async (status) => {
+        const ctx = setup(failed({ code: "card_declined", declineCode: null }));
+        ctx.checkoutRepository.lockById.mockResolvedValue(
+          payment({ status, paidAt: NOW }),
+        );
+
+        await ctx.service.handle(RAW, SIG);
+
+        expect(ctx.notifications.notify).not.toHaveBeenCalled();
+        expect(ctx.notifications.dispatch).not.toHaveBeenCalled();
+      },
+    );
+
+    it("tells nobody about the failure of an intent that is not the payment's own", async () => {
+      const ctx = setup(
+        failed(
+          { code: "card_declined", declineCode: null },
+          { id: "pi_other" },
+        ),
+      );
+
+      await ctx.service.handle(RAW, SIG);
+
+      expect(ctx.notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("queues nothing, and lets Stripe retry, when the notification cannot be written", async () => {
+      const ctx = setup(failed({ code: "card_declined", declineCode: null }));
+      ctx.notifications.notify.mockRejectedValue(new Error("database down"));
+
+      await expect(ctx.service.handle(RAW, SIG)).rejects.toThrow(
+        "database down",
+      );
+
+      expect(ctx.notifications.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   it("records the event id in the same transaction", async () => {

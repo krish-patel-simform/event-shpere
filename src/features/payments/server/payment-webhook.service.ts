@@ -7,6 +7,11 @@ import {
   ValidationError,
 } from "../../../core/http/errors";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import {
   eventSeatsRepository,
   type EventSeatsRepository,
 } from "./event-seats.repository";
@@ -84,6 +89,8 @@ export type PaymentWebhookDeps = {
     | "queueFullRefund"
     | "sendRefunds"
   >;
+  /** Tells the buyer their paid ticket is confirmed (the settlement writes it with the ticket). */
+  notifications: Pick<NotificationService, "notify" | "dispatch">;
   /** Signing secret of the Stripe event destination for the payment events. */
   secret: string | undefined;
   now?: () => Date;
@@ -98,6 +105,7 @@ export function createPaymentWebhookService({
   refundRepository,
   gateway,
   refunds,
+  notifications,
   secret,
   now = () => new Date(),
 }: PaymentWebhookDeps) {
@@ -109,6 +117,7 @@ export function createPaymentWebhookService({
     refunds,
     webhookEventRepository,
     gateway,
+    notifications,
     now,
   });
 
@@ -151,8 +160,10 @@ export function createPaymentWebhookService({
     const intent = event.paymentIntent;
     const paymentId = paymentIdOf(event);
     if (!intent || !paymentId) return "ignored";
+    // Set inside the transaction by the delivery that stored the failure; queued after the commit.
+    let notification: NotifyResult | undefined;
 
-    return checkoutRepository.transaction(
+    const outcome = await checkoutRepository.transaction(
       async (tx): Promise<PaymentWebhookOutcome> => {
         if (
           !(await webhookEventRepository.recordInTransaction(
@@ -171,14 +182,29 @@ export function createPaymentWebhookService({
         ) {
           return "ignored";
         }
-        await checkoutRepository.recordFailure(
+        const reason = failureMessageFor(intent.lastError);
+        await checkoutRepository.recordFailure(tx, paymentId, reason);
+        // Tell the buyer, in the same transaction as the stored failure. Only a delivery that
+        // changed something gets here: a repeated delivery (the event id was seen) or a failure
+        // of a payment that is no longer pending stops above. Each failed ATTEMPT is a separate
+        // Stripe event, so each one is told. `reason` is the safe sentence the checkout page
+        // shows too, never Stripe's raw message.
+        notification = await notifications.notify(
+          {
+            userId: payment.userId,
+            type: "payment_failed",
+            title: "Your payment didn't go through.",
+            body: reason,
+            paymentId: payment.id,
+          },
           tx,
-          paymentId,
-          failureMessageFor(intent.lastError),
         );
         return "processed";
       },
     );
+    // The transaction committed: only now may the notification's jobs be queued. Never throws.
+    if (notification) await notifications.dispatch([notification]);
+    return outcome;
   }
 
   return {
@@ -260,5 +286,6 @@ export const paymentWebhookService = createPaymentWebhookService({
   refundRepository: paymentRefundRepository,
   gateway: stripePaymentGateway,
   refunds: paymentRefundService,
+  notifications: notificationService,
   secret: env.STRIPE_PAYMENT_WEBHOOK_SECRET,
 });

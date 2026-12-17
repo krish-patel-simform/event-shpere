@@ -3,6 +3,12 @@ import "server-only";
 import { describeError } from "../../../core/http/safe-error";
 import type { Payment, Refund, RefundReason } from "../../../db/schemas";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import { formatMoney } from "../utils/platform-fee-money";
+import {
   paymentRefundRepository,
   type PaymentRefundRepository,
   type PendingRefund,
@@ -73,6 +79,11 @@ export type PaymentRefundDeps = {
     StripeWebhookEventRepository,
     "recordInTransaction"
   >;
+  /**
+   * The buyer's notifications (the notifications feature): the moment a refund becomes
+   * `succeeded` the buyer is told, written in the SAME transaction as the status change.
+   */
+  notifications: Pick<NotificationService, "notify" | "dispatch">;
   now?: () => Date;
 };
 
@@ -94,8 +105,33 @@ export function createPaymentRefundService({
   refundRepository,
   gateway,
   webhookEventRepository,
+  notifications,
   now = () => new Date(),
 }: PaymentRefundDeps) {
+  /**
+   * Tells the buyer one refund went back. Called inside the transaction, ONLY when `markSucceeded`
+   * really changed the row (pending -> succeeded), which is true once per refund however often
+   * Stripe delivers `charge.refunded` or the job asks. The notification links the payment and the
+   * refund, so "View receipt" opens that refund's receipt.
+   */
+  function refundedNotice(
+    tx: DbTransaction,
+    payment: Payment,
+    refund: Refund,
+  ): Promise<NotifyResult> {
+    return notifications.notify(
+      {
+        userId: payment.userId,
+        type: "refund_processed",
+        title: "Your refund was processed.",
+        body: `${formatMoney(refund.amount)} is on its way back to your original payment method.`,
+        paymentId: payment.id,
+        refundId: refund.id,
+      },
+      tx,
+    );
+  }
+
   /** Looks the refund up at Stripe and applies what it says, or sends it when it was never sent. */
   async function sendOne(
     item: PendingRefund,
@@ -176,23 +212,32 @@ export function createPaymentRefundService({
     paymentId: string,
     refundedByStripe: number,
   ): Promise<void> {
-    await refundRepository.transaction(async (tx) => {
-      const payment = await refundRepository.lockPaymentById(tx, paymentId);
-      const refund = await refundRepository.lockById(tx, refundId);
-      if (!payment || !refund || refund.status !== "pending") return;
+    const notice = await refundRepository.transaction(
+      async (tx): Promise<NotifyResult | undefined> => {
+        const payment = await refundRepository.lockPaymentById(tx, paymentId);
+        const refund = await refundRepository.lockById(tx, refundId);
+        if (!payment || !refund || refund.status !== "pending") return;
 
-      const total = Math.min(
-        payment.refundedAmount + refundedByStripe,
-        payment.totalAmount,
-      );
-      await refundRepository.setRefunded(
-        tx,
-        payment.id,
-        total,
-        total >= payment.totalAmount ? "refunded" : "partially_refunded",
-      );
-      await refundRepository.markSucceeded(tx, refund.id, now());
-    });
+        const total = Math.min(
+          payment.refundedAmount + refundedByStripe,
+          payment.totalAmount,
+        );
+        await refundRepository.setRefunded(
+          tx,
+          payment.id,
+          total,
+          total >= payment.totalAmount ? "refunded" : "partially_refunded",
+        );
+        const changed = await refundRepository.markSucceeded(
+          tx,
+          refund.id,
+          now(),
+        );
+        return changed ? refundedNotice(tx, payment, refund) : undefined;
+      },
+    );
+    // The transaction committed: only now may the notification's jobs be queued. Never throws.
+    if (notice) await notifications.dispatch([notice]);
   }
 
   /** Runs `sendOne` over a list; one refund that fails never stops the rest. */
@@ -358,8 +403,10 @@ export function createPaymentRefundService({
     ): Promise<RefundWebhookOutcome> {
       if (!charge.paymentIntentId) return "ignored";
       const paymentIntentId = charge.paymentIntentId;
+      // One per refund this delivery confirmed; queued after the commit.
+      const notices: NotifyResult[] = [];
 
-      return refundRepository.transaction(
+      const outcome = await refundRepository.transaction(
         async (tx): Promise<RefundWebhookOutcome> => {
           if (
             !(await webhookEventRepository.recordInTransaction(
@@ -390,13 +437,19 @@ export function createPaymentRefundService({
             tx,
             payment.id,
           )) {
-            if (total >= refund.amount) {
-              await refundRepository.markSucceeded(tx, refund.id, now());
+            if (
+              total >= refund.amount &&
+              (await refundRepository.markSucceeded(tx, refund.id, now()))
+            ) {
+              notices.push(await refundedNotice(tx, payment, refund));
             }
           }
           return "processed";
         },
       );
+      // The transaction committed: only now may the notifications' jobs be queued. Never throws.
+      await notifications.dispatch(notices);
+      return outcome;
     },
 
     /**
@@ -454,4 +507,5 @@ export const paymentRefundService = createPaymentRefundService({
   refundRepository: paymentRefundRepository,
   gateway: stripePaymentGateway,
   webhookEventRepository: stripeWebhookEventRepository,
+  notifications: notificationService,
 });

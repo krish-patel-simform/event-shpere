@@ -3,6 +3,11 @@ import "server-only";
 import { describeError } from "../../../core/http/safe-error";
 import type { EventRegistration, Payment } from "../../../db/schemas";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import {
   eventSeatsRepository,
   type EventSeatsRepository,
 } from "./event-seats.repository";
@@ -79,6 +84,11 @@ export type PaymentSettlementDeps = {
     "recordInTransaction" | "forget"
   >;
   gateway: Pick<typeof stripePaymentGateway, "refundFullPayment">;
+  /**
+   * The person's notifications (the notifications feature): the moment a paid ticket becomes
+   * `registered`, the buyer is told, written in the SAME transaction as the ticket.
+   */
+  notifications: Pick<NotificationService, "notify" | "dispatch">;
   now?: () => Date;
 };
 
@@ -129,6 +139,7 @@ export function createPaymentSettlementService({
   refunds,
   webhookEventRepository,
   gateway,
+  notifications,
   now = () => new Date(),
 }: PaymentSettlementDeps) {
   /** For the logs: the event id when there is one, never anything personal. */
@@ -298,6 +309,8 @@ export function createPaymentSettlementService({
         return "ignored";
       }
       const at = now();
+      // Set inside the transaction when the ticket is issued; handed to the queues after the commit.
+      let confirmation: NotifyResult | undefined;
 
       const applied = await checkoutRepository.transaction(
         async (tx): Promise<Applied> => {
@@ -382,6 +395,27 @@ export function createPaymentSettlementService({
                 "cancelled",
               ]);
               await target.register(tx, at);
+              // The ticket was issued just now (every repeat ends in `nothing_to_do` or a
+              // refund above, never here), so this runs once per ticket, however often Stripe
+              // delivers the event or the sync asks. Written in this transaction: no ticket
+              // without its notification, and the other way round. A session seat is not a
+              // notification of the matrix (and has no event registration to link), so only the
+              // event ticket tells the buyer.
+              if (payment.eventRegistrationId) {
+                confirmation = await notifications.notify(
+                  {
+                    userId: payment.userId,
+                    type: "registration_confirmed",
+                    title: `You're registered for ${eventRow.title}.`,
+                    body: "Your payment went through and your ticket is ready in My tickets.",
+                    eventId: eventRow.id,
+                    registrationId: payment.eventRegistrationId,
+                    paymentId: payment.id,
+                  },
+                  tx,
+                );
+              }
+
               return { kind: "done" };
 
             case "refund":
@@ -443,6 +477,10 @@ export function createPaymentSettlementService({
         },
       );
 
+      // The transaction committed: only now may the notification's jobs be queued (a worker would
+      // not find the row before). Never throws, so a Redis outage cannot undo or fail a payment.
+      if (confirmation) await notifications.dispatch([confirmation]);
+
       if (applied.kind === "duplicate") return "duplicate";
       if (applied.kind === "ignored") return "ignored";
       if (applied.kind === "done") return "processed";
@@ -499,4 +537,5 @@ export const paymentSettlementService = createPaymentSettlementService({
   refunds: paymentRefundService,
   webhookEventRepository: stripeWebhookEventRepository,
   gateway: stripePaymentGateway,
+  notifications: notificationService,
 });

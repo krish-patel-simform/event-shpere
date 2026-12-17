@@ -15,6 +15,7 @@ jest.mock("server-only", () => ({}));
 // the service tests with `instanceof`, so the fake module keeps one.
 jest.mock("../payment-refund.repository", () => ({}));
 jest.mock("../stripe-webhook-event.repository", () => ({}));
+jest.mock("../../../notifications/server", () => ({}));
 jest.mock("../stripe-payment.gateway", () => ({
   RefundRejectedError: class RefundRejectedError extends Error {
     constructor(readonly code: string) {
@@ -27,11 +28,13 @@ const NOW = new Date("2026-11-27T10:00:00.000Z");
 const tx = {} as DbTransaction;
 
 const PAYMENT_ID = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
+const USER_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
 
 /** A paid payment: ₹1,500 price + ₹50 fee = ₹1,550, nothing given back yet. */
 const paidPayment = (overrides: Partial<Payment> = {}) =>
   ({
     id: PAYMENT_ID,
+    userId: USER_ID,
     stripePaymentIntentId: "pi_1",
     platformFeeAmount: 5_000,
     itemAmount: 150_000,
@@ -98,13 +101,27 @@ function setup(items: PendingRefund[] = []) {
   const webhookEventRepository = {
     recordInTransaction: jest.fn().mockResolvedValue(true),
   };
+  // The buyer's notifications (notifications feature), written when a refund becomes succeeded.
+  const notifications = {
+    notify: jest
+      .fn()
+      .mockResolvedValue({ id: "notification-1", channels: ["in_app"] }),
+    dispatch: jest.fn().mockResolvedValue(undefined),
+  };
   const service = createPaymentRefundService({
     refundRepository,
     gateway,
     webhookEventRepository,
+    notifications,
     now: () => NOW,
   } as unknown as PaymentRefundDeps);
-  return { service, refundRepository, gateway, webhookEventRepository };
+  return {
+    service,
+    refundRepository,
+    gateway,
+    webhookEventRepository,
+    notifications,
+  };
 }
 
 beforeEach(() => {
@@ -435,6 +452,89 @@ describe("paying it: a refund Stripe already has", () => {
     expect(result).toMatchObject({ confirmed: 1 });
   });
 
+  it("tells the buyer the refund was processed, linking the payment and the refund, then queues it after the commit", async () => {
+    const { service, gateway, notifications } = setup([sent()]);
+    const result = { id: "notification-1", channels: ["in_app", "email"] };
+    notifications.notify.mockResolvedValue(result);
+    gateway.retrieveRefund.mockResolvedValue({
+      id: "re_1",
+      status: "succeeded",
+      amount: 150_000,
+      failureReason: null,
+    });
+
+    await service.processPending();
+
+    expect(notifications.notify).toHaveBeenCalledTimes(1);
+    expect(notifications.notify).toHaveBeenCalledWith(
+      {
+        userId: USER_ID,
+        type: "refund_processed",
+        title: "Your refund was processed.",
+        body: "$1,500 is on its way back to your original payment method.",
+        paymentId: PAYMENT_ID,
+        refundId: "refund-1",
+      },
+      tx,
+    );
+    expect(notifications.dispatch).toHaveBeenCalledWith([result]);
+    expect(notifications.notify.mock.invocationCallOrder[0]).toBeLessThan(
+      notifications.dispatch.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("tells nobody when the webhook already confirmed this refund (the row is no longer pending)", async () => {
+    const { service, gateway, refundRepository, notifications } = setup([
+      sent(),
+    ]);
+    refundRepository.lockById.mockResolvedValue(
+      refundRow({ status: "succeeded" }),
+    );
+    gateway.retrieveRefund.mockResolvedValue({
+      id: "re_1",
+      status: "succeeded",
+      amount: 150_000,
+      failureReason: null,
+    });
+
+    await service.processPending();
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(notifications.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("tells nobody when the row was changed by someone else between the read and the write", async () => {
+    const { service, gateway, refundRepository, notifications } = setup([
+      sent(),
+    ]);
+    refundRepository.markSucceeded.mockResolvedValue(false);
+    gateway.retrieveRefund.mockResolvedValue({
+      id: "re_1",
+      status: "succeeded",
+      amount: 150_000,
+      failureReason: null,
+    });
+
+    await service.processPending();
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(notifications.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("tells nobody when Stripe has not confirmed the refund yet", async () => {
+    const { service, gateway, notifications } = setup([sent()]);
+    gateway.retrieveRefund.mockResolvedValue({
+      id: "re_1",
+      status: "pending",
+      amount: 150_000,
+      failureReason: null,
+    });
+
+    await service.processPending();
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+  });
+
   it("makes the payment REFUNDED when the whole total went back", async () => {
     const { service, gateway, refundRepository } = setup([
       pending({
@@ -567,6 +667,108 @@ describe("charge.refunded", () => {
       "charge.refunded",
     );
     expect(refundRepository.lockPaymentByIntent).not.toHaveBeenCalled();
+  });
+
+  describe("the buyer's notification", () => {
+    it("tells the buyer once per refund the delivery confirmed, then queues them after the commit", async () => {
+      const { service, refundRepository, notifications } = setup();
+      refundRepository.listPendingForPayment.mockResolvedValue([
+        refundRow({ id: "refund-1", amount: 100_000 }),
+        refundRow({ id: "refund-2", amount: 50_000 }),
+      ]);
+      notifications.notify
+        .mockResolvedValueOnce({ id: "n-1", channels: ["in_app"] })
+        .mockResolvedValueOnce({ id: "n-2", channels: ["in_app"] });
+
+      await service.applyChargeRefunded(
+        { paymentIntentId: "pi_1", amountRefunded: 150_000 },
+        delivery,
+      );
+
+      expect(notifications.notify).toHaveBeenCalledTimes(2);
+      expect(
+        notifications.notify.mock.calls.map(([input]) => input.refundId),
+      ).toEqual(["refund-1", "refund-2"]);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: USER_ID,
+          type: "refund_processed",
+          paymentId: PAYMENT_ID,
+        }),
+        tx,
+      );
+      expect(notifications.dispatch).toHaveBeenCalledWith([
+        { id: "n-1", channels: ["in_app"] },
+        { id: "n-2", channels: ["in_app"] },
+      ]);
+    });
+
+    it("tells the buyer nothing for a repeated delivery (the event id was seen)", async () => {
+      const { service, webhookEventRepository, notifications } = setup();
+      webhookEventRepository.recordInTransaction.mockResolvedValue(false);
+
+      await expect(
+        service.applyChargeRefunded(
+          { paymentIntentId: "pi_1", amountRefunded: 150_000 },
+          delivery,
+        ),
+      ).resolves.toBe("duplicate");
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody about a refund the charge does not yet show back", async () => {
+      const { service, refundRepository, notifications } = setup();
+      refundRepository.listPendingForPayment.mockResolvedValue([refundRow()]);
+
+      await service.applyChargeRefunded(
+        { paymentIntentId: "pi_1", amountRefunded: 100 },
+        delivery,
+      );
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody about a refund made without a row (a duplicate payment or no seat)", async () => {
+      const { service, notifications } = setup();
+
+      await service.applyChargeRefunded(
+        { paymentIntentId: "pi_1", amountRefunded: 155_000 },
+        delivery,
+      );
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody for an intent that is not ours", async () => {
+      const { service, refundRepository, notifications } = setup();
+      refundRepository.lockPaymentByIntent.mockResolvedValue(null);
+
+      await service.applyChargeRefunded(
+        { paymentIntentId: "pi_other", amountRefunded: 100 },
+        delivery,
+      );
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+      expect(notifications.dispatch).toHaveBeenCalledWith([]);
+    });
+
+    it("queues nothing when the transaction fails", async () => {
+      const { service, refundRepository, notifications } = setup();
+      refundRepository.listPendingForPayment.mockResolvedValue([refundRow()]);
+      refundRepository.setRefunded.mockRejectedValue(
+        new Error("database down"),
+      );
+
+      await expect(
+        service.applyChargeRefunded(
+          { paymentIntentId: "pi_1", amountRefunded: 150_000 },
+          delivery,
+        ),
+      ).rejects.toThrow("database down");
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   it("sets the payment partially refunded and confirms the pending refund", async () => {

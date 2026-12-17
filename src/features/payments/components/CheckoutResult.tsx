@@ -169,8 +169,11 @@ export function CheckoutResult({
             </Button>
           )}
           {kind === "paid" && (
+            // The page of THIS ticket, with its QR code, straight away (it lives under My tickets:
+            // /my-tickets/[eventId]; this feature cannot import the registrations one, so it is
+            // built from the list's address, and a test in registrations keeps the two in step).
             <Link
-              href={myTicketsHref}
+              href={`${myTicketsHref}/${payment.event.id}`}
               className={buttonStyles({ variant: "primary" })}
             >
               View ticket
