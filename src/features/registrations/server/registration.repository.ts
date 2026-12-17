@@ -434,6 +434,8 @@ export const registrationRepository = {
     now: Date;
     limit: number;
     offset: number;
+    /** Only this event's registration (at most one: a person registers once per event). */
+    eventId?: string;
   }): Promise<{ rows: MyRegistrationRow[]; total: number }> {
     // The user_id condition must stay: it runs BEFORE the grouping, so only this user's seats are
     // counted. Without it the count per event would include every attendee's seats.
@@ -471,6 +473,9 @@ export const registrationRepository = {
 
     const where = and(
       eq(eventRegistrationsTable.userId, params.userId),
+      params.eventId
+        ? eq(eventRegistrationsTable.eventId, params.eventId)
+        : undefined,
       params.status === "all"
         ? undefined
         : eq(eventRegistrationsTable.status, params.status),

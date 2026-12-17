@@ -10,6 +10,17 @@ export const REGISTRATION_ROUTES = {
   browseEvents: "/events",
 } as const;
 
+/**
+ * The page of ONE ticket: /my-tickets/[eventId]. It shows the QR code and the code directly, so a
+ * notification or a "your ticket is ready" screen can open it without the list. It lives under
+ * `REGISTRATION_ROUTES.myTickets`, and the payments feature builds the same link from the
+ * `myTicketsHref` it is given (it cannot import this feature: this one imports payments), so a
+ * test checks they stay the same.
+ */
+export function myTicketPath(eventId: string): string {
+  return `${REGISTRATION_ROUTES.myTickets}/${eventId}`;
+}
+
 /** One event's public page, by its link: /events/[slug]. */
 export function publicEventPath(slug: string): string {
   return `${REGISTRATION_ROUTES.browseEvents}/${slug}`;

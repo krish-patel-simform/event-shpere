@@ -71,6 +71,59 @@ describe("registrationService.checkInAttendee", () => {
       });
     });
 
+    it("tells the attendee they are checked in, in the same transaction, then queues it after the commit", async () => {
+      const { service, tx, notifications } = setupDoor();
+      const result = { id: "notification-1", channels: ["in_app", "push"] };
+      notifications.notify.mockResolvedValue(result);
+
+      await service.checkInAttendee(eventId, body, organizerActor);
+
+      // The notification is for the ATTENDEE who was scanned, not for the staff member scanning.
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        {
+          userId: ticketHolder.registration.userId,
+          type: "checked_in",
+          title: `You're checked in at ${event.title}.`,
+          body: "Enjoy the event!",
+          eventId,
+          registrationId: ticketHolder.registration.id,
+        },
+        tx,
+      );
+      expect(notifications.notify.mock.calls[0][0].userId).not.toBe(
+        organizerActor.id,
+      );
+      expect(notifications.dispatch).toHaveBeenCalledWith([result]);
+    });
+
+    it("tells nobody a second time when the same ticket is scanned again the same day", async () => {
+      const { service, repo, notifications } = setupDoor();
+      repo.insertEventCheckIn.mockResolvedValue(null);
+      repo.findEventCheckIn.mockResolvedValue(eventCheckInRow);
+
+      await expect(
+        service.checkInAttendee(eventId, body, organizerActor),
+      ).rejects.toMatchObject({ code: "ALREADY_CHECKED_IN" });
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the ticket was cancelled", async () => {
+      const { service, repo, notifications } = setupDoor();
+      repo.findRegistrationByTicketCode.mockResolvedValue({
+        ...ticketHolder,
+        registration: { ...ticketHolder.registration, status: "cancelled" },
+      });
+
+      await expect(
+        service.checkInAttendee(eventId, body, organizerActor),
+      ).rejects.toMatchObject({ code: "REGISTRATION_CANCELLED" });
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
     it("answers who walked in, and nothing about their email or user id", async () => {
       const { service } = setupDoor();
 

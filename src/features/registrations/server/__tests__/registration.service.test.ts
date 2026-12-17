@@ -59,6 +59,77 @@ describe("registrationService.register", () => {
       expect(registration).not.toHaveProperty("updatedAt");
     });
 
+    it("tells the person they are registered, in the same transaction", async () => {
+      const { service, tx, notifications } = setupRegistrationService();
+
+      await service.register(eventId, actor);
+
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        {
+          userId,
+          type: "registration_confirmed",
+          title: `You're registered for ${publishedEvent.title}.`,
+          body: "Your ticket is ready in My tickets.",
+          eventId,
+          registrationId,
+        },
+        tx,
+      );
+    });
+
+    it("queues the notification's jobs only AFTER the transaction committed", async () => {
+      const { service, repo, notifications } = setupRegistrationService();
+      const result = { id: "notification-1", channels: ["in_app", "push"] };
+      notifications.notify.mockResolvedValue(result);
+
+      await service.register(eventId, actor);
+
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith([result]);
+      // The transaction callback has finished (and so committed) before the jobs are added.
+      const transactionDone = repo.transaction.mock.results[0]
+        .value as Promise<unknown>;
+      await transactionDone;
+      expect(notifications.notify.mock.invocationCallOrder[0]).toBeLessThan(
+        notifications.dispatch.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("does not queue anything when the transaction fails (the registration was rolled back)", async () => {
+      const { service, repo, notifications } = setupRegistrationService();
+      repo.upsertRegistration.mockRejectedValue(new Error("database down"));
+
+      await expect(service.register(eventId, actor)).rejects.toThrow(
+        "database down",
+      );
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("does not tell a paying guest they are registered yet (the payment webhook does)", async () => {
+      const { service, repo, notifications } = setupRegistrationService();
+      repo.lockEvent.mockResolvedValue(paidEvent);
+
+      await service.register(eventId, actor);
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("answers a conflict, and writes no notification, when the person is already registered", async () => {
+      const { service, repo, notifications } = setupRegistrationService();
+      repo.findRegistration.mockResolvedValue({
+        id: registrationId,
+        status: "registered",
+      });
+
+      await expect(service.register(eventId, actor)).rejects.toMatchObject({
+        code: "ALREADY_REGISTERED",
+      });
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
     it("locks the event before it counts the seats, inside one transaction", async () => {
       const { service, repo, tx } = setupRegistrationService();
 

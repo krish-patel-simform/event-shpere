@@ -13,6 +13,14 @@ export const registrationQueryKeys = {
   mine: (eventId: string) => ["registrations", "mine", eventId] as const,
   /** Route 4: every page and filter of "My tickets". */
   tickets: ["registrations", "tickets"] as const,
+  /** Every page of ONE ticket (`/my-tickets/[eventId]`). */
+  ticketPages: ["registrations", "ticket"] as const,
+  /**
+   * The page of ONE ticket. NOT under `tickets` on purpose: the device keeps the `tickets` pages
+   * by a rule that expects the list's shape (see persist-rule.ts). `invalidateMyTickets` refreshes
+   * both, so a cancel or a payment that ended updates the page of a ticket too.
+   */
+  ticket: (eventId: string) => ["registrations", "ticket", eventId] as const,
   /** Route 4: one page of "My tickets" for one filter. */
   ticketList: (params: ListMyTicketsParams) =>
     ["registrations", "tickets", params] as const,
@@ -63,9 +71,12 @@ export const registrationQueryKeys = {
  * so a refetch always gets the current answer.
  */
 export function invalidateMyTickets(queryClient: QueryClient): Promise<void> {
-  return queryClient.invalidateQueries({
-    queryKey: registrationQueryKeys.tickets,
-  });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: registrationQueryKeys.tickets }),
+    queryClient.invalidateQueries({
+      queryKey: registrationQueryKeys.ticketPages,
+    }),
+  ]).then(() => undefined);
 }
 
 /**

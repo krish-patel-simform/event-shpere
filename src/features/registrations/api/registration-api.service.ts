@@ -30,6 +30,7 @@ import {
 import {
   myRegistrationResponseSchema,
   myTicketListResponseSchema,
+  myTicketSchema,
   registrationResponseSchema,
   sessionBookingResponseSchema,
   type MyRegistrationDto,
@@ -120,6 +121,20 @@ export const registrationApiService = {
         params: { page, pageSize, status, when },
       },
       myTicketListResponseSchema,
+    );
+  },
+
+  /**
+   * ONE ticket of the signed-in user, in the shape of a row of "My tickets" (the page of a single
+   * ticket). 404 for an event the person never registered for, or one that is not theirs.
+   */
+  getMyTicket(eventId: string): Promise<MyTicketDto> {
+    return apiRequest(
+      {
+        method: "GET",
+        url: `/me/registrations/${encodeURIComponent(eventId)}`,
+      },
+      myTicketSchema,
     );
   },
 

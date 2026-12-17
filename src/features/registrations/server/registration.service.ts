@@ -23,6 +23,11 @@ import {
   type EventActor,
 } from "../../events/server";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import {
   paymentHoldService,
   paymentRefundService,
   type PaymentHoldService,
@@ -110,6 +115,12 @@ export type RegistrationServiceDeps = {
    * effort, never throws.
    */
   calendar: Pick<CalendarService, "removeSessionEvents" | "removeEventEvents">;
+  /**
+   * The person's notifications (the notifications feature): a free ticket tells the person
+   * "you're registered", written inside the register transaction so it is saved or rolled back
+   * together with the registration. (A paid ticket is confirmed by the payment webhook.)
+   */
+  notifications: Pick<NotificationService, "notify" | "dispatch">;
   now?: () => Date;
   newTicketCode?: () => string;
   /** How many hours before the start check-in opens. Default 6. */
@@ -152,6 +163,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
   const paymentRefunds = deps.paymentRefunds;
   const agenda = deps.agenda;
   const calendar = deps.calendar;
+  const notifications = deps.notifications;
   const now = deps.now ?? (() => new Date());
   const newTicketCode = deps.newTicketCode ?? generateTicketCode;
   const checkInOpensHoursBefore =
@@ -381,6 +393,31 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     },
 
     /**
+     * ONE ticket of the signed-in user, in the same shape as a row of "My tickets": the page of a
+     * single ticket (the QR code, the event, what can be done). It reads only rows of `actor.id`,
+     * so an event the person never registered for, an unknown event and someone else's ticket all
+     * answer the same 404. It reads whatever the event's state, so a cancelled event or ticket
+     * still has its page.
+     */
+    async getMyTicket(
+      eventId: string,
+      actor: RegistrationActor,
+    ): Promise<MyTicketDto> {
+      const { rows } = await repo.listOwnRegistrations({
+        userId: actor.id,
+        eventId,
+        status: "all",
+        when: "all",
+        now: now(),
+        limit: 1,
+        offset: 0,
+      });
+      const row = rows[0];
+      if (!row) throw new NotFoundError("Ticket not found");
+      return toMyTicketDto(row);
+    },
+
+    /**
      * The people registered for one event, one page, for the organizer's Attendees tab. Two
      * checks, in this order: the role must grant REGISTRATION_VIEW_EVENT (organizer) or
      * REGISTRATION_VIEW_ALL (admin), then the event must be reachable: an organizer reaches only
@@ -579,7 +616,9 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       });
 
       const at = now();
-      return repo.transaction(async (tx) => {
+      // Set inside the transaction by the check-in that was written; queued after the commit.
+      let notification: NotifyResult | undefined;
+      const result = await repo.transaction(async (tx) => {
         const event = await repo.lockEvent(tx, eventId);
         if (!event) throw new NotFoundError("Event not found");
         assertCheckInOpenFor(event, body.attendanceDate, at);
@@ -623,8 +662,25 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
             first ? alreadyCheckedInDetails(person, first.checkedInAt) : {},
           );
         }
+        // The scan worked: tell the attendee. Only a NEW check-in gets here (a second scan of the
+        // same ticket the same day is the "already checked in" conflict above), so one scan, one
+        // notification.
+        notification = await notifications.notify(
+          {
+            userId: found.registration.userId,
+            type: "checked_in",
+            title: `You're checked in at ${event.title}.`,
+            body: "Enjoy the event!",
+            eventId,
+            registrationId: found.registration.id,
+          },
+          tx,
+        );
         return toCheckInDto(checkIn, person);
       });
+      // The transaction committed: only now may the notification's jobs be queued. Never throws.
+      if (notification) await notifications.dispatch([notification]);
+      return result;
     },
 
     /**
@@ -753,8 +809,10 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       actor: RegistrationActor,
     ): Promise<RegistrationDto> {
       const at = now();
+      // Set inside the transaction by a free ticket; handed to the queues after the commit.
+      let confirmation: NotifyResult | undefined;
 
-      return repo.transaction(async (tx) => {
+      const result = await repo.transaction(async (tx) => {
         const event = await repo.lockEvent(tx, eventId);
         if (!event) throw new NotFoundError("Event not found");
 
@@ -834,7 +892,22 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           registration = result.registration;
         }
 
-        if (!paid) return toRegistrationDto(registration, price);
+        if (!paid) {
+          // A free ticket is confirmed right here (a paid one, by the payment webhook). Written
+          // in this transaction: no registration without its notification, and the other way.
+          confirmation = await notifications.notify(
+            {
+              userId: actor.id,
+              type: "registration_confirmed",
+              title: `You're registered for ${event.title}.`,
+              body: "Your ticket is ready in My tickets.",
+              eventId,
+              registrationId: registration.id,
+            },
+            tx,
+          );
+          return toRegistrationDto(registration, price);
+        }
 
         // A paid ticket: hold the seat. If anything is refused here (no fee set, the organizer
         // cannot be paid, too many open holds) the whole transaction rolls back, so no
@@ -853,6 +926,11 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           hold,
         );
       });
+
+      // The transaction committed: only now may the notification's jobs be queued (a worker would
+      // not find the row before). Never throws, so a Redis outage cannot fail the registration.
+      if (confirmation) await notifications.dispatch([confirmation]);
+      return result;
     },
 
     /**
@@ -1164,6 +1242,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       let owed: Refund[] = [];
       // True once THIS call cancelled the ticket (not when it was already cancelled).
       let ticketCancelled = false;
+      // Set inside the transaction by the call that cancelled it; queued after the commit.
+      let cancellation: NotifyResult | undefined;
 
       const result = await repo.transaction(async (tx) => {
         // The same lock as registering: a cancel and a register for this event take turns.
@@ -1232,6 +1312,22 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         // The debt is written in this same transaction, so the cancel can never lose its refund;
         // Stripe is called after the commit.
         owed = await paymentRefunds.queueUserCancel(tx, paid);
+        // Told in this transaction, once: only the call that really cancelled gets here (cancelling
+        // again answers early above). The refund, if any, has its own notification when it is paid.
+        cancellation = await notifications.notify(
+          {
+            userId: actor.id,
+            type: "registration_cancelled",
+            title: `Your registration for ${event.title} was cancelled.`,
+            body:
+              owed.length > 0
+                ? "Your refund is on its way."
+                : "Nothing was charged, so there is nothing to refund.",
+            eventId,
+            registrationId: existing.id,
+          },
+          tx,
+        );
         const latest =
           owed.length > 0
             ? await repo.findLatestPayment(tx, existing.id)
@@ -1243,6 +1339,8 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         };
       });
 
+      // The transaction committed: only now may the notification's jobs be queued. Never throws.
+      if (cancellation) await notifications.dispatch([cancellation]);
       if (owed.length > 0) {
         await paymentRefunds.sendRefunds(owed.map((refund) => refund.id));
       }
@@ -1263,6 +1361,7 @@ export const registrationService = createRegistrationService({
   paymentRefunds: paymentRefundService,
   agenda: agendaService,
   calendar: calendarService,
+  notifications: notificationService,
   checkInOpensHoursBefore: env.CHECK_IN_OPENS_HOURS_BEFORE,
   sessionCheckInOpensHoursBefore: env.SESSION_CHECK_IN_OPENS_HOURS_BEFORE,
 });

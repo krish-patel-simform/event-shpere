@@ -27,6 +27,8 @@ jest.mock("../../payments/server", () => ({}));
 jest.mock("../../agenda/server", () => ({}));
 // And the calendar feature's server entry (Google Calendar): tests inject a fake `calendar`.
 jest.mock("../../calendar/server", () => ({}));
+// And the notifications feature's server entry: tests inject a fake `notifications`.
+jest.mock("../../notifications/server", () => ({}));
 
 // The service file builds its real instance on import, which reads the env settings. Tests build
 // their own service and pass the values in, so the real env is never loaded or validated.
@@ -383,6 +385,14 @@ export function setupRegistrationService(
     removeEventEvents: jest.fn().mockResolvedValue(undefined),
   };
 
+  // The person's notifications (notifications feature): a free ticket writes "you're registered".
+  const notifications = {
+    notify: jest
+      .fn()
+      .mockResolvedValue({ id: "notification-1", channels: ["in_app"] }),
+    dispatch: jest.fn().mockResolvedValue(undefined),
+  };
+
   const service = createRegistrationService({
     registrationRepository: repo as unknown as RegistrationRepository,
     eventAccess,
@@ -390,6 +400,7 @@ export function setupRegistrationService(
     paymentRefunds,
     agenda,
     calendar,
+    notifications,
     now: () => now,
     newTicketCode,
     checkInOpensHoursBefore: options.checkInOpensHoursBefore,
@@ -406,5 +417,6 @@ export function setupRegistrationService(
     paymentRefunds,
     agenda,
     calendar,
+    notifications,
   };
 }
