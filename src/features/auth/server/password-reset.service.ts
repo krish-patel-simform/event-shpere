@@ -22,6 +22,11 @@ import {
   type PasswordResetCooldownStore,
 } from "../../email/server";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import {
   PASSWORD_RESET_ADMIN_COOLDOWN_SECONDS,
   PASSWORD_RESET_TOKEN_TTL_MINUTES,
 } from "../constants";
@@ -59,6 +64,11 @@ export type PasswordResetServiceDeps = {
   passwordResetCooldownStore: Pick<PasswordResetCooldownStore, "claim">;
   /** "Certainly not registered" shortcut: ends the public request without a database lookup. */
   emailFilter: Pick<EmailFilter, "mightExist">;
+  /**
+   * The person's notifications (the notifications feature): a reset tells the account "your
+   * password was changed", written in the transaction of the reset itself.
+   */
+  notifications: Pick<NotificationService, "notify" | "dispatch">;
   tokenTtlMinutes: number;
   /** Minimum wait between two links an admin sends to the same person. */
   adminCooldownSeconds: number;
@@ -253,17 +263,36 @@ export function createPasswordResetService(deps: PasswordResetServiceDeps) {
 
       const newPasswordHash = await deps.hashPassword(input.password);
 
+      // Set inside the reset's transaction; queued after the commit.
+      let notice: NotifyResult | undefined;
+
       // False = the link was used or expired since step 1, or the account is no longer active.
       const done = await deps.passwordResetRepository.resetPassword({
         tokenHash,
         newPasswordHash,
         now,
+        // Tell the account, in the same transaction as the new password: a reset that rolled back
+        // leaves no "your password was changed" behind. The notification is the in-app part; the
+        // email part of the matrix comes with the email channel.
+        inTransaction: async (tx, userId) => {
+          notice = await deps.notifications.notify(
+            {
+              userId,
+              type: "password_changed",
+              title: "Your password was changed.",
+              body: "If this wasn't you, reset your password again and contact support.",
+            },
+            tx,
+          );
+        },
       });
       if (!done) {
         throw new ValidationError(INVALID_LINK, {
           fieldErrors: { token: [INVALID_LINK] },
         });
       }
+      // The transaction committed: only now may the notification's jobs be queued. Never throws.
+      if (notice) await deps.notifications.dispatch([notice]);
     },
   };
 }
@@ -275,6 +304,7 @@ export const passwordResetService = createPasswordResetService({
   sendPasswordResetEmail,
   passwordResetCooldownStore,
   emailFilter,
+  notifications: notificationService,
   tokenTtlMinutes: PASSWORD_RESET_TOKEN_TTL_MINUTES,
   adminCooldownSeconds: PASSWORD_RESET_ADMIN_COOLDOWN_SECONDS,
   appUrl: env.APP_URL,

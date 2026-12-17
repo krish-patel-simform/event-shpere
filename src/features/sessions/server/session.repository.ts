@@ -348,12 +348,39 @@ export const sessionRepository = {
   async updateSession(
     sessionId: string,
     patch: SessionPatch,
+    /**
+     * Runs INSIDE the update's transaction, after the row was written, with the people who hold a
+     * seat in the session right now. The service uses it to tell them the time or hall changed:
+     * the notifications are saved or rolled back together with the edit.
+     */
+    onUpdated?: (
+      tx: DbTransaction,
+      result: { seatHolderUserIds: string[] },
+    ) => Promise<void>,
   ): Promise<SessionWithSpeakers | null> {
-    const [row] = await db
-      .update(sessionsTable)
-      .set(patch)
-      .where(eq(sessionsTable.id, sessionId))
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(sessionsTable)
+        .set(patch)
+        .where(eq(sessionsTable.id, sessionId))
+        .returning();
+      if (!updated) return null;
+      if (onUpdated) {
+        const seats = await tx
+          .select({ userId: sessionRegistrationsTable.userId })
+          .from(sessionRegistrationsTable)
+          .where(
+            and(
+              eq(sessionRegistrationsTable.sessionId, sessionId),
+              eq(sessionRegistrationsTable.status, "registered"),
+            ),
+          );
+        await onUpdated(tx, {
+          seatHolderUserIds: seats.map((seat) => seat.userId),
+        });
+      }
+      return updated;
+    });
     if (!row) return null;
     const [session] = await withSpeakers([row]);
     return session ?? null;
@@ -434,9 +461,14 @@ export const sessionRepository = {
     /**
      * Runs INSIDE the cancel's transaction once the session and its seats are cancelled. The
      * service uses it to owe every paid seat back in full (the refund rows commit with the
-     * cancel, so a cancel can never lose its refunds).
+     * cancel, so a cancel can never lose its refunds) and to tell the seat holders.
+     * `seatHolderUserIds` are the people whose seat THIS cancel changed from registered to
+     * cancelled (read from the UPDATE itself, because after it nobody holds a seat any more).
      */
-    onCancelled?: (tx: DbTransaction) => Promise<void>,
+    onCancelled?: (
+      tx: DbTransaction,
+      result: { seatHolderUserIds: string[] },
+    ) => Promise<void>,
   ): Promise<SessionWithSpeakers | null> {
     return db.transaction(async (tx) => {
       // Take the event lock FIRST, the one a payment confirmation and a booking take ("no key
@@ -468,7 +500,7 @@ export const sessionRepository = {
         .returning();
       if (!row) return null;
 
-      await tx
+      const cancelledSeats = await tx
         .update(sessionRegistrationsTable)
         .set({ status: "cancelled", cancelledAt: at })
         .where(
@@ -476,8 +508,11 @@ export const sessionRepository = {
             eq(sessionRegistrationsTable.sessionId, sessionId),
             eq(sessionRegistrationsTable.status, "registered"),
           ),
-        );
-      await onCancelled?.(tx);
+        )
+        .returning({ userId: sessionRegistrationsTable.userId });
+      await onCancelled?.(tx, {
+        seatHolderUserIds: cancelledSeats.map((seat) => seat.userId),
+      });
 
       const [session] = await withSpeakers([row]);
       return session ?? null;

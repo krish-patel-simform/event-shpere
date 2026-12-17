@@ -10,6 +10,7 @@ import type { PollWithOptions } from "../poll.repository";
 // Empty factories: the DB client and env are never loaded.
 jest.mock("../poll.repository", () => ({ pollRepository: {} }));
 jest.mock("../../../organizer/server", () => ({ organizerService: {} }));
+jest.mock("../../../notifications/server", () => ({}));
 jest.mock("../poll-change-signal", () => ({ pollChangeSignal: {} }));
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
@@ -137,13 +138,25 @@ function setup(current: PollWithOptions | null = poll()) {
     bumpPoll: jest.fn().mockResolvedValue(undefined),
     bumpSession: jest.fn().mockResolvedValue(undefined),
   };
+  // The seat holders' notifications when a poll opens (notifications feature).
+  const notifications = {
+    notifyMany: jest.fn().mockResolvedValue([]),
+    dispatch: jest.fn().mockResolvedValue(undefined),
+  };
   const service = createPollService({
     repository: repository as never,
     organizerVerification,
     changeSignal,
+    notifications,
     now: () => new Date("2026-12-03T12:00:00Z"),
   });
-  return { service, repository, organizerVerification, changeSignal };
+  return {
+    service,
+    repository,
+    organizerVerification,
+    changeSignal,
+    notifications,
+  };
 }
 
 const createBody = {
@@ -670,7 +683,146 @@ describe("openPoll / closePoll / deletePoll", () => {
       POLL_ID,
       new Date("2026-12-03T12:00:00Z"),
       null,
+      expect.any(Function),
     );
+  });
+
+  describe("the seat holders' notifications", () => {
+    const HOLDERS = [
+      "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+    ];
+    const tx = { marker: "transaction" };
+
+    /** The repository runs the hook inside its transaction, with the people who hold a seat. */
+    function opening(
+      repository: ReturnType<typeof setup>["repository"],
+      seatHolderUserIds: string[] = HOLDERS,
+    ) {
+      repository.open.mockImplementation(
+        async (
+          _id: string,
+          _at: Date,
+          _closedAt: Date | null,
+          onOpened?: (
+            tx: unknown,
+            result: { seatHolderUserIds: string[] },
+          ) => Promise<void>,
+        ) => {
+          await onOpened?.(tx, { seatHolderUserIds });
+          return true;
+        },
+      );
+    }
+
+    it("tells everyone who holds a seat in the session, in the opening's own transaction", async () => {
+      const { service, repository, notifications } = setup(draft());
+      opening(repository);
+
+      await service.openPoll(POLL_ID, {}, speaker);
+
+      expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyMany).toHaveBeenCalledWith(
+        {
+          userIds: HOLDERS,
+          type: "poll_opened",
+          title: "A new poll is open.",
+          body: "Favourite?",
+          eventId: EVENT_ID,
+          sessionId: SESSION_ID,
+          pollId: POLL_ID,
+        },
+        tx,
+      );
+    });
+
+    it("shows only the start of a very long question", async () => {
+      const { service, repository, notifications } = setup(
+        poll({ status: "draft", openedAt: null, question: "Q".repeat(500) }),
+      );
+      opening(repository);
+
+      await service.openPoll(POLL_ID, {}, speaker);
+
+      expect(notifications.notifyMany.mock.calls[0][0].body).toHaveLength(200);
+    });
+
+    it("queues the jobs only AFTER the poll was opened and committed", async () => {
+      const { service, repository, notifications } = setup(draft());
+      const notices = [{ id: "n-1", channels: ["in_app", "push"] }];
+      notifications.notifyMany.mockResolvedValue(notices);
+      opening(repository);
+
+      await service.openPoll(POLL_ID, {}, speaker);
+
+      expect(notifications.dispatch).toHaveBeenCalledWith(notices);
+      expect(repository.open.mock.invocationCallOrder[0]).toBeLessThan(
+        notifications.dispatch.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("tells nobody, and queues nothing, when someone else opened it first (the 409)", async () => {
+      const { service, repository, notifications } = setup(draft());
+      repository.open.mockResolvedValue(false);
+
+      await expect(
+        service.openPoll(POLL_ID, {}, speaker),
+      ).rejects.toMatchObject({ status: 409 });
+
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody about a poll that is not a draft", async () => {
+      const { service, notifications } = setup(
+        poll({ status: "open", openedAt: new Date("2026-12-03T11:00:00Z") }),
+      );
+
+      await expect(
+        service.openPoll(POLL_ID, {}, speaker),
+      ).rejects.toMatchObject({ status: 409 });
+
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the opening is refused (a closing time in the past)", async () => {
+      const { service, notifications } = setup(draft());
+
+      await expect(
+        service.openPoll(
+          POLL_ID,
+          { closedAt: "2026-12-03T11:00:00.000Z" },
+          speaker,
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("lets a failed notification roll the opening back, so a poll is never open without its messages", async () => {
+      const { service, repository, notifications } = setup(draft());
+      notifications.notifyMany.mockRejectedValue(new Error("database down"));
+      repository.open.mockImplementation(
+        async (
+          _id: string,
+          _at: Date,
+          _closedAt: Date | null,
+          onOpened?: (
+            tx: unknown,
+            result: { seatHolderUserIds: string[] },
+          ) => Promise<void>,
+        ) => {
+          await onOpened?.(tx, { seatHolderUserIds: HOLDERS });
+          return true;
+        },
+      );
+
+      await expect(service.openPoll(POLL_ID, {}, speaker)).rejects.toThrow(
+        "database down",
+      );
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   it("opens a draft with a closing time after now", async () => {
@@ -684,6 +836,7 @@ describe("openPoll / closePoll / deletePoll", () => {
       POLL_ID,
       new Date("2026-12-03T12:00:00Z"),
       new Date("2026-12-03T12:10:00.000Z"),
+      expect.any(Function),
     );
   });
 
@@ -694,6 +847,7 @@ describe("openPoll / closePoll / deletePoll", () => {
       POLL_ID,
       new Date("2026-12-03T12:00:00Z"),
       new Date("2026-12-03T12:05:00Z"),
+      expect.any(Function),
     );
   });
 
@@ -708,6 +862,7 @@ describe("openPoll / closePoll / deletePoll", () => {
       POLL_ID,
       new Date("2026-12-03T12:00:00Z"),
       new Date("2026-12-03T13:00:00Z"),
+      expect.any(Function),
     );
 
     const preset = setup(draft());

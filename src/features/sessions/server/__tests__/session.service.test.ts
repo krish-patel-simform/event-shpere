@@ -41,6 +41,7 @@ jest.mock("../../../cms/server", () =>
 jest.mock("../../../events/server", () => ({}));
 // The payments server code (Stripe, the database client) is never loaded.
 jest.mock("../../../payments/server", () => ({}));
+jest.mock("../../../notifications/server", () => ({}));
 
 const eventId = "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10";
 const venueId = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -191,6 +192,11 @@ function setup(eventRow: typeof event = event) {
     queueOrganizerCancelForSession: jest.fn().mockResolvedValue(0),
     sendSomeNow: jest.fn().mockResolvedValue(null),
   };
+  // The seat holders' notifications when a session changes or is cancelled (notifications feature).
+  const notifications = {
+    notifyMany: jest.fn().mockResolvedValue([]),
+    dispatch: jest.fn().mockResolvedValue(undefined),
+  };
   const service = createSessionService({
     eventAccess: access,
     sessionRepository: repo,
@@ -199,6 +205,7 @@ function setup(eventRow: typeof event = event) {
     strapiClient: strapi,
     mediaClient: media,
     refunds,
+    notifications,
     now: () => NOW,
   });
   return {
@@ -210,6 +217,7 @@ function setup(eventRow: typeof event = event) {
     strapi,
     media,
     refunds,
+    notifications,
   };
 }
 
@@ -1175,9 +1183,12 @@ describe("sessionService.updateSession", () => {
           write: true,
         },
       );
-      expect(repo.updateSession).toHaveBeenCalledWith(sessionId, {
-        title: "A better title",
-      });
+      // A title is not worth a message: no hook for the seat holders.
+      expect(repo.updateSession).toHaveBeenCalledWith(
+        sessionId,
+        { title: "A better title" },
+        undefined,
+      );
       expect(() => sessionResponseSchema.parse(dto)).not.toThrow();
       expect(dto.title).toBe("A better title");
       expect(dto).not.toHaveProperty("cmsSessionId");
@@ -1230,6 +1241,154 @@ describe("sessionService.updateSession", () => {
     });
   });
 
+  describe("the seat holders' notifications", () => {
+    const HOLDERS = [
+      "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+    ];
+    const tx = { marker: "transaction" };
+    const otherHall = "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
+
+    /** The repository runs the hook inside its transaction, with the people who hold a seat. */
+    function updating(
+      ctx: ReturnType<typeof editSetup>,
+      seatHolderUserIds: string[] = HOLDERS,
+    ) {
+      ctx.repo.updateSession.mockImplementation(
+        async (
+          _id: string,
+          patch: object,
+          onUpdated?: (
+            tx: unknown,
+            result: { seatHolderUserIds: string[] },
+          ) => Promise<void>,
+        ) => {
+          await onUpdated?.(tx, { seatHolderUserIds });
+          return { ...sessionRow, ...patch };
+        },
+      );
+      ctx.repo.findHall.mockResolvedValue({
+        id: otherHall,
+        venueId,
+        isActive: true,
+        capacity: 100,
+      });
+    }
+
+    it("tells everyone who holds a seat when the TIME changes, in the edit's own transaction", async () => {
+      const ctx = editSetup();
+      updating(ctx);
+
+      await run(ctx.service, {
+        startAt: "2026-12-12T11:00:00+05:30",
+        endAt: "2026-12-12T12:00:00+05:30",
+      });
+
+      expect(ctx.notifications.notifyMany).toHaveBeenCalledTimes(1);
+      expect(ctx.notifications.notifyMany).toHaveBeenCalledWith(
+        {
+          userIds: HOLDERS,
+          type: "session_updated",
+          title: `${sessionRow.title} has changed.`,
+          body: "Its time has changed. Check your agenda for the new details.",
+          eventId,
+          sessionId,
+        },
+        tx,
+      );
+    });
+
+    it("says so when only the HALL changes, and when both change", async () => {
+      const hallOnly = editSetup();
+      updating(hallOnly);
+      await run(hallOnly.service, { hallId: otherHall });
+      expect(hallOnly.notifications.notifyMany.mock.calls[0][0].body).toBe(
+        "Its hall has changed. Check your agenda for the new details.",
+      );
+
+      const both = editSetup();
+      updating(both);
+      await run(both.service, {
+        hallId: otherHall,
+        startAt: "2026-12-12T11:00:00+05:30",
+        endAt: "2026-12-12T12:00:00+05:30",
+      });
+      expect(both.notifications.notifyMany.mock.calls[0][0].body).toBe(
+        "Its time and hall have changed. Check your agenda for the new details.",
+      );
+    });
+
+    it("names the session by its NEW title when the title changes with the time", async () => {
+      const ctx = editSetup();
+      updating(ctx);
+
+      await run(ctx.service, {
+        title: "Renamed session",
+        startAt: "2026-12-12T11:00:00+05:30",
+        endAt: "2026-12-12T12:00:00+05:30",
+      });
+
+      expect(ctx.notifications.notifyMany.mock.calls[0][0].title).toBe(
+        "Renamed session has changed.",
+      );
+    });
+
+    it("queues the jobs only AFTER the edit committed", async () => {
+      const ctx = editSetup();
+      updating(ctx);
+      const notices = [{ id: "n-1", channels: ["in_app", "push"] }];
+      ctx.notifications.notifyMany.mockResolvedValue(notices);
+
+      await run(ctx.service, { hallId: otherHall });
+
+      expect(ctx.notifications.dispatch).toHaveBeenCalledWith(notices);
+      expect(ctx.repo.updateSession.mock.invocationCallOrder[0]).toBeLessThan(
+        ctx.notifications.dispatch.mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each([
+      ["a new title", { title: "Another title" }],
+      ["a new price", { price: 49_900 }],
+    ])(
+      "tells nobody about %s: only a time or hall change is worth a message",
+      async (_label, body) => {
+        const ctx = editSetup();
+        updating(ctx);
+
+        await run(ctx.service, body);
+
+        expect(ctx.notifications.notifyMany).not.toHaveBeenCalled();
+        expect(ctx.notifications.dispatch).toHaveBeenCalledWith([]);
+      },
+    );
+
+    it("tells nobody, and queues nothing, when the edit is refused", async () => {
+      const ctx = editSetup();
+      ctx.hallBooking.assertHallFree.mockRejectedValue(
+        new ConflictError("HALL_BUSY", "busy"),
+      );
+
+      await expect(
+        run(ctx.service, { hallId: otherHall }),
+      ).rejects.toBeInstanceOf(ConflictError);
+
+      expect(ctx.notifications.notifyMany).not.toHaveBeenCalled();
+      expect(ctx.notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the session is gone", async () => {
+      const ctx = editSetup();
+      ctx.repo.updateSession.mockResolvedValue(null);
+
+      await expect(
+        run(ctx.service, { hallId: otherHall }),
+      ).rejects.toBeInstanceOf(NotFoundError);
+
+      expect(ctx.notifications.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("moving it", () => {
     it("checks the hall for the NEW slot and ignores the session's own old slot", async () => {
       const { service, hallBooking, repo } = editSetup();
@@ -1245,10 +1404,14 @@ describe("sessionService.updateSession", () => {
         endAt: new Date("2026-12-12T06:30:00.000Z"),
         exceptSessionId: sessionId,
       });
-      expect(repo.updateSession).toHaveBeenCalledWith(sessionId, {
-        startAt: new Date("2026-12-12T05:30:00.000Z"),
-        endAt: new Date("2026-12-12T06:30:00.000Z"),
-      });
+      expect(repo.updateSession).toHaveBeenCalledWith(
+        sessionId,
+        {
+          startAt: new Date("2026-12-12T05:30:00.000Z"),
+          endAt: new Date("2026-12-12T06:30:00.000Z"),
+        },
+        expect.any(Function),
+      );
     });
 
     it("answers 409 HALL_BUSY and writes nothing when another session holds the hall", async () => {
@@ -1329,9 +1492,11 @@ describe("sessionService.updateSession", () => {
           exceptSessionId: sessionId,
         }),
       );
-      expect(repo.updateSession).toHaveBeenCalledWith(sessionId, {
-        hallId: otherHall,
-      });
+      expect(repo.updateSession).toHaveBeenCalledWith(
+        sessionId,
+        { hallId: otherHall },
+        expect.any(Function),
+      );
     });
 
     it("answers 404 for a hall of another venue, the same as a missing one", async () => {
@@ -1414,11 +1579,16 @@ describe("sessionService.updateSession", () => {
       });
 
       expect(hallBooking.assertHallFree).not.toHaveBeenCalled();
-      expect(repo.updateSession).toHaveBeenCalledWith(sessionId, {
-        mode: "online",
-        hallId: null,
-        onlineUrl: "https://meet.example.com/a",
-      });
+      expect(repo.updateSession).toHaveBeenCalledWith(
+        sessionId,
+        {
+          mode: "online",
+          hallId: null,
+          onlineUrl: "https://meet.example.com/a",
+        },
+        // The hall was cleared: the seat holders are told it changed.
+        expect.any(Function),
+      );
     });
 
     it("refuses an online session left without a link (400)", async () => {
@@ -1504,9 +1674,11 @@ describe("sessionService.updateSession", () => {
 
       await run(service, { title: "Renamed session" });
 
-      expect(repo.updateSession).toHaveBeenCalledWith(sessionId, {
-        title: "Renamed session",
-      });
+      expect(repo.updateSession).toHaveBeenCalledWith(
+        sessionId,
+        { title: "Renamed session" },
+        undefined,
+      );
     });
 
     it("refuses a move to a hall with fewer seats than are booked (409)", async () => {
@@ -1789,6 +1961,105 @@ describe("sessionService.cancelSession", () => {
     expect(dto).not.toHaveProperty("cmsSessionId");
   });
 
+  describe("the seat holders' notifications", () => {
+    const HOLDERS = [
+      "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+    ];
+    const tx = { marker: "transaction" };
+
+    /** The repository runs the hook inside its transaction, with the people it cancelled. */
+    function cancelling(
+      repo: ReturnType<typeof cancelSetup>["repo"],
+      seatHolderUserIds: string[],
+    ) {
+      repo.cancelSession.mockImplementation(
+        async (
+          _id: string,
+          _at: Date,
+          onCancelled?: (
+            tx: unknown,
+            result: { seatHolderUserIds: string[] },
+          ) => Promise<void>,
+        ) => {
+          await onCancelled?.(tx, { seatHolderUserIds });
+          return { ...sessionRow, status: "cancelled" };
+        },
+      );
+    }
+
+    it("tells everyone who held a seat, in the cancel's own transaction", async () => {
+      const { service, repo, notifications } = cancelSetup();
+      cancelling(repo, HOLDERS);
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyMany).toHaveBeenCalledWith(
+        {
+          userIds: HOLDERS,
+          type: "session_cancelled",
+          title: `${sessionRow.title} was cancelled.`,
+          body: "The organizer cancelled this session. If you paid for a seat, your refund is on its way.",
+          eventId,
+          sessionId,
+        },
+        tx,
+      );
+    });
+
+    it("writes the refunds and the messages in the same transaction, refunds first", async () => {
+      const { service, repo, refunds, notifications } = cancelSetup();
+      cancelling(repo, HOLDERS);
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(
+        refunds.queueOrganizerCancelForSession.mock.invocationCallOrder[0],
+      ).toBeLessThan(notifications.notifyMany.mock.invocationCallOrder[0]);
+    });
+
+    it("queues the jobs only AFTER the cancel committed, and before the refunds go out", async () => {
+      const { service, repo, refunds, notifications } = cancelSetup();
+      const notices = [{ id: "n-1", channels: ["in_app", "push"] }];
+      notifications.notifyMany.mockResolvedValue(notices);
+      cancelling(repo, HOLDERS);
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(notifications.dispatch).toHaveBeenCalledWith(notices);
+      expect(repo.cancelSession.mock.invocationCallOrder[0]).toBeLessThan(
+        notifications.dispatch.mock.invocationCallOrder[0],
+      );
+      expect(notifications.dispatch.mock.invocationCallOrder[0]).toBeLessThan(
+        refunds.sendSomeNow.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("tells nobody, and queues nothing, when nothing was cancelled (someone else cancelled it first)", async () => {
+      const { service, repo, notifications } = cancelSetup();
+      repo.cancelSession.mockResolvedValue(null);
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the session is already cancelled", async () => {
+      const { service, repo, notifications } = cancelSetup();
+      repo.findSessionInEvent.mockResolvedValue({
+        ...sessionRow,
+        status: "cancelled",
+      });
+
+      await service.cancelSession(eventId, sessionId, organizer);
+
+      expect(repo.cancelSession).not.toHaveBeenCalled();
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the money going back", () => {
     it("owes every paid seat of the session inside the cancel's transaction", async () => {
       const { service, repo, refunds } = cancelSetup();
@@ -1797,9 +2068,12 @@ describe("sessionService.cancelSession", () => {
         async (
           _id: string,
           _at: Date,
-          onCancelled?: (tx: unknown) => Promise<void>,
+          onCancelled?: (
+            tx: unknown,
+            result: { seatHolderUserIds: string[] },
+          ) => Promise<void>,
         ) => {
-          await onCancelled?.(tx);
+          await onCancelled?.(tx, { seatHolderUserIds: [] });
           return { ...sessionRow, status: "cancelled" };
         },
       );

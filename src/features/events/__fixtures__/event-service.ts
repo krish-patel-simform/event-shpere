@@ -254,6 +254,11 @@ export function setupEventService() {
     queueOrganizerCancelForEvent: jest.fn().mockResolvedValue(0),
     sendSomeNow: jest.fn().mockResolvedValue(null),
   };
+  // The attendees' notifications when the organizer cancels (notifications feature).
+  const notifications = {
+    notifyMany: jest.fn().mockResolvedValue([]),
+    dispatch: jest.fn().mockResolvedValue(undefined),
+  };
   const deps: EventServiceDeps = {
     eventRepository: repo,
     strapiClient: strapi,
@@ -264,6 +269,7 @@ export function setupEventService() {
     seatHolds: { countHeldByEvent: held },
     // Nothing is owed unless a test says so (no paid payments).
     refunds,
+    notifications,
     assertUnderDailyLimit: dailyLimit,
     now: () => NOW,
   };
@@ -276,6 +282,7 @@ export function setupEventService() {
     dailyLimit,
     held,
     refunds,
+    notifications,
     service: createEventService(deps),
   };
 }
