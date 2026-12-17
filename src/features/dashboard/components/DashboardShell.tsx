@@ -37,10 +37,16 @@ function SidebarContent({
   onNavigate,
   onLogout,
   isLoggingOut,
+  showPreferences = false,
 }: {
   user: DashboardUser | null;
   isOffline: boolean;
   onNavigate?: () => void;
+  /**
+   * Theme switch and "Install app" inside the menu. Only the phone drawer sets it: from `lg` up
+   * the top bar has room for them, below `lg` it does not.
+   */
+  showPreferences?: boolean;
 } & Pick<LogoutProps, "onLogout" | "isLoggingOut">) {
   return (
     <div className="flex h-full flex-col gap-6 p-4">
@@ -50,6 +56,16 @@ function SidebarContent({
       <div className="flex-1 overflow-y-auto">
         <SidebarNav onNavigate={onNavigate} />
       </div>
+      {showPreferences && (
+        <div className="space-y-3 border-t border-line pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-medium">Theme</span>
+            <ThemeToggle />
+          </div>
+          {/* Renders nothing when the app is installed or cannot be installed. */}
+          <InstallButton showLabel className="w-full" />
+        </div>
+      )}
       {user ? (
         <div className="flex items-center gap-3 border-t border-line pt-4">
           <Avatar name={user.name} />
@@ -154,6 +170,7 @@ export function DashboardShell({
           onNavigate={() => drawer.current?.close()}
           onLogout={onLogout}
           isLoggingOut={isLoggingOut}
+          showPreferences
         />
       </dialog>
 
@@ -192,14 +209,18 @@ export function DashboardShell({
           </form>
 
           <div className="ml-auto flex items-center gap-3">
-            <InstallButton />
-            <ThemeToggle />
+            {/* Below `lg` these two live in the menu drawer, so the bar keeps room for the search. */}
+            <div className="hidden items-center gap-3 lg:flex">
+              <InstallButton />
+              <ThemeToggle />
+            </div>
             {user ? (
               <>
                 <Link
                   href="/notifications"
                   aria-label="Notifications"
-                  className="rounded-md border border-field p-2 text-muted hover:bg-surface-subtle"
+                  // Below `lg` the menu drawer has the "Notifications" link instead.
+                  className="hidden rounded-md border border-field p-2 text-muted hover:bg-surface-subtle lg:block"
                 >
                   <Bell aria-hidden="true" className="size-4" />
                 </Link>
