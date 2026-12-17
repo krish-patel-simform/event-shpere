@@ -283,7 +283,7 @@ export function EventAttendeeList({ event }: { event: AttendeeListEvent }) {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-sm">
                 <caption className="sr-only">
                   People registered for this event

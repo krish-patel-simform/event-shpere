@@ -122,7 +122,7 @@ export function EventSessionsTable({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <caption className="sr-only">Sessions of this event</caption>
         <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">

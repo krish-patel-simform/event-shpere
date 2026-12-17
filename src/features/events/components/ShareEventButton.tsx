@@ -101,8 +101,11 @@ export function ShareEventButton({
             <DialogBody>
               {/* What the link will say when it is pasted into a chat or a post. */}
               <div className="rounded-md border border-line bg-surface-subtle p-3">
-                <p className="font-semibold">{title}</p>
-                <p className="mt-1 text-sm text-muted">{description}</p>
+                {/* A long word with no spaces must wrap, not push the dialog wider than the screen. */}
+                <p className="font-semibold wrap-anywhere">{title}</p>
+                <p className="mt-1 line-clamp-4 text-sm text-muted wrap-anywhere">
+                  {description}
+                </p>
               </div>
               <div>
                 <label htmlFor={inputId} className="text-sm font-medium">

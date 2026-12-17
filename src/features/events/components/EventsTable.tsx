@@ -207,7 +207,9 @@ export function EventsTable({
 
   return (
     <>
-      <div className="overflow-x-auto">
+      {/* `relative`: the sr-only header cell below is position:absolute. Without a positioned
+          ancestor it escapes this scroll box and stretches the whole page sideways on phones. */}
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm">
           <caption className="sr-only">
             {variant === "admin" ? "Every organizer's events" : "Your events"}
