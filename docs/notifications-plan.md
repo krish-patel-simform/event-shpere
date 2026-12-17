@@ -54,17 +54,19 @@ from the catalog or add a `reminder` row to this matrix. Decide before Phase 7.)
    (service + tests). The "Open" link is derived from the type + FK in code, so there is no stored URL
    to go stale or point off-site.
 6. **Per-channel state is minimal**: in-app = the row itself (`read_at`), push = `push_sent_at`,
-   email = `email_sent_at` (added in the email phase). A delivery that fails for good is tracked
-   in the DLQ table, not in a delivery-status table. **There is ONE dead letter queue for all
-   channels** (one table + one queue, `notification-dead-letter`); each entry stores its
-   `channel`, so an admin filters by channel instead of looking in three places.
+   email = `email_sent_at` (added in the email phase). A job that fails for good is parked in its
+   channel's **own dead letter queue in Redis**: `notification-in-app-dead-letter`,
+   `notification-push-dead-letter`, and for email the EXISTING `email-dead-letter`. **There is no
+   dead letter table**: a delivered job is removed from Redis at once, a dead letter is a job that
+   waits there for an admin, and Postgres keeps only the notification itself.
 7. **Idempotent producers without a dedupe column**: `notify()` is called only when the state change
    really happened (inside the same transaction as the registration / payment / refund update).
    A redelivered Stripe webhook is already stopped by `stripe_webhook_events`, and a double click
    by the registration's own unique constraint, so neither reaches `notify()` twice.
-8. **Enqueue after commit; a sweeper covers a missed enqueue.** Rows where `push_sent_at IS NULL`,
-   the type includes push and `created_at` is older than a minute get re-enqueued (a fixed job id
-   makes a double enqueue harmless).
+8. **Enqueue after commit** (`notificationService.dispatch`, never inside the transaction, never
+   throws). In-app needs no sweeper: a lost doorbell only delays the live push, and the stream
+   reads Postgres at least every 20 s. Push (`push_sent_at IS NULL`) will need one in its phase. A
+   fixed job id makes a double enqueue harmless.
 9. **SSE** (Redis pub/sub for the live signal; the event id is the notification's `created_at` +
    `id`, so a reconnect with `Last-Event-ID` replays what was missed from Postgres).
 10. **Push** is Web Push with VAPID (`web-push`, **not installed yet**: read its docs first).
@@ -74,7 +76,7 @@ ADD VALUE`). `category` is not stored: derived from the type in code.
 ## 4. Schema
 
 Exactly your schema (`src/db/schemas/notifications.schema.ts`, migration
-`drizzle/0025_green_lockjaw.sql`, applied 2026-12-17). The only later addition is the dead letter table in Phase 5 (marked **+**).
+`drizzle/0025_green_lockjaw.sql`, applied 2026-12-17). No table is planned beyond these two.
 
 ### `notifications` (one row per person per notification)
 
@@ -111,16 +113,15 @@ As you specified: `id`, `user_id` (cascade), `endpoint` (unique), `p256dh`, `aut
 returned by an API, never logged. (Encrypting `p256dh`/`auth` with `token-crypto` is an optional
 hardening for Phase 8; the columns would not change.)
 
-### **+** `notification_dead_letters` (added in Phase 5: the ONE DLQ for every channel, no content)
+### Dead letter queues (Redis only, no table)
 
-`id`, `notification_id` (FK, restrict), `channel` (`in_app` | `push` | `email`: which channel failed),
-`notification_type`,
-`error_code` (short code from a closed list), `attempts`, `status` (`open` | `retried` |
-`discarded`), `failed_at`, `resolved_by` (FK users, set null), `resolved_at`, `retry_count`.
-It holds **no title, body, address or endpoint**: an admin sees "push for notification 3f2a…
-failed 5 times: PUSH_GONE". Retry reads the `channel` and re-queues the same notification id into
-that channel's queue; the worker re-reads the content from Postgres. Index `(status, channel,
-failed_at desc)`; one OPEN row per (`notification_id`, `channel`) (partial unique index).
+One per channel, each next to its own queue, with no worker: a job that used all its attempts is
+copied there as `{ notificationId, channel, errorCode, attempts, originalJobId, failedAt }` and then
+removed from its own queue. `errorCode` is a short code from a closed list (`REDIS_UNAVAILABLE`,
+`TIMEOUT`, `INVALID_JOB`, `UNKNOWN`), never the raw message. It holds **no title, body, address or
+endpoint**. A retry (Phase 5) puts the same notification id back in its channel's queue; the worker
+re-reads the content from Postgres. A waiting job never expires by itself, so the worker removes
+dead letters older than 7 days every hour.
 
 ## 5. Architecture
 
@@ -135,7 +136,7 @@ after commit: enqueue { notificationId } per channel
    ├─► notification-push   ─► worker: web-push to active subscriptions ─► set push_sent_at;
    │                                   404/410 ⇒ set disabled_at
    └─► email (existing)    ─► worker: Resend, idempotency key = notificationId  (LAST phase)
-failed after N attempts ─► notification_dead_letters row (channel stored) + the single notification-dead-letter queue (id + channel only)
+failed after N attempts ─► that channel's own dead letter queue in Redis (ids + error code only), then removed from its queue
 ```
 
 Layering: route → service → repository → db; Zod on every request and response; DTOs, never rows;
@@ -150,7 +151,7 @@ One phase at a time. Mentor workflow per phase: explain, you choose Learn or Bui
 ### Phase 1: Schema and migration
 
 - `notifications.schema.ts` holds the tables of section 4 (enum `notification_type`,
-  `notifications`, `push_subscriptions`, relations, two indexes); the DLQ table waits for Phase 5.
+  `notifications`, `push_subscriptions`, relations, two indexes).
   **Done 2026-12-17, typecheck green.**
 - Migration `0025_green_lockjaw.sql` generated and applied (creates the enum, both tables, 8 FKs,
   3 indexes). **Done 2026-12-17.** Still to commit together with the schema.
@@ -161,28 +162,78 @@ One phase at a time. Mentor workflow per phase: explain, you choose Learn or Bui
 
 ### Phase 2: In-app channel, part 1: the inbox (no queue)
 
-- `notification-registry.ts` (type → category, icon/tone, channels; replaces the 14 sample types
-  and `NOTIFICATION_TYPE_META`), `notification.repository.ts`, `notification.service.ts`
-  (`notify()`), DTO + Zod.
-- Routes: `GET /api/me/notifications` (keyset pagination, filter all/unread/category),
-  `GET /api/me/notifications/unread-count`, `PATCH /api/me/notifications/:id/read`,
-  `POST /api/me/notifications/read-all`.
-- UI: React Query hooks (one per file), list from the API (skeleton / empty / error), unread badge
-  in the shell, mark read, derived "Open" link per type. Preferences card stays Static.
-- First producer to prove the loop: `registration_confirmed` (NOTIF-2).
-- Done when: registering for an event shows a notification and badge on the next page load;
+**Built 2026-12-17 (Build mode). Typecheck, lint and the whole suite pass (10,104 tests).**
+Decisions taken while building: a "category" is just the notification **type** (the filter is
+`all` | `unread` | one of the 11 types, one tab each); the list uses the project's normal
+**page / pageSize / total** pagination (not a cursor).
+
+- Done: `notification-registry.ts` (the matrix: `channelsFor`, labels), `notification-types.ts`
+  (icon + tone), `notification-action.ts` (the "Open" link, derived from type + linked row, never
+  stored), `notification.repository.ts` (every query has `WHERE user_id`), `notification.service.ts`
+  (`notify()` with an optional transaction, `listMine`, `unreadCount`, `markRead`, `markAllRead`),
+  DTO, Zod schemas.
+- Done: routes `GET /api/me/notifications`, `GET …/unread-count`, `PATCH …/[id]/read` (204; someone
+  else's id = 404), `POST …/read-all`. Permission `NOTIFICATION_VIEW`, rate limits user-read /
+  user-write, never cached.
+- Done: API service, 4 hooks (one per file), the page on real data (skeleton / empty / error, a
+  tab per type, numbered pages), `NotificationBell` with the unread badge in the shell. The
+  preferences card stays Static and is built from the registry. The old sample data was removed.
+- Done: first producer. A **free** ticket writes `registration_confirmed` inside the `register()`
+  transaction (no registration without its notification, and the other way round).
+- Done (2026-12-17): the **paid** ticket. `payment-settlement.service.ts` (shared by the Stripe
+  webhook and the "ask Stripe" sync) calls `notify()` in its `confirm` case, in the same
+  transaction, right after `registerAfterPayment`. That case is reached only when the ticket
+  really flips to `registered`, so a redelivered webhook (event id already seen) or a repeat sync
+  writes nothing. Tests cover: webhook, sync, duplicate delivery, refund / duplicate payment /
+  amount mismatch (no "registered" message), and a failed notify rolling the ticket back. A paid
+  **session seat** sends nothing: it is not a situation of the matrix and has no event
+  registration to link.
+- Not tested against a real database: the repository (no integration test yet; verify by hand, see
+  the walkthrough). Catalog statuses (NOTIF-7, NOTIF-2) are updated after you verify.
+- Done when: registering for a free event shows a notification and badge on the next page load;
   another user cannot read or mark it; double submit creates one row.
 
 ### Phase 3: In-app channel, part 2: queue, worker and live SSE (NOTIF-5)
 
-- Queue `notification-in-app` + `scripts/notification-worker.ts` (`pnpm worker:notifications`,
-  starts every channel worker in one process) + the sweeper.
-- Worker publishes `{ notificationId }` to Redis `notif:user:<id>`.
-- `GET /api/me/notifications/stream`: auth, heartbeat comment ~25 s, `Last-Event-ID` replay
-  (rows created after the last id seen), Redis subscriber cleaned on abort. Read the streaming section of the Next.js docs in
-  `node_modules/next/dist/docs/` first.
-- Client `EventSource` hook with auto-reconnect, updates the list and badge.
-- Done when: an action in one tab shows live in another; restarting the server loses nothing.
+Follows the pattern the live polls already use (`app/api/sessions/[sessionId]/polls/stream/route.ts`,
+`poll-change-signal.ts`, `usePollsStream.ts`): a Redis **change counter**, not Redis pub/sub.
+
+**Built 2026-12-17 (Build mode). Typecheck, lint and the whole suite pass (10,226 tests).**
+Not yet run against a real Redis and browser: see "How to verify" below.
+
+- Queue `notification-in-app` (3 attempts, exponential backoff 5 s, a delivered job removed at
+  once). Job data = `{ notificationId }` only, validated with a strict Zod schema (extra fields
+  refused: content must never travel in a job). Fixed job id `in-app-<id>`.
+- Worker (`notification-in-app.worker.ts`): loads who the notification is for and bumps that
+  person's doorbell, the Redis counter `notifications:version:user:<id>`. It never reads content.
+  **One worker script for everything**: it was added to the existing `scripts/email-worker.ts`
+  (`pnpm worker:email`), which now starts the email worker and the in-app worker.
+- **Failure flow:** after the last attempt the worker saves the job in `notification-in-app-dead-letter`
+  (ids, channel, a code from a closed list, attempts) and only then removes it from the in-app queue.
+  No table, no migration. Old dead letters are cleaned after 7 days, every hour.
+- `notificationService.dispatch()` adds the in-app jobs AFTER the commit and never throws. The free
+  registration (`register()`) and the paid ticket (`settleSucceeded`, webhook and sync) call it
+  once their transaction has committed.
+- `GET /api/me/notifications/stream` (`maxDuration = 60`, ends itself at 55 s): access is checked
+  before the stream starts; sends `retry: 3000` and the id it continues after; every second reads
+  the one counter; only when it moved (or every 20 s, or when Redis cannot answer) it reads
+  Postgres for what arrived after the last notification it sent (the position is decided by
+  Postgres from the row, not from a JavaScript date), and sends each as `event: notification` with
+  the DTO and the new unread count (Zod-validated). A heartbeat `: ping` otherwise. `Last-Event-ID`
+  resumes after the last notification the browser got.
+- Client: ONE `useNotificationsStream` hook, mounted in `NotificationBell` (top bar, signed-in
+  people only). It Zod-parses each message, sets the unread count and re-reads the list; reads both
+  again on every (re)connection; and, if the browser gives up on the stream (a 401 after the login
+  token expired), opens a new connection up to 5 times with a longer wait each time.
+- Dropped from the first plan: the sweeper (an in-app notification is already in Postgres, so a
+  lost doorbell only delays the live push), and a separate `scripts/notification-worker.ts`.
+- Known edge: a person with NO notification at all who gets their first one in the 3 s gap
+  between two streams sees it after the reconnect's re-read, not live.
+- **How to verify:** run `pnpm dev` and `pnpm worker:email` (needs Redis). Open `/notifications` in
+  two tabs, register for a free event in one: the other's bell and list update within about 2 s.
+  Stop the worker and register again: the notification still appears on the next page load, and
+  live once the worker is back (the job waits in the queue). Make `findOwner` fail on purpose
+  3 times to see the job land in `notification-in-app-dead-letter` (Redis keys `bull:...`).
 
 ### Phase 4: Push channel (NOTIF-5 on closed tabs)
 
@@ -200,31 +251,69 @@ One phase at a time. Mentor workflow per phase: explain, you choose Learn or Bui
 
 ### Phase 5: Dead letter queues (safe, id-only)
 
-- Add `notification_dead_letters`; worker `failed` handler (no attempts left) inserts the row and
-  adds `{ notificationId, channel }` to the single `notification-dead-letter` queue (no worker
-  processes it; same pattern as the email DLQ). In-app, push and (Phase 7) email workers all use the
-  same `moveToDeadLetter(channel, notificationId, errorCode, attempts)` function.
-- Error-code mapper: provider error → closed list (`PUSH_GONE`, `PUSH_RATE_LIMITED`,
-  `PUSH_PROVIDER_5XX`, `TIMEOUT`, `REDIS_PUBLISH_FAILED`, …). Raw messages are never stored.
-- Admin API (permission-gated, reuse the pattern of the email-failures screen):
-  `GET /api/admin/notification-dead-letters?channel=&status=`, `POST …/:id/retry`, `POST …/:id/discard`; retry uses a
-  fixed job id so a double click queues once.
-- Admin UI: id, type, channel, code, attempts, time; **never** content. Retention cleanup.
-- Decision here: also move the existing email DLQ to the id-only model, or leave it.
-- Done when: a forced failure ends in the DLQ with ids only, an admin retry delivers it, and a
-  search of Redis finds no title, body, address or endpoint.
+The dead letter queues themselves exist from Phase 3 (in-app) and Phase 4 (push): one Redis queue
+per channel, ids and a code only, no table. This phase is the **admin side**:
+
+- Add the push error codes to the closed list (`PUSH_GONE`, `PUSH_RATE_LIMITED`,
+  `PUSH_PROVIDER_5XX`, …). Raw messages are never stored.
+- Admin API (permission-gated, reuse the pattern of the email-failures screen, which reads the
+  existing `email-dead-letter` queue): list, retry and discard the in-app and push dead letters.
+  A retry puts the same notification id back in its channel's queue with a fixed job id and one
+  attempt, so a double click queues once, and removes the dead letter.
+- Admin UI: id, type, channel, code, attempts, time; **never** content.
+- Done when: a forced failure ends in the channel's dead letter queue with ids only, an admin
+  retry delivers it, and a search of Redis finds no title, body, address or endpoint.
 
 ### Phase 6: Producers (one situation at a time)
 
-`registration_confirmed` is done in Phase 2. Then, each with tests (including "called twice creates one row"):
-`payment_failed` and `refund_processed` (Stripe webhook handlers, `payment_id`/`refund_id`),
-`registration_cancelled`, `checked_in` (check-in service), `event_cancelled` and `session_updated`
-/ `session_cancelled` (the places that today only leave a "tell the attendees" note),
-`poll_opened` (when a poll opens, to people booked in that session), `password_changed` (auth),
-`announcement` (ORG-3, NOTIF-6: compose form, audience = the event's attendees, fan-out in batches
-of ~200 rows per transaction, `is_urgent` toggle, permission + ownership check).
-In this phase, in-app and push are live for every type; the email column of the matrix is waiting
-for Phase 7.
+**Built 2026-12-17 (Build mode), in-app only, every type except `announcement`. Typecheck, lint and
+the whole suite pass (10,292 tests).** Every producer follows the same rule: `notify()` /
+`notifyMany()` inside the transaction of the change it is about, `dispatch()` after the commit
+(never throws), and a test for "a repeat or a refused change tells nobody".
+
+| Type                     | Where                                                                                                  | Who is told                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `registration_confirmed` | `registration.service.register` (free), `payment-settlement.service` (paid; webhook and sync)          | the buyer                                                                              |
+| `registration_cancelled` | `registration.service.cancelMyRegistration`                                                            | the person who cancelled; says whether a refund is on its way                          |
+| `checked_in`             | `registration.service.checkInAttendee` (event check-in only)                                           | the ATTENDEE scanned, not the staff member                                             |
+| `payment_failed`         | `payment-webhook.service.handleFailed`                                                                 | the buyer; one per failed Stripe event, with the safe sentence the checkout page shows |
+| `refund_processed`       | `payment-refund.service` (`confirm` and `applyChargeRefunded`), only when `markSucceeded` really flips | the buyer; carries `payment_id` and `refund_id` ("View receipt")                       |
+| `password_changed`       | `password-reset.service.resetPassword`, through a hook inside the repository's transaction             | the account                                                                            |
+| `event_cancelled`        | `event.service.cancelEvent`; the repository's UPDATE returns the user ids it cancelled                 | everyone who held a ticket                                                             |
+| `session_updated`        | `session.service.updateSession`, only when the TIME or HALL changed                                    | people who hold a booked seat                                                          |
+| `session_cancelled`      | `session.service.cancelSession`; the UPDATE returns the seat holders                                   | people who held a booked seat                                                          |
+| `poll_opened`            | `poll.service.openPoll`, through a hook inside the opening's transaction                               | people who hold a seat in the poll's session                                           |
+
+Fan-out uses `notifyMany` (one multi-row INSERT per 500 people) and `dispatch` adds all the in-app
+jobs with one `addBulk` per 500. Decisions: a paid **session seat** sends nothing (not in the
+matrix); `checked_in` is the event check-in only; **announcements are NOT built** (ORG-3: it needs
+a compose form, a route with an ownership check and `NOTIFICATION_SEND_EVENT`, and an urgent
+toggle). Known limits: the new SQL (`findAfter`, `insertMany`, the three transactions with hooks)
+is only unit-tested with fakes, not against a real database; push and email for these types come
+in their own phases.
+
+**UI added after the producers (2026-12-17):**
+
+- **The page of one ticket**, `/my-tickets/[eventId]` (`MyTicketView`): the QR code and the code
+  straight away, the event, the status, the booked sessions, and the right message for a pending,
+  ended or cancelled ticket. Backed by `GET /api/me/registrations/[eventId]` (the list's row shape,
+  404 for an event the person never registered for), `getMyTicket` in the service, and
+  `useGetMyTicket`. The QR, code and copy button are one shared `TicketPass`, used by this page and
+  by the "Your ticket" dialog. Its query key is separate from the list's (the device keeps the list
+  pages by a rule that expects their shape), and `invalidateMyTickets` refreshes both.
+- **Links that open it directly:** the `registration_confirmed`, `registration_cancelled` and
+  `checked_in` notifications ("View ticket") and the paid "You are registered" screen
+  ("View ticket"). Without the event (deleted) a notification falls back to the list.
+- **Money notifications open the payment history** (one link per notification, worked out from the
+  linked ids, never stored): a PAID `registration_confirmed` (it has a `paymentId`) → "View
+  receipt" (`/payment-history/<paymentId>`, a receipt has the payment's id); `refund_processed` →
+  its receipt (`/payment-history/<refundId>`); `payment_failed` → the history list (a failed
+  payment has no receipt). A free registration has no payment, so it still opens the ticket.
+- **The popup** for a notification that arrives live (`NotificationToasts`, drawn into `<body>`,
+  bottom-right and the bottom of a phone): icon, title, start of the message, the notification's
+  link, a close button; at most 3 at once; closes after 8 s but not while the mouse or the keyboard
+  is on it; a polite live region. The bell owns it: the stream hook calls `onNotification` for each
+  live message.
 
 ### Phase 7: Email channel, last (reuse the existing queue)
 
@@ -235,8 +324,8 @@ for Phase 7.
 - Enqueue only for the matrix rows with email: `password_changed`, `registration_confirmed`,
   `refund_processed`, `event_cancelled`, and `announcement` when `is_urgent`. The forgot-password
   email stays exactly as built (auth, not a notification).
-- Failures go to the same single notification DLQ with `channel = email` (the existing auth-email
-  DLQ stays as it is unless the Phase 5 decision says otherwise).
+- Failures go to the EXISTING `email-dead-letter` queue (no new queue, no new worker: the job is a
+  new name in the existing email queue, and the existing worker and admin screen handle it).
 - Done when: each emailed type sends exactly one email even if the job runs twice, and
   non-email types never send one.
 
@@ -255,7 +344,8 @@ collection, architecture diagram.
 - SSE: heartbeat or proxies close idle streams; always clean up the Redis subscriber on abort.
 - Ownership on every read and write; another person's id answers 404.
 - Push permission prompt only from a user click. `410 Gone` means disable, not retry.
-- Keyset pagination for the list (offset breaks when new rows arrive at the top).
+- The list uses page numbers; a notification arriving while someone is on page 2 can shift one row
+  between pages (accepted; a cursor would avoid it).
 - Fan-out in batches; one huge transaction blocks the table.
 - A pg enum needs a migration for every new type; do not reorder or remove values.
 
@@ -265,10 +355,10 @@ collection, architecture diagram.
 | -------------------------------- | ----------------------------------------------------------------------------------- | ---------- |
 | 0 Design (matrix + schema)       | Done                                                                                | 2026-12-17 |
 | 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left) | 2026-12-17 |
-| 2 In-app: inbox + first producer | Todo                                                                                |            |
-| 3 In-app: queue, worker, SSE     | Todo                                                                                |            |
+| 2 In-app: inbox + first producer | Built and tested, free AND paid ticket; left: your manual check                     | 2026-12-17 |
+| 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check       | 2026-12-17 |
 | 4 Push channel                   | Todo                                                                                |            |
-| 5 Dead letter queues             | Todo                                                                                |            |
-| 6 Producers                      | Todo                                                                                |            |
+| 5 Dead letter admin (retry)      | Todo (the queues themselves are built with each channel)                            |            |
+| 6 Producers                      | In-app done for 10 of 11 types; left: announcements (ORG-3), your manual check      | 2026-12-17 |
 | 7 Email channel (last)           | Todo                                                                                |            |
 | 8 Hardening + docs               | Todo                                                                                |            |
