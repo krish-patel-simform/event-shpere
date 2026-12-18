@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { notificationTypeSchema } from "../../schemas/notification.schema";
 import {
   notificationAction,
@@ -132,6 +134,26 @@ describe("notificationAction", () => {
         expect(action.href.startsWith("/")).toBe(true);
         expect(action.href.startsWith("//")).toBe(false);
       }
+    }
+  });
+});
+
+// The push worker runs outside Next (Node with the `react-server` condition), where a React
+// component barrel cannot load. Another feature's route helpers must come from its plain
+// `routes.ts`, never from its index.ts (which also exports components).
+describe("notification-action imports", () => {
+  it("take other features' paths from their routes.ts, never from a feature's index (it has components)", () => {
+    const source = readFileSync(
+      join(__dirname, "..", "notification-action.ts"),
+      "utf8",
+    );
+    const featureImports = [
+      ...source.matchAll(/from "(\.\.\/\.\.\/[a-z-]+(?:\/[a-z-]+)?)"/g),
+    ].map((match) => match[1]);
+
+    expect(featureImports.length).toBeGreaterThan(0);
+    for (const path of featureImports) {
+      expect(path).toMatch(/\/routes$/);
     }
   });
 });

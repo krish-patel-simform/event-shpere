@@ -1,8 +1,17 @@
-import { AGENDA_ROUTES } from "../../agenda";
-import { publicEventHref } from "../../events";
-import { PAYMENT_HISTORY_ROUTES, receiptPath } from "../../payment-history";
-import { attendeePollHref } from "../../polls";
-import { myTicketPath, REGISTRATION_ROUTES } from "../../registrations";
+// These come from each feature's `routes.ts` and NOT from its index.ts, on purpose (a narrow,
+// documented exception to "import other features only through their index"): a routes file is
+// plain path builders with no imports, while the index also exports React components. The push
+// worker runs outside Next, under Node with the `react-server` condition (scripts/email-worker.ts),
+// where `react.createContext` does not exist, so loading a component barrel there crashes the
+// worker on its first job. Keep these imports free of components.
+import { AGENDA_ROUTES } from "../../agenda/routes";
+import { publicEventHref } from "../../events/routes";
+import {
+  PAYMENT_HISTORY_ROUTES,
+  receiptPath,
+} from "../../payment-history/routes";
+import { attendeePollHref } from "../../polls/routes";
+import { myTicketPath, REGISTRATION_ROUTES } from "../../registrations/routes";
 import type {
   NotificationAction,
   NotificationType,
