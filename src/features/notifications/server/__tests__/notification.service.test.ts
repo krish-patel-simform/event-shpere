@@ -9,6 +9,7 @@ import type {
 // Empty factories: the DB client, Redis and env are never loaded.
 jest.mock("../notification.repository", () => ({}));
 jest.mock("../notification-in-app.queue", () => ({ enqueueInApp: jest.fn() }));
+jest.mock("../notification-push.queue", () => ({ enqueuePushMany: jest.fn() }));
 jest.mock("../../../../core/http/report-failure", () => ({
   reportFailure: jest.fn(),
 }));
@@ -54,12 +55,14 @@ function setup() {
     findAfter: jest.fn().mockResolvedValue([row]),
   };
   const enqueueInAppMany = jest.fn().mockResolvedValue(undefined);
+  const enqueuePushMany = jest.fn().mockResolvedValue(undefined);
   const service = createNotificationService({
     repository: repository as unknown as NotificationRepository,
     enqueueInAppMany,
+    enqueuePushMany,
     now: () => NOW,
   });
-  return { service, repository, enqueueInAppMany };
+  return { service, repository, enqueueInAppMany, enqueuePushMany };
 }
 
 const OTHER_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
@@ -359,6 +362,78 @@ describe("notificationService.dispatch", () => {
     expect(reportFailure).toHaveBeenCalledTimes(1);
     expect(reportFailure.mock.calls[0][0]).toContain("2 in-app job(s)");
     expect(reportFailure.mock.calls[0][0]).toContain(notificationId);
+  });
+
+  describe("push", () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it("adds the push jobs, holding only the ids, of the notifications that use push", async () => {
+      const { service, enqueuePushMany } = setup();
+
+      await service.dispatch([
+        { id: notificationId, channels: ["in_app", "push", "email"] },
+        { id: OTHER_ID, channels: ["in_app"] },
+      ]);
+
+      expect(enqueuePushMany).toHaveBeenCalledTimes(1);
+      expect(enqueuePushMany).toHaveBeenCalledWith([notificationId]);
+    });
+
+    it("adds no push job for a type without push (password_changed, refund_processed)", async () => {
+      const { service, enqueuePushMany } = setup();
+
+      await service.dispatch([
+        { id: notificationId, channels: ["in_app", "email"] },
+      ]);
+
+      expect(enqueuePushMany).not.toHaveBeenCalled();
+    });
+
+    it("queues in-app and push each with their own notifications", async () => {
+      const { service, enqueueInAppMany, enqueuePushMany } = setup();
+
+      await service.dispatch([
+        { id: notificationId, channels: ["in_app", "push"] },
+        { id: OTHER_ID, channels: ["in_app"] },
+      ]);
+
+      expect(enqueueInAppMany).toHaveBeenCalledWith([notificationId, OTHER_ID]);
+      expect(enqueuePushMany).toHaveBeenCalledWith([notificationId]);
+    });
+
+    it("a push queue that fails never stops the in-app channel, and never throws", async () => {
+      const { service, enqueueInAppMany, enqueuePushMany } = setup();
+      enqueuePushMany.mockRejectedValueOnce(new Error("Connection is closed."));
+
+      await expect(
+        service.dispatch([
+          { id: notificationId, channels: ["in_app", "push"] },
+        ]),
+      ).resolves.toBeUndefined();
+
+      expect(enqueueInAppMany).toHaveBeenCalledWith([notificationId]);
+      const { reportFailure } = jest.requireMock(
+        "../../../../core/http/report-failure",
+      ) as { reportFailure: jest.Mock };
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+      expect(reportFailure.mock.calls[0][0]).toContain("1 push job(s)");
+      expect(reportFailure.mock.calls[0][0]).toContain(notificationId);
+    });
+
+    it("an in-app queue that fails never stops the push channel", async () => {
+      const { service, enqueueInAppMany, enqueuePushMany } = setup();
+      enqueueInAppMany.mockRejectedValueOnce(
+        new Error("Connection is closed."),
+      );
+
+      await expect(
+        service.dispatch([
+          { id: notificationId, channels: ["in_app", "push"] },
+        ]),
+      ).resolves.toBeUndefined();
+
+      expect(enqueuePushMany).toHaveBeenCalledWith([notificationId]);
+    });
   });
 });
 

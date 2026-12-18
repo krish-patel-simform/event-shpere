@@ -1,5 +1,5 @@
 // Background worker process: a separate, long-running process (Vercel functions cannot host it).
-// It runs every queue worker of the app: the email worker, and the in-app notification worker.
+// It runs every queue worker of the app: the email worker, and the in-app and push notification workers.
 // Run with: npm run worker:email   (needs a running Redis at REDIS_URL, and RESEND_API_KEY + EMAIL_FROM)
 //
 // `--conditions=react-server` in the npm script turns `server-only` imports into no-ops,
@@ -13,6 +13,10 @@ import {
   startInAppDeadLetterCleanup,
   startInAppWorker,
 } from "../src/features/notifications/server/notification-in-app.worker";
+import {
+  startPushDeadLetterCleanup,
+  startPushWorker,
+} from "../src/features/notifications/server/notification-push.worker";
 
 const worker = startEmailWorker();
 const stopCleanup = startEmailDeadLetterCleanup();
@@ -22,12 +26,17 @@ const inAppWorker = startInAppWorker();
 const stopInAppCleanup = startInAppDeadLetterCleanup();
 console.log("[notifications] in-app worker started, waiting for jobs…");
 
+const pushWorker = startPushWorker();
+const stopPushCleanup = startPushDeadLetterCleanup();
+console.log("[notifications] push worker started, waiting for jobs…");
+
 // Finish the jobs in progress before exiting (Ctrl+C or a platform shutdown).
 async function shutdown(signal: string) {
   console.log(`[workers] ${signal} received, closing workers…`);
   stopCleanup();
   stopInAppCleanup();
-  await Promise.all([worker.close(), inAppWorker.close()]);
+  stopPushCleanup();
+  await Promise.all([worker.close(), inAppWorker.close(), pushWorker.close()]);
   process.exit(0);
 }
 process.on("SIGINT", () => void shutdown("SIGINT"));

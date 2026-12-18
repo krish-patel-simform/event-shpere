@@ -16,6 +16,7 @@ import {
   type NotificationChannel,
 } from "../utils/notification-registry";
 import { enqueueInAppMany } from "./notification-in-app.queue";
+import { enqueuePushMany } from "./notification-push.queue";
 import { toNotificationDto } from "./notification.dto";
 import {
   notificationRepository,
@@ -65,10 +66,32 @@ export type NotifyManyInput = Omit<NotifyInput, "userId"> & {
   userIds: readonly string[];
 };
 
+/**
+ * Queues the jobs of ONE channel. Never throws: a failure is reported with the number of jobs and
+ * the first id only, and does not touch the other channels.
+ */
+async function queueChannel(
+  label: string,
+  ids: readonly string[],
+  add: (notificationIds: readonly string[]) => Promise<void>,
+): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    await add(ids);
+  } catch (error) {
+    reportFailure(
+      `[notifications] could not queue ${ids.length} ${label} job(s), first id ${ids[0]}:`,
+      error,
+    );
+  }
+}
+
 export type NotificationServiceDeps = {
   repository: NotificationRepository;
   /** Adds the in-app jobs of these notifications to their queue. */
   enqueueInAppMany?: (notificationIds: readonly string[]) => Promise<void>;
+  /** Adds the push jobs of these notifications to their queue. */
+  enqueuePushMany?: (notificationIds: readonly string[]) => Promise<void>;
   now?: () => Date;
 };
 
@@ -83,6 +106,7 @@ export type NotificationServiceDeps = {
 export function createNotificationService(deps: NotificationServiceDeps) {
   const { repository } = deps;
   const addInAppJobs = deps.enqueueInAppMany ?? enqueueInAppMany;
+  const addPushJobs = deps.enqueuePushMany ?? enqueuePushMany;
   const now = deps.now ?? (() => new Date());
 
   /** The row one notification becomes. `isUrgent` only counts for an announcement. */
@@ -152,28 +176,26 @@ export function createNotificationService(deps: NotificationServiceDeps) {
     },
 
     /**
-     * Hands the notifications `notify` wrote to the channels' queues. Call it AFTER the database
-     * transaction committed, never inside it: a worker could otherwise look for a row that is not
-     * visible yet. Today the in-app channel has a queue (push and email join in their phases).
+     * Hands the notifications `notify` wrote to the channels' queues, each notification to the
+     * channels the matrix gives it (in-app, push; email joins in its phase). Call it AFTER the
+     * database transaction committed, never inside it: a worker could otherwise look for a row
+     * that is not visible yet.
      *
      * It never throws: the notification is already saved, so a Redis outage must not fail the
-     * registration or the payment. A job that could not be queued is reported (ids only); the
-     * person still sees the notification on the next page load, and an open stream finds it at
-     * its next safety refresh.
+     * registration or the payment. Each channel is queued on its own, so one channel failing never
+     * stops another. A job that could not be queued is reported (ids only): the person still sees
+     * the notification on the next page load, and an open stream finds it at its next safety
+     * refresh. (A push that was not queued is simply not sent: the in-app copy is the record.)
      */
     async dispatch(results: readonly NotifyResult[]): Promise<void> {
-      const inApp = results
-        .filter((result) => result.channels.includes("in_app"))
-        .map((result) => result.id);
-      if (inApp.length === 0) return;
-      try {
-        await addInAppJobs(inApp);
-      } catch (error) {
-        reportFailure(
-          `[notifications] could not queue ${inApp.length} in-app job(s), first id ${inApp[0]}:`,
-          error,
-        );
-      }
+      const idsFor = (channel: NotificationChannel) =>
+        results
+          .filter((result) => result.channels.includes(channel))
+          .map((result) => result.id);
+      await Promise.all([
+        queueChannel("in-app", idsFor("in_app"), addInAppJobs),
+        queueChannel("push", idsFor("push"), addPushJobs),
+      ]);
     },
 
     /**

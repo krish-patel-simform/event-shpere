@@ -6,20 +6,20 @@ time, email last**; each phase ends in something that works and is tested. Updat
 
 ## 1. What exists today (updated 2026-12-18)
 
-| Piece                                                           | State                                                                                                                                    |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Notification tables (`notifications`, `push_subscriptions`)     | Built, migration 0025 applied, schema tests passing                                                                                      |
-| `/notifications` page: list, filters, mark read, page numbers   | Built on the **real API** (sample data removed), tested                                                                                  |
-| In-app queue, worker, per-channel dead letter queue (Redis)     | Built: the queue carries only `{notificationId}`; the worker bumps a Redis counter; failed jobs end in `notification-in-app-dead-letter` |
-| Live delivery (SSE `GET /api/me/notifications/stream`)          | Built: reads the counter each second, reads Postgres only when it changed; bell badge and popup update live                              |
-| Bell + popup (`NotificationBell`, `NotificationToasts`)         | Built: unread badge, up to 3 popups, 8 s auto-close, one link per notification                                                           |
-| Producers                                                       | In-app for 10 of 11 types (all except `announcement`)                                                                                    |
-| Single-ticket page `/my-tickets/[eventId]`                      | Built: opened from the ticket notifications and from the paid confirmation screen                                                        |
-| Email queue + worker (BullMQ, Redis), `scripts/email-worker.ts` | Built (auth emails); the same script now also runs the in-app worker and both dead letter cleanups                                       |
-| Email dead letter queue (Redis) + admin screen                  | Built, but job data sits in Redis in plaintext (one-time links)                                                                          |
-| Serwist PWA                                                     | Built, no `push` handler yet                                                                                                             |
-| Push: subscribe API, service worker handlers, enable card       | Built (Phase 4, steps 4a to 4d). Sending a push from a notification (queue and worker, 4e) is **not built** yet                          |
-| Email channel for notifications, announcements                  | **Not built** (Phase 7 and ORG-3)                                                                                                        |
+| Piece                                                            | State                                                                                                                                    |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Notification tables (`notifications`, `push_subscriptions`)      | Built, migration 0025 applied, schema tests passing                                                                                      |
+| `/notifications` page: list, filters, mark read, page numbers    | Built on the **real API** (sample data removed), tested                                                                                  |
+| In-app queue, worker, per-channel dead letter queue (Redis)      | Built: the queue carries only `{notificationId}`; the worker bumps a Redis counter; failed jobs end in `notification-in-app-dead-letter` |
+| Live delivery (SSE `GET /api/me/notifications/stream`)           | Built: reads the counter each second, reads Postgres only when it changed; bell badge and popup update live                              |
+| Bell + popup (`NotificationBell`, `NotificationToasts`)          | Built: unread badge, up to 3 popups, 8 s auto-close, one link per notification                                                           |
+| Producers                                                        | In-app for 10 of 11 types (all except `announcement`)                                                                                    |
+| Single-ticket page `/my-tickets/[eventId]`                       | Built: opened from the ticket notifications and from the paid confirmation screen                                                        |
+| Email queue + worker (BullMQ, Redis), `scripts/email-worker.ts`  | Built (auth emails); the same script now also runs the in-app worker and both dead letter cleanups                                       |
+| Email dead letter queue (Redis) + admin screen                   | Built, but job data sits in Redis in plaintext (one-time links)                                                                          |
+| Serwist PWA                                                      | Built, no `push` handler yet                                                                                                             |
+| Push: subscribe API, worker handlers, enable card, queue, sender | Built (Phase 4, steps 4a to 4e); not yet checked by hand in a real browser                                                               |
+| Email channel for notifications, announcements                   | **Not built** (Phase 7 and ORG-3)                                                                                                        |
 
 ## 2. The situation matrix (the product rules)
 
@@ -277,9 +277,33 @@ Which situations use push: see the matrix in section 2 (9 types; never `password
 - **4d Browser subscribe and UI, done:** `core/pwa/push-device.ts` (permission, `pushManager.subscribe`,
   remembered device id), `PushNotificationsCard` on `/notifications`, logout removes this browser's
   device first. The static "Delivery preferences" card was removed.
-- **4e Delivery, todo:** `notification-push` queue and worker, push branch in `dispatch()`, push
-  dead letter queue, `PUSH_*` error codes (moved here from Phase 5), `push_sent_at` stamped only when
-  at least one device accepted it. The sweeper moves to Phase 8.
+- **4e Delivery, built (tested; your manual check is left):**
+  - `notification-push` queue (5 attempts, 10 s exponential backoff, job `push-<id>`) and
+    `notification-push-dead-letter`. The queue and worker set-up that in-app and push share is in
+    `notification-channel-queue.ts` and `notification-channel-worker.ts` (the in-app files now use
+    them, behaviour unchanged).
+  - `dispatch()` queues in-app and push after the commit, each channel on its own, never throwing.
+  - The processor (`notification-push.worker.ts`): reads the notification from Postgres, skips it
+    when it is gone, already pushed, a type without push, or the person has no device; sends the same
+    message to every active device; accepted → `last_used_at`; 404/410 → `disabled_at`; at least one
+    accepted → `push_sent_at` stamped and done (no throw, so nobody gets it twice); none accepted →
+    a retryable error (429 or 5xx) or an unrecoverable one (rejected, not configured: straight to the
+    dead letter queue).
+  - Closed error codes added: `PUSH_RATE_LIMITED`, `PUSH_PROVIDER_UNAVAILABLE`, `PUSH_REJECTED`,
+    `PUSH_NOT_CONFIGURED`. Errors carry only the code, never an address or a reply.
+  - `pnpm worker:email` now also starts the push worker and its dead letter cleanup.
+  - The device API's service cannot read a device's address or keys (its repository type omits those
+    methods); only the push worker can.
+  - **Lesson:** the worker runs under Node with the `react-server` condition, where a React component
+    barrel cannot load. `notification-action.ts` therefore imports other features' `routes.ts`
+    files (pure path builders), not their `index.ts`; a test guards it.
+  - **How to verify:** build and start the app (`pnpm build && pnpm start`) and run `pnpm worker:email`
+    with Redis. Enable push on this device, close the tab, then register for a free event from another
+    browser: the OS notification arrives and its click opens the ticket. Remove the site's
+    notification permission, trigger another one: the device ends up with `disabled_at` set. Set a
+    wrong `VAPID_PRIVATE_KEY` and trigger one: the job lands in `notification-push-dead-letter` as
+    `PUSH_REJECTED` after one attempt.
+  - Not built: the sweeper for a lost push job (Phase 8; the in-app copy is the record).
 
 Original checklist:
 
@@ -407,7 +431,7 @@ collection, architecture diagram.
 | 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left) | 2026-12-17 |
 | 2 In-app: inbox + first producer | Built and tested, free AND paid ticket; left: your manual check                     | 2026-12-17 |
 | 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check       | 2026-12-17 |
-| 4 Push channel                   | In progress: 4a to 4d done (subscribe, worker, UI); 4e delivery (queue) is todo     | 2026-12-18 |
+| 4 Push channel                   | Built and tested (4a to 4e: subscribe, worker, UI, queue); left: your manual check  | 2026-12-18 |
 | 5 Dead letter admin (retry)      | Todo (the queues themselves are built with each channel)                            |            |
 | 6 Producers                      | In-app done for 10 of 11 types; left: announcements (ORG-3), your manual check      | 2026-12-17 |
 | 6b UI after the producers        | Done: ticket page, popup, money notifications open the payment history; left: check | 2026-12-18 |
