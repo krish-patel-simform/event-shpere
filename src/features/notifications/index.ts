@@ -1,8 +1,20 @@
 // Client-safe public API of the notifications feature. Never export anything from ./server here.
+export { AdminNotificationFailures } from "./components/AdminNotificationFailures";
 export { NotificationBell } from "./components/NotificationBell";
 export { Notifications } from "./components/Notifications";
 export { useGetUnreadNotificationCount } from "./hooks/useGetUnreadNotificationCount";
 export { NOTIFICATION_ROUTES } from "./routes";
+export {
+  getNotificationDeadLettersQuerySchema,
+  getNotificationDeadLettersResponseSchema,
+  notificationDeadLetterChannelSchema,
+  notificationDeadLetterParamSchema,
+  notificationDeadLetterSchema,
+  retryNotificationDeadLetterResponseSchema,
+  type GetNotificationDeadLettersQuery,
+  type NotificationDeadLetterDto,
+  type RetryNotificationDeadLetterDto,
+} from "./schemas/notification-dead-letter.schema";
 export {
   pushDeviceIdParam,
   pushDeviceSchema,
