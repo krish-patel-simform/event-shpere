@@ -2,6 +2,7 @@ const EMAIL_TYPE_LABELS: Record<string, string> = {
   "account-setup": "Account setup",
   "cms-access": "Content access",
   "organizer-rejected": "Application rejected",
+  "notification-email": "Notification",
 };
 
 /** What an email type is called on screen. An unknown type is shown as it is. */

@@ -9,6 +9,7 @@ import {
 import {
   accountSetupJobSchema,
   cmsAccessJobSchema,
+  notificationEmailJobSchema,
   organizerRejectedJobSchema,
 } from "../schemas/email-jobs.schemas";
 import { accountSetupEmail } from "../templates/account-setup.template";
@@ -38,9 +39,31 @@ function idempotencyKeyOf(job: Job): string {
   return `${job.name}/${originalId}`;
 }
 
+/**
+ * What the email worker needs from other features. The email feature does not import the
+ * notifications feature (which already imports this one to queue its emails): the worker script
+ * passes the notifications' own processor in, so the two never depend on each other.
+ */
+export type EmailJobHandlers = {
+  /** Sends the email of one notification: reads it from Postgres by id, renders it, sends it. */
+  notificationEmail?: (notificationId: string) => Promise<void>;
+};
+
 /** Turns one queued job into one sent email. Throwing makes BullMQ retry it. */
-export async function processEmailJob(job: Job): Promise<void> {
+export async function processEmailJob(
+  job: Job,
+  handlers: EmailJobHandlers = {},
+): Promise<void> {
   switch (job.name) {
+    case "notification-email": {
+      // The job holds only the notification id; everything else is read at send time.
+      const { notificationId } = notificationEmailJobSchema.parse(job.data);
+      if (!handlers.notificationEmail) {
+        throw new Error("No handler is set for notification emails");
+      }
+      await handlers.notificationEmail(notificationId);
+      return;
+    }
     case "account-setup": {
       const { to, ...data } = accountSetupJobSchema.parse(job.data);
       await sendEmail(
@@ -70,11 +93,15 @@ export async function processEmailJob(job: Job): Promise<void> {
   }
 }
 
-export function startEmailWorker(): Worker {
-  const worker = new Worker(EMAIL_QUEUE_NAME, processEmailJob, {
-    connection: queueConnection,
-    concurrency: 5,
-  });
+export function startEmailWorker(handlers: EmailJobHandlers = {}): Worker {
+  const worker = new Worker(
+    EMAIL_QUEUE_NAME,
+    (job) => processEmailJob(job, handlers),
+    {
+      connection: queueConnection,
+      concurrency: 5,
+    },
+  );
 
   // A lost or slow Redis connection (BullMQ retries it by itself): one short line, not a stack trace.
   worker.on("error", (error) =>

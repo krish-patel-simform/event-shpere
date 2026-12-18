@@ -3,6 +3,10 @@ import { Resend } from "resend";
 import { env } from "../../../config/env";
 import type { RenderedEmail } from "../templates/account-setup.template";
 import {
+  notificationEmail,
+  type NotificationEmailData,
+} from "../templates/notification.template";
+import {
   passwordResetEmail,
   type PasswordResetEmailData,
 } from "../templates/password-reset.template";
@@ -69,6 +73,19 @@ export async function sendVerificationCodeEmail(
   }
   const { to, ...templateData } = data;
   await sendEmail({ to, ...verificationCodeEmail(templateData) });
+}
+
+/**
+ * Sends the email of a notification (called by the email worker for a `notification-email` job).
+ * Throws if Resend fails, so the queue retries it. `idempotencyKey` makes a retry after a timeout
+ * never send a second email.
+ */
+export async function sendNotificationEmail(
+  data: NotificationEmailData & { to: string },
+  options: { idempotencyKey?: string } = {},
+): Promise<void> {
+  const { to, ...templateData } = data;
+  await sendEmail({ to, ...notificationEmail(templateData) }, options);
 }
 
 /**

@@ -192,14 +192,94 @@ describe("processEmailJob: organizer-rejected", () => {
   });
 });
 
+const NOTIFICATION_ID = "7c2e4d31-8b5f-4e2c-9d4b-2f3a4b5c6d01";
+
+describe("processEmailJob: notification-email", () => {
+  it("hands the notification id to the notifications handler and sends nothing itself", async () => {
+    const notificationEmail = jest.fn().mockResolvedValue(undefined);
+
+    await processEmailJob(
+      fakeJob("notification-email", { notificationId: NOTIFICATION_ID }),
+      { notificationEmail },
+    );
+
+    expect(notificationEmail).toHaveBeenCalledWith(NOTIFICATION_ID);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("lets a failure of the handler through, so BullMQ retries the job", async () => {
+    const notificationEmail = jest
+      .fn()
+      .mockRejectedValue(
+        new Error("Resend failed (rate_limit_exceeded, HTTP 429)"),
+      );
+
+    await expect(
+      processEmailJob(
+        fakeJob("notification-email", { notificationId: NOTIFICATION_ID }),
+        { notificationEmail },
+      ),
+    ).rejects.toThrow("Resend failed");
+  });
+
+  it("refuses a job that holds anything besides the notification id (no address, no text)", async () => {
+    const notificationEmail = jest.fn();
+
+    await expect(
+      processEmailJob(
+        fakeJob("notification-email", {
+          notificationId: NOTIFICATION_ID,
+          to: "olga@acme.test",
+        }),
+        { notificationEmail },
+      ),
+    ).rejects.toThrow();
+
+    expect(notificationEmail).not.toHaveBeenCalled();
+  });
+
+  it("refuses an id that is not a uuid", async () => {
+    await expect(
+      processEmailJob(
+        fakeJob("notification-email", { notificationId: "nope" }),
+        {
+          notificationEmail: jest.fn(),
+        },
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("fails (so the job ends in the dead letter queue) when no handler was given", async () => {
+    await expect(
+      processEmailJob(
+        fakeJob("notification-email", { notificationId: NOTIFICATION_ID }),
+      ),
+    ).rejects.toThrow("No handler");
+  });
+});
+
 describe("startEmailWorker", () => {
   it("listens on the email queue with the shared connection and a concurrency of 5", () => {
     startEmailWorker();
 
-    expect(Worker).toHaveBeenCalledWith("email", processEmailJob, {
+    expect(Worker).toHaveBeenCalledWith("email", expect.any(Function), {
       connection: { url: "redis://test" },
       concurrency: 5,
     });
+  });
+
+  it("hands the handlers it was given to every job it processes", async () => {
+    const notificationEmail = jest.fn().mockResolvedValue(undefined);
+    startEmailWorker({ notificationEmail });
+    const processor = jest.mocked(Worker).mock.calls[0][1] as (
+      job: Job,
+    ) => Promise<void>;
+
+    await processor(
+      fakeJob("notification-email", { notificationId: NOTIFICATION_ID }),
+    );
+
+    expect(notificationEmail).toHaveBeenCalledWith(NOTIFICATION_ID);
   });
 
   it("logs a failure with the job name and message, never the job data", () => {
