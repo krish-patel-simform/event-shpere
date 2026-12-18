@@ -17,3 +17,7 @@ export {
   type NotifyResult,
 } from "./notification.service";
 export type { DbExecutor, DbTransaction } from "./notification.repository";
+export {
+  pushSubscriptionService,
+  type PushSubscriptionService,
+} from "./push-subscription.service";

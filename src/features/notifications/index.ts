@@ -4,6 +4,15 @@ export { Notifications } from "./components/Notifications";
 export { useGetUnreadNotificationCount } from "./hooks/useGetUnreadNotificationCount";
 export { NOTIFICATION_ROUTES } from "./routes";
 export {
+  pushDeviceIdParam,
+  pushDeviceSchema,
+  pushStatusSchema,
+  pushSubscribeBody,
+  type PushDeviceDto,
+  type PushStatusDto,
+  type PushSubscribeBody,
+} from "./schemas/push-subscription.schema";
+export {
   NOTIFICATION_PAGE_SIZES,
   notificationIdParam,
   notificationListQuery,
