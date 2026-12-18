@@ -52,6 +52,11 @@ export function eventCheckInHref(id: string): string {
   return `${eventHref(id)}/check-in`;
 }
 
+/** The announcements tab: the organizer writes a message to everyone registered. `id` = events.id. */
+export function eventAnnouncementsHref(id: string): string {
+  return `${eventHref(id)}/announcements`;
+}
+
 /** The form that adds a session to an event. `id` = events.id. */
 export function eventSessionNewHref(id: string): string {
   return `${eventSessionsHref(id)}/new`;

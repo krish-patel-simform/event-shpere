@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cn } from "@/src/core/ui";
 import {
+  eventAnnouncementsHref,
   eventAttendeesHref,
   eventCheckInHref,
   eventHallsHref,
@@ -18,7 +19,8 @@ export type EventSection =
   | "speakers"
   | "halls"
   | "attendees"
-  | "check-in";
+  | "check-in"
+  | "announcements";
 
 type Section = {
   label: string;
@@ -39,11 +41,12 @@ export const EVENT_SECTION_LABELS: Record<EventSection, string> = {
   // The key and the URL stay "attendees"; the tab reads "Registrations", like the design.
   attendees: "Registrations",
   "check-in": "Check-in",
+  announcements: "Announcements",
 };
 
 /**
  * The tabs every event page shares: Overview, Sessions, Schedule board, Speakers, Halls,
- * Registrations, Check-in.
+ * Registrations, Check-in, Announcements.
  */
 export function EventSectionTabs({
   eventId,
@@ -98,6 +101,11 @@ export function EventSectionTabs({
       label: EVENT_SECTION_LABELS["check-in"],
       key: "check-in",
       href: eventCheckInHref(eventId),
+    },
+    {
+      label: EVENT_SECTION_LABELS.announcements,
+      key: "announcements",
+      href: eventAnnouncementsHref(eventId),
     },
   ];
 

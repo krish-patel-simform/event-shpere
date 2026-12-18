@@ -62,12 +62,32 @@ describe("EventSectionTabs", () => {
     );
   });
 
-  it("puts Check-in last, after Registrations, with no count", () => {
+  it("puts Check-in after Registrations, with no count", () => {
     const tabs = renderTabs("overview");
 
     const links = tabs.getAllByRole("link");
-    expect(links.at(-2)).toHaveTextContent(/Registrations/);
-    expect(links.at(-1)).toHaveTextContent(/^Check-in$/);
+    expect(links.at(-3)).toHaveTextContent(/Registrations/);
+    expect(links.at(-2)).toHaveTextContent(/^Check-in$/);
+  });
+
+  it("puts Announcements last, with no count, and links to the event's announcements page", () => {
+    const tabs = renderTabs("overview");
+
+    const last = tabs.getAllByRole("link").at(-1);
+    expect(last).toHaveTextContent(/^Announcements$/);
+    expect(last).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/announcements$/),
+    );
+  });
+
+  it("marks Announcements as the current page when it is", () => {
+    const tabs = renderTabs("announcements");
+
+    expect(tabs.getByRole("link", { name: "Announcements" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("shows the count of each tab", () => {
