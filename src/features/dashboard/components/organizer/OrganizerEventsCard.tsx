@@ -166,8 +166,9 @@ export function OrganizerEventsCard({
       ) : events.length === 0 ? (
         <EmptyState>No events yet. Create your first event.</EmptyState>
       ) : (
-        // Wide table: it scrolls inside the card on phones, not the whole page.
-        <div className="overflow-x-auto">
+        // Wide table: it scrolls inside the card on phones, not the whole page. `relative`, so the
+        // sr-only header cell (position:absolute) stays inside this box instead of widening the page.
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">Your events</caption>
             <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">

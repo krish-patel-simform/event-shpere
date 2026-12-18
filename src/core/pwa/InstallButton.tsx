@@ -9,7 +9,14 @@ import { useInstallPrompt } from "./use-install-prompt";
  * "Install app" for the top bar. It renders nothing when the app is already installed or the
  * browser cannot install it, so it never shows a button that does nothing.
  */
-export function InstallButton() {
+export function InstallButton({
+  showLabel = false,
+  className,
+}: {
+  /** Always show the "Install app" text. By default phones get the icon only (the top bar is crowded). */
+  showLabel?: boolean;
+  className?: string;
+} = {}) {
   const { mode, install } = useInstallPrompt();
   const [iosHelpOpen, setIosHelpOpen] = useState(false);
 
@@ -21,7 +28,7 @@ export function InstallButton() {
         variant="secondary"
         title="Install EventSphere as an app"
         // Smaller than the default button so it fits the top bar next to the theme switch.
-        className="px-2.5 py-1.5"
+        className={className ?? "px-2.5 py-1.5"}
         onClick={() => {
           if (mode === "prompt") void install();
           else setIosHelpOpen(true);
@@ -29,7 +36,9 @@ export function InstallButton() {
       >
         <Download aria-hidden="true" className="size-4" />
         {/* Icon only on phones, where the top bar is crowded; screen readers still get the text. */}
-        <span className="sr-only sm:not-sr-only">Install app</span>
+        <span className={showLabel ? undefined : "sr-only sm:not-sr-only"}>
+          Install app
+        </span>
       </Button>
 
       {mode === "ios" && (

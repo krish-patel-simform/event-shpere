@@ -145,7 +145,7 @@ export function MoneyFlowView() {
         description="Stripe is the source of truth for money. Our database keeps the link to events and people."
         flush
       >
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
               <tr>
