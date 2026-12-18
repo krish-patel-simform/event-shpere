@@ -18,6 +18,10 @@ export {
 } from "./notification.service";
 export type { DbExecutor, DbTransaction } from "./notification.repository";
 export {
+  notificationDeadLetterService,
+  type NotificationDeadLetterService,
+} from "./notification-dead-letter.service";
+export {
   pushSubscriptionService,
   type PushSubscriptionService,
 } from "./push-subscription.service";

@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   getTableColumns,
+  inArray,
   isNull,
   sql,
   type SQL,
@@ -113,6 +114,22 @@ export const notificationRepository = {
       .from(t)
       .where(eq(t.id, id));
     return row?.userId;
+  },
+
+  /**
+   * The type of each of these notifications (a map id → type); ids that do not exist are left out.
+   * For the admin's dead letter list: it names WHAT failed without reading any content (no title,
+   * no body). One query for the whole page.
+   */
+  async findTypes(
+    ids: readonly string[],
+  ): Promise<Map<string, NotificationRow["type"]>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db
+      .select({ id: t.id, type: t.type })
+      .from(t)
+      .where(inArray(t.id, [...ids]));
+    return new Map(rows.map((row) => [row.id, row.type]));
   },
 
   /**
