@@ -104,6 +104,26 @@ const envSchema = z.object({
   // length). Generate with: openssl rand -base64 32. Never change it once tokens are saved: they
   // could no longer be read. Use a different one in production.
   GOOGLE_TOKEN_ENCRYPTION_KEY: z.string().trim().min(32),
+  // Web Push (VAPID). The key pair proves to the browsers' push services that a message comes from
+  // this server. Generate it ONCE and never change it after people subscribed: a subscription is
+  // tied to the public key and would stop working. All three are optional so the app boots without
+  // them (CI, tests); the push code checks them when it runs and answers 503 PUSH_NOT_CONFIGURED.
+  // The PUBLIC key has the NEXT_PUBLIC_ prefix on purpose: the browser needs it to subscribe, and
+  // Next.js builds it into the client code, so it must be set BEFORE `pnpm build`. Client components
+  // read process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY directly (they must not import this file). The
+  // PRIVATE key never leaves the server.
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: z.string().trim().min(1).optional(),
+  VAPID_PRIVATE_KEY: z.string().trim().min(1).optional(),
+  // Who is sending, as the push service sees it: a mailto: or an https: address. Not shown to users.
+  // (Safari refuses an https://localhost subject, so use a mailto: locally.)
+  VAPID_SUBJECT: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value.startsWith("mailto:") || value.startsWith("https://"),
+      "VAPID_SUBJECT must start with mailto: or https://",
+    )
+    .optional(),
 });
 
 const envSchemaParse = envSchema.safeParse(process.env);
