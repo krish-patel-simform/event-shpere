@@ -95,6 +95,9 @@ export const notificationsTable = pgTable(
     readAt: timestamp("read_at", { withTimezone: true }),
     // null = the push was not sent (yet).
     pushSentAt: timestamp("push_sent_at", { withTimezone: true }),
+    // null = the email was not sent (yet). Stamped after Resend accepted it, so a repeated job
+    // sends nothing.
+    emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

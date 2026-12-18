@@ -63,9 +63,10 @@ describe("notifications", () => {
     expect(urgent?.default).toBe(false);
   });
 
-  it("starts unread and with no push sent (both null)", () => {
+  it("starts unread, with no push and no email sent (all null)", () => {
     expect(column(notifications, "read_at")?.notNull).toBe(false);
     expect(column(notifications, "push_sent_at")?.notNull).toBe(false);
+    expect(column(notifications, "email_sent_at")?.notNull).toBe(false);
   });
 
   it("points at the things it is about, and each link is optional", () => {
