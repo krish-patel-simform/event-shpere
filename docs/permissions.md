@@ -139,16 +139,17 @@ Where one permission is shared by Organizer and Admin, the scope differs by role
 
 ### Administration
 
-| #   | Permission Code      | Description                                                                                     | Scope | Used By |
-| --- | -------------------- | ----------------------------------------------------------------------------------------------- | ----- | ------- |
-| 47  | USER_VIEW            | View all users on the platform                                                                  | All   | Admin   |
-| 48  | USER_ROLE_MANAGE     | Change a user's role                                                                            | All   | Admin   |
-| 49  | USER_STATUS_MANAGE   | Suspend or reactivate a user account                                                            | All   | Admin   |
-| 50  | ORGANIZER_CREATE     | Create an organizer account with its organizer profile and send the account-setup link          | All   | Admin   |
-| 51  | ORGANIZER_VERIFY     | Verify or revoke the verification of an organizer                                               | All   | Admin   |
-| 52  | ORGANIZER_MANAGE     | Edit any organizer's organization details                                                       | All   | Admin   |
-| 53  | MODERATION_MANAGE    | Remove inappropriate events, content, or poll entries                                           | All   | Admin   |
-| 59  | EMAIL_FAILURE_MANAGE | View emails that could not be delivered (dead letter queue), retry each one once, or discard it | All   | Admin   |
+| #   | Permission Code             | Description                                                                                                        | Scope | Used By |
+| --- | --------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----- | ------- |
+| 47  | USER_VIEW                   | View all users on the platform                                                                                     | All   | Admin   |
+| 48  | USER_ROLE_MANAGE            | Change a user's role                                                                                               | All   | Admin   |
+| 49  | USER_STATUS_MANAGE          | Suspend or reactivate a user account                                                                               | All   | Admin   |
+| 50  | ORGANIZER_CREATE            | Create an organizer account with its organizer profile and send the account-setup link                             | All   | Admin   |
+| 51  | ORGANIZER_VERIFY            | Verify or revoke the verification of an organizer                                                                  | All   | Admin   |
+| 52  | ORGANIZER_MANAGE            | Edit any organizer's organization details                                                                          | All   | Admin   |
+| 53  | MODERATION_MANAGE           | Remove inappropriate events, content, or poll entries                                                              | All   | Admin   |
+| 59  | EMAIL_FAILURE_MANAGE        | View emails that could not be delivered (dead letter queue), retry each one once, or discard it                    | All   | Admin   |
+| 60  | NOTIFICATION_FAILURE_MANAGE | View in-app and push notifications that could not be delivered (dead letter queues), retry each one, or discard it | All   | Admin   |
 
 ### Venues
 

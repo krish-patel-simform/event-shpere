@@ -220,6 +220,11 @@ export const PERMISSIONS = [
     description:
       "View emails that could not be delivered, retry each one once, or discard it",
   },
+  {
+    code: "NOTIFICATION_FAILURE_MANAGE",
+    description:
+      "View in-app and push notifications that could not be delivered, retry each one, or discard it",
+  },
 ] as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[number]["code"];
