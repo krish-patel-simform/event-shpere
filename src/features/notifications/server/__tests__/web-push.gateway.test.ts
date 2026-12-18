@@ -142,7 +142,7 @@ describe("webPushGateway.sendPushNotification", () => {
 
     const result = await webPushGateway.sendPushNotification(target, "{}");
 
-    expect(result).toStrictEqual({ status: "retry" });
+    expect(result).toStrictEqual({ status: "retry", reason: "unavailable" });
     expect(JSON.stringify(result)).not.toContain("push.example.test");
   });
 });
@@ -154,11 +154,22 @@ describe("classifyPushError", () => {
     });
   });
 
-  it.each([429, 500, 502, 503])("%i can pass: retry", (statusCode) => {
-    expect(classifyPushError(pushServiceError(statusCode))).toEqual({
+  it("429 means slow down: retry, rate limited", () => {
+    expect(classifyPushError(pushServiceError(429))).toEqual({
       status: "retry",
+      reason: "rate_limited",
     });
   });
+
+  it.each([500, 502, 503])(
+    "%i can pass: retry, push service unavailable",
+    (statusCode) => {
+      expect(classifyPushError(pushServiceError(statusCode))).toEqual({
+        status: "retry",
+        reason: "unavailable",
+      });
+    },
+  );
 
   it.each([400, 401, 403, 413])(
     "%i is our request that is wrong: fatal, no retry",
@@ -174,6 +185,7 @@ describe("classifyPushError", () => {
     (code) => {
       expect(classifyPushError(networkError(code))).toEqual({
         status: "retry",
+        reason: "unavailable",
       });
     },
   );
@@ -181,6 +193,7 @@ describe("classifyPushError", () => {
   it("treats the library's socket timeout as a retry", () => {
     expect(classifyPushError(new Error("Socket timeout"))).toEqual({
       status: "retry",
+      reason: "unavailable",
     });
   });
 

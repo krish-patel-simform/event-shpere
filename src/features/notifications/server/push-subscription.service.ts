@@ -23,8 +23,17 @@ export type PushActor = Pick<CurrentUser, "id">;
 /** The longest user agent kept: it is only a hint to name the device. */
 const USER_AGENT_MAX_LENGTH = 255;
 
+/**
+ * The only repository methods the device API may use. The methods that read a device's address and
+ * keys (for sending) are deliberately not in this list: this service cannot reach them.
+ */
+export type PushDeviceRepository = Pick<
+  PushSubscriptionRepository,
+  "upsertByEndpoint" | "findActiveByUser" | "deleteOwn"
+>;
+
 export type PushSubscriptionServiceDeps = {
-  repository: PushSubscriptionRepository;
+  repository: PushDeviceRepository;
   /** Whether this server has its VAPID keys. */
   isPushConfigured: () => boolean;
 };

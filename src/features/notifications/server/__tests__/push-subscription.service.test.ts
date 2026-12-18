@@ -2,11 +2,11 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from "../../../../core/http/errors";
-import type {
-  PushDeviceRow,
-  PushSubscriptionRepository,
-} from "../push-subscription.repository";
-import { createPushSubscriptionService } from "../push-subscription.service";
+import type { PushDeviceRow } from "../push-subscription.repository";
+import {
+  createPushSubscriptionService,
+  type PushDeviceRepository,
+} from "../push-subscription.service";
 
 // Empty factories: the DB client, env and the push library are never loaded.
 jest.mock("../push-subscription.repository", () => ({}));
@@ -37,7 +37,7 @@ function setup({ configured = true } = {}) {
     upsertByEndpoint: jest.fn().mockResolvedValue(row),
     findActiveByUser: jest.fn().mockResolvedValue([row]),
     deleteOwn: jest.fn().mockResolvedValue(true),
-  } satisfies PushSubscriptionRepository;
+  } satisfies PushDeviceRepository;
   const service = createPushSubscriptionService({
     repository,
     isPushConfigured: () => configured,

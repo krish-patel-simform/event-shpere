@@ -34,7 +34,8 @@ export type PushOptions = {
  * What happened to one device:
  *  - sent            the push service accepted the message.
  *  - gone            404 / 410: the subscription is dead for good. Disable it, never retry.
- *  - retry           429, 5xx, a timeout or a lost connection: it may work later.
+ *  - retry           it may work later. `reason` says why: "rate_limited" (429) or
+ *                    "unavailable" (5xx, a timeout or a lost connection).
  *  - fatal           our request is wrong (bad VAPID key, payload too large, bad subscription):
  *                    a retry sends the same thing again, so it cannot help. Report it.
  *  - not_configured  the VAPID settings are missing on this server: nothing was sent.
@@ -42,7 +43,7 @@ export type PushOptions = {
 export type PushResult =
   | { status: "sent" }
   | { status: "gone" }
-  | { status: "retry" }
+  | { status: "retry"; reason: "rate_limited" | "unavailable" }
   | { status: "fatal" }
   | { status: "not_configured" };
 
@@ -96,16 +97,19 @@ export function classifyPushError(
   const statusCode = statusCodeOf(error);
   if (statusCode !== undefined) {
     if (statusCode === 404 || statusCode === 410) return { status: "gone" };
-    if (statusCode === 429 || statusCode >= 500) return { status: "retry" };
+    if (statusCode === 429) return { status: "retry", reason: "rate_limited" };
+    if (statusCode >= 500) return { status: "retry", reason: "unavailable" };
     return { status: "fatal" }; // 400, 401, 403, 413 ...
   }
 
   if (error instanceof Error) {
     const { code } = error as Error & { code?: unknown };
     if (typeof code === "string" && NETWORK_ERROR_CODES.has(code)) {
-      return { status: "retry" };
+      return { status: "retry", reason: "unavailable" };
     }
-    if (error.message === "Socket timeout") return { status: "retry" };
+    if (error.message === "Socket timeout") {
+      return { status: "retry", reason: "unavailable" };
+    }
   }
   return { status: "fatal" };
 }

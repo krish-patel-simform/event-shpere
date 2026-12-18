@@ -115,6 +115,34 @@ export const notificationRepository = {
     return row?.userId;
   },
 
+  /**
+   * One notification with everything the push needs to build its message (the same row the list
+   * reads, with its event's slug for the link), or undefined when it does not exist. Not scoped to
+   * a person on purpose: the push worker works from a notification id it was given by the server
+   * and sends to that notification's own owner, never to a caller's choice.
+   */
+  async findForPush(id: string): Promise<NotificationRow | undefined> {
+    const [row] = await db
+      .select(rowColumns)
+      .from(t)
+      .leftJoin(eventsTable, eq(eventsTable.id, t.eventId))
+      .where(eq(t.id, id));
+    return row;
+  },
+
+  /**
+   * Stamps `push_sent_at` once a device accepted the push. Returns whether it changed: false when
+   * it was already stamped (a repeated job), so a notification is never marked twice.
+   */
+  async markPushSent(id: string, at: Date): Promise<boolean> {
+    const rows = await db
+      .update(t)
+      .set({ pushSentAt: at })
+      .where(and(eq(t.id, id), isNull(t.pushSentAt)))
+      .returning({ id: t.id });
+    return rows.length > 0;
+  },
+
   /** The newest notification of the person: where a live stream starts from. */
   async findLatestId(userId: string): Promise<string | undefined> {
     const [row] = await db
