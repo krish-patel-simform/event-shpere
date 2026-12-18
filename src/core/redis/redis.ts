@@ -10,7 +10,7 @@ import { env } from "../../config/env";
 // - Request-time commands (OTP codes, counters): must fail fast, so the route answers with
 //   an error instead of hanging while Redis is down.
 const baseOptions = {
-  connectTimeout: 15_000,
+  connectTimeout: 5_000,
 } satisfies RedisOptions;
 
 /** For BullMQ: it creates its own ioredis clients from these options. */
