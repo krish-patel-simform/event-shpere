@@ -25,3 +25,6 @@ export const inAppJobId = inApp.jobId;
 
 /** Queues the in-app delivery of these notifications (ids only), in pieces of 500. */
 export const enqueueInAppMany = inApp.enqueueMany;
+
+/** An admin's manual retry of one in-app delivery: same job id, one attempt. */
+export const enqueueInAppRetry = inApp.enqueueRetry;

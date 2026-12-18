@@ -26,3 +26,6 @@ export const pushJobId = push.jobId;
 
 /** Queues the push of these notifications (ids only), in pieces of 500. */
 export const enqueuePushMany = push.enqueueMany;
+
+/** An admin's manual retry of one push: same job id, one attempt. */
+export const enqueuePushRetry = push.enqueueRetry;

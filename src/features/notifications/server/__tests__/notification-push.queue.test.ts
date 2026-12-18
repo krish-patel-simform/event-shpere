@@ -8,14 +8,21 @@ import {
 import { getInAppQueue } from "../notification-in-app.queue";
 import {
   enqueuePushMany,
+  enqueuePushRetry,
   getPushQueue,
   pushJobId,
 } from "../notification-push.queue";
 
 // No Redis: Queue is replaced, so these tests only check how the queue is set up and used.
 const mockAddBulk = jest.fn().mockResolvedValue(undefined);
+const mockAdd = jest.fn().mockResolvedValue(undefined);
+const mockGetJob = jest.fn();
 jest.mock("bullmq", () => ({
-  Queue: jest.fn().mockImplementation(() => ({ addBulk: mockAddBulk })),
+  Queue: jest.fn().mockImplementation(() => ({
+    addBulk: mockAddBulk,
+    add: mockAdd,
+    getJob: mockGetJob,
+  })),
 }));
 jest.mock("../../../../core/redis/redis", () => ({
   queueConnection: { url: "redis://test" },
@@ -26,6 +33,7 @@ const OTHER = "7c2e4d31-8b5f-4e2c-9d4b-2f3a4b5c6d02";
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGetJob.mockResolvedValue(undefined);
   // The queues are cached on globalThis between calls; start each test without any.
   delete (globalThis as { notificationPushQueue?: unknown })
     .notificationPushQueue;
@@ -134,5 +142,51 @@ describe("enqueuePushMany", () => {
     await expect(enqueuePushMany([ID])).rejects.toThrow(
       "Connection is closed.",
     );
+  });
+});
+
+describe("enqueuePushRetry (an admin's manual retry)", () => {
+  it("adds ONE job with the same fixed id as the first time and a single attempt", async () => {
+    await enqueuePushRetry(ID);
+
+    expect(mockAdd).toHaveBeenCalledWith(
+      "push",
+      { notificationId: ID },
+      { jobId: `push-${ID}`, attempts: 1 },
+    );
+  });
+
+  it("clears a FAILED leftover with that id first, or BullMQ would ignore the new job", async () => {
+    const remove = jest.fn().mockResolvedValue(undefined);
+    mockGetJob.mockResolvedValue({
+      isFailed: jest.fn().mockResolvedValue(true),
+      remove,
+    });
+
+    await enqueuePushRetry(ID);
+
+    expect(mockGetJob).toHaveBeenCalledWith(`push-${ID}`);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a job that is waiting or running alone: that is a double click", async () => {
+    const remove = jest.fn();
+    mockGetJob.mockResolvedValue({
+      isFailed: jest.fn().mockResolvedValue(false),
+      remove,
+    });
+
+    await enqueuePushRetry(ID);
+
+    expect(remove).not.toHaveBeenCalled();
+    // BullMQ itself ignores an add with the id of a job that exists.
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a Redis failure through, so the entry stays in the dead letter queue", async () => {
+    mockAdd.mockRejectedValueOnce(new Error("Connection is closed."));
+
+    await expect(enqueuePushRetry(ID)).rejects.toThrow("Connection is closed.");
   });
 });

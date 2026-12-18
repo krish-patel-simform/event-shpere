@@ -78,5 +78,24 @@ export function createChannelQueue(config: ChannelQueueConfig) {
     }
   }
 
-  return { getQueue, jobId, enqueueMany };
+  /**
+   * A manual retry by an admin (from the dead letter screen): the same job id as the first time and
+   * ONE attempt. The id makes a double click harmless (a job with that id that is still queued is
+   * kept, a second one is not added), and one attempt means a job that fails again goes straight
+   * back to the dead letter queue for the admin to see, instead of waiting through every backoff.
+   */
+  async function enqueueRetry(notificationId: string): Promise<void> {
+    const data: NotificationJob = { notificationId };
+    const queue = getQueue();
+    const id = jobId(notificationId);
+    // The worker removes a failed job once it is parked, but if it died in between, the failed
+    // job is still here (kept a day) and BullMQ would ignore a new job with the same id: the
+    // retry would silently do nothing. A FAILED leftover is cleared first; a job that is waiting
+    // or running is left alone (that is the double click).
+    const leftover = await queue.getJob(id);
+    if (leftover && (await leftover.isFailed())) await leftover.remove();
+    await queue.add(config.jobName, data, { jobId: id, attempts: 1 });
+  }
+
+  return { getQueue, jobId, enqueueMany, enqueueRetry };
 }
