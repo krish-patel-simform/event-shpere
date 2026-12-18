@@ -76,6 +76,10 @@ export function startEmailWorker(): Worker {
     concurrency: 5,
   });
 
+  // A lost or slow Redis connection (BullMQ retries it by itself): one short line, not a stack trace.
+  worker.on("error", (error) =>
+    console.error(`[email] redis connection error: ${error.message}`),
+  );
   // Never log job.data: it can contain a one-time setup link.
   worker.on("completed", (job) =>
     console.log(`[email] sent ${job.name} (${job.id})`),
