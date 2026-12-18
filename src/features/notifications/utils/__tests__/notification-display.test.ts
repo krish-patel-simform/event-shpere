@@ -1,7 +1,7 @@
 import {
   allNotifications,
   NOW,
-  sessionConfirmed,
+  registrationConfirmed,
 } from "../../__fixtures__/notifications";
 import { notificationSchema } from "../../schemas/notification.schema";
 import {
@@ -9,12 +9,6 @@ import {
   groupByDay,
   groupKeyOf,
 } from "../notification-display";
-import {
-  NOTIFICATION_PREFERENCES_SAMPLE,
-  NOTIFICATIONS_SAMPLE,
-  NOTIFICATIONS_SAMPLE_NOW,
-} from "../notifications.sample";
-import { NOTIFICATION_TYPE_META } from "../notification-types";
 
 describe("groupKeyOf", () => {
   it.each([
@@ -39,13 +33,13 @@ describe("groupByDay", () => {
       "Earlier",
     ]);
     expect(groups[0].items.map((item) => item.type)).toEqual([
-      "session_confirmed",
-      "organizer_application",
+      "registration_confirmed",
+      "announcement",
     ]);
   });
 
   it("leaves out a section with nothing in it", () => {
-    const groups = groupByDay([sessionConfirmed], NOW);
+    const groups = groupByDay([registrationConfirmed], NOW);
     expect(groups.map((group) => group.key)).toEqual(["today"]);
   });
 
@@ -74,32 +68,10 @@ describe("formatNotificationTime", () => {
   });
 });
 
-describe("the sample data", () => {
-  it("matches the notification schema", () => {
-    for (const notification of NOTIFICATIONS_SAMPLE) {
+describe("the fixtures", () => {
+  it("match the notification schema", () => {
+    for (const notification of allNotifications) {
       expect(notificationSchema.safeParse(notification).success).toBe(true);
     }
-  });
-
-  it("has a display entry for every notification type it uses", () => {
-    for (const notification of NOTIFICATIONS_SAMPLE) {
-      expect(NOTIFICATION_TYPE_META[notification.type]).toBeDefined();
-    }
-  });
-
-  it("has unique ids and fills every day section", () => {
-    const ids = NOTIFICATIONS_SAMPLE.map((item) => item.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(
-      groupByDay(NOTIFICATIONS_SAMPLE, NOTIFICATIONS_SAMPLE_NOW).map(
-        (group) => group.key,
-      ),
-    ).toEqual(["today", "yesterday", "this-week", "earlier"]);
-  });
-
-  it("has preferences for both audiences", () => {
-    const audiences = NOTIFICATION_PREFERENCES_SAMPLE.map((p) => p.audience);
-    expect(audiences).toContain("personal");
-    expect(audiences).toContain("platform");
   });
 });

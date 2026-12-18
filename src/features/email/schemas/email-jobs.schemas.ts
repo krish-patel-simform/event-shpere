@@ -29,10 +29,19 @@ export const organizerRejectedJobSchema = z.object({
 });
 export type OrganizerRejectedJob = z.infer<typeof organizerRejectedJobSchema>;
 
+// The email of a notification (an urgent announcement). Unlike the jobs above it holds ONLY the
+// notification's id: the worker reads the address, the name and the text from Postgres when it
+// sends, so none of them sits in Redis, in a log or in a dead letter.
+export const notificationEmailJobSchema = z
+  .object({ notificationId: z.uuid() })
+  .strict();
+export type NotificationEmailJob = z.infer<typeof notificationEmailJobSchema>;
+
 /** Every email job: name → data. Add a line here for each new email type. */
 export type EmailJobs = {
   "account-setup": AccountSetupJob;
   "cms-access": CmsAccessJob;
   "organizer-rejected": OrganizerRejectedJob;
+  "notification-email": NotificationEmailJob;
 };
 export type EmailJobName = keyof EmailJobs;

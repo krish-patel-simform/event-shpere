@@ -120,6 +120,7 @@ function setup(found: PublicSessionRow | null = row()) {
       queueOrganizerCancelForSession: jest.fn(),
       sendSomeNow: jest.fn(),
     },
+    notifications: { notifyMany: jest.fn(), dispatch: jest.fn() },
   });
   return { service, repo, strapi };
 }

@@ -4,16 +4,20 @@ import {
   enqueueAccountSetupEmail,
   enqueueCmsAccessEmail,
   enqueueEmailRetry,
+  enqueueNotificationEmails,
   enqueueOrganizerRejectedEmail,
 } from "../email.queue";
 
 // No Redis: Queue is replaced, so these tests only check how the queue is set up and used.
 const mockAdd = jest.fn().mockResolvedValue(undefined);
+const mockAddBulk = jest.fn().mockResolvedValue(undefined);
 const mockGetJob = jest.fn();
 jest.mock("bullmq", () => ({
-  Queue: jest
-    .fn()
-    .mockImplementation(() => ({ add: mockAdd, getJob: mockGetJob })),
+  Queue: jest.fn().mockImplementation(() => ({
+    add: mockAdd,
+    addBulk: mockAddBulk,
+    getJob: mockGetJob,
+  })),
 }));
 jest.mock("../../../../core/redis/redis", () => ({
   queueConnection: { url: "redis://test" },
@@ -32,6 +36,63 @@ beforeEach(() => {
   mockGetJob.mockResolvedValue(undefined); // no earlier retry job unless a test says so
   // The queue is cached on globalThis between calls; start each test without one.
   delete (globalThis as { emailQueue?: unknown }).emailQueue;
+});
+
+describe("enqueueNotificationEmails", () => {
+  const A = "7c2e4d31-8b5f-4e2c-9d4b-2f3a4b5c6d01";
+  const B = "7c2e4d31-8b5f-4e2c-9d4b-2f3a4b5c6d02";
+
+  it("adds one job per notification, holding ONLY the notification id, with a fixed id", async () => {
+    await enqueueNotificationEmails([A, B]);
+
+    expect(mockAddBulk).toHaveBeenCalledTimes(1);
+    expect(mockAddBulk).toHaveBeenCalledWith([
+      {
+        name: "notification-email",
+        data: { notificationId: A },
+        opts: { jobId: `notification-email-${A}` },
+      },
+      {
+        name: "notification-email",
+        data: { notificationId: B },
+        opts: { jobId: `notification-email-${B}` },
+      },
+    ]);
+  });
+
+  it("uses a job id with no ':' (BullMQ refuses one)", async () => {
+    await enqueueNotificationEmails([A]);
+
+    const [[jobs]] = mockAddBulk.mock.calls;
+    expect(jobs[0].opts.jobId).not.toContain(":");
+  });
+
+  it("adds nothing for an empty list", async () => {
+    await enqueueNotificationEmails([]);
+
+    expect(mockAddBulk).not.toHaveBeenCalled();
+  });
+
+  it("sends a big audience in pieces of 500, in order", async () => {
+    const ids = Array.from(
+      { length: 1_201 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+    );
+
+    await enqueueNotificationEmails(ids);
+
+    expect(mockAddBulk.mock.calls.map(([jobs]) => jobs.length)).toEqual([
+      500, 500, 201,
+    ]);
+  });
+
+  it("lets a Redis failure through, so the caller (dispatch) can report it", async () => {
+    mockAddBulk.mockRejectedValueOnce(new Error("Connection is closed."));
+
+    await expect(enqueueNotificationEmails([A])).rejects.toThrow(
+      "Connection is closed.",
+    );
+  });
 });
 
 describe("enqueueAccountSetupEmail", () => {

@@ -71,6 +71,31 @@ export function enqueueCmsAccessEmail(
   return enqueue("cms-access", data, { jobId: `cms-access-${organizerId}` });
 }
 
+/** The most jobs one `addBulk` call carries: an event with thousands of attendees goes in pieces. */
+const BULK_CHUNK = 500;
+
+/**
+ * Queues the emails of these notifications. Each job holds ONLY the notification id (the worker
+ * reads the rest from Postgres). The job id is fixed per notification, so queuing the same
+ * notification twice while its job exists is ignored by BullMQ (BullMQ ids cannot contain ":").
+ * Call it after the database commit, never inside the transaction.
+ */
+export async function enqueueNotificationEmails(
+  notificationIds: readonly string[],
+): Promise<void> {
+  const queue = getEmailQueue();
+  for (let start = 0; start < notificationIds.length; start += BULK_CHUNK) {
+    const chunk = notificationIds.slice(start, start + BULK_CHUNK);
+    await queue.addBulk(
+      chunk.map((notificationId) => ({
+        name: "notification-email" satisfies EmailJobName,
+        data: { notificationId } satisfies EmailJobs["notification-email"],
+        opts: { jobId: `notification-email-${notificationId}` },
+      })),
+    );
+  }
+}
+
 /**
  * One rejection email per rejection: `rejectionKey` identifies it (organizer id + rejection
  * time), because a reopened application can be rejected again and must get a new email.

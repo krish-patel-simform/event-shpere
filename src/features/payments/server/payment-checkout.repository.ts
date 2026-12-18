@@ -432,11 +432,12 @@ export const paymentCheckoutRepository = {
     eventId: string,
   ): Promise<Pick<
     EventRecord,
-    "id" | "status" | "endAt" | "capacity" | "organizerId"
+    "id" | "title" | "status" | "endAt" | "capacity" | "organizerId"
   > | null> {
     const [event] = await tx
       .select({
         id: eventsTable.id,
+        title: eventsTable.title,
         status: eventsTable.status,
         endAt: eventsTable.endAt,
         capacity: eventsTable.capacity,

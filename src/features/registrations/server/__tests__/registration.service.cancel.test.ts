@@ -46,6 +46,66 @@ describe("registrationService.cancelMyRegistration", () => {
       expect(result.bookedSessionIds).toEqual([]);
     });
 
+    it("tells the person their registration was cancelled, in the same transaction, then queues it after the commit", async () => {
+      const { service, tx, notifications } = setupHolder();
+      const result = { id: "notification-1", channels: ["in_app", "push"] };
+      notifications.notify.mockResolvedValue(result);
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        {
+          userId,
+          type: "registration_cancelled",
+          title: `Your registration for ${publishedEvent.title} was cancelled.`,
+          body: "Nothing was charged, so there is nothing to refund.",
+          eventId,
+          registrationId: heldRegistration.id,
+        },
+        tx,
+      );
+      expect(notifications.dispatch).toHaveBeenCalledWith([result]);
+      expect(notifications.notify.mock.invocationCallOrder[0]).toBeLessThan(
+        notifications.dispatch.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("says a refund is on its way when the cancel owes one", async () => {
+      const { service, repo, paymentRefunds, notifications } = setupHolder();
+      repo.findPaymentsEndedByTicketCancel.mockResolvedValue([{ id: "p1" }]);
+      paymentRefunds.queueUserCancel.mockResolvedValue([{ id: "rf_1" }]);
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(notifications.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ body: "Your refund is on its way." }),
+        expect.anything(),
+      );
+    });
+
+    it("tells nobody when the registration was already cancelled (cancelling twice is harmless)", async () => {
+      const { service, repo, notifications } = setupRegistrationService();
+      repo.findRegistration.mockResolvedValue(cancelledRegistration);
+
+      await service.cancelMyRegistration(eventId, actor);
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody, and queues nothing, when the cancel is refused", async () => {
+      const { service, repo, notifications } = setupHolder();
+      repo.hasCheckIn.mockResolvedValue(true);
+
+      await expect(
+        service.cancelMyRegistration(eventId, actor),
+      ).rejects.toMatchObject({ code: "ALREADY_CHECKED_IN" });
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
     it("cancels the user's seats in the event's sessions too", async () => {
       const { service, repo, tx } = setupHolder();
 

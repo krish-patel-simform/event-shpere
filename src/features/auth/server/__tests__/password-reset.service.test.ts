@@ -6,6 +6,7 @@ import {
   RateLimitError,
   ServiceUnavailableError,
 } from "../../../../core/http/errors";
+import type { DbTransaction } from "../password-reset.repository";
 import {
   createPasswordResetService,
   type PasswordResetServiceDeps,
@@ -16,6 +17,7 @@ import {
 jest.mock("../password-reset.repository", () => ({}));
 jest.mock("../../../../core/auth/server/password", () => ({}));
 jest.mock("../../../email/server", () => ({}));
+jest.mock("../../../notifications/server", () => ({}));
 jest.mock("../../../../config/env", () => ({
   env: {
     AUTH_JWT_SECRET: "test-secret-that-is-at-least-32-characters",
@@ -31,6 +33,8 @@ const user = {
   role: "user" as "user" | "admin" | null,
 };
 const now = new Date("2026-10-20T10:00:00Z");
+/** What the repository hands to the in-transaction hook. */
+const fakeTx = {} as DbTransaction;
 
 const owner = {
   userId: user.id,
@@ -78,7 +82,23 @@ function setup(
       findValidResetToken: jest
         .fn()
         .mockResolvedValue(results.owner === undefined ? owner : results.owner),
-      resetPassword: jest.fn().mockResolvedValue(results.resetDone ?? true),
+      // Like the real one: the in-transaction hook runs only when the reset really happened.
+      resetPassword: jest.fn(
+        async (input: {
+          inTransaction?: (tx: DbTransaction, userId: string) => Promise<void>;
+        }) => {
+          if (results.resetDone === false) return false;
+          await input.inTransaction?.(fakeTx, user.id);
+          return true;
+        },
+      ),
+    },
+    // The account's notifications (notifications feature): written with the reset, queued after.
+    notifications: {
+      notify: jest
+        .fn()
+        .mockResolvedValue({ id: "notification-1", channels: ["in_app"] }),
+      dispatch: jest.fn().mockResolvedValue(undefined),
     },
     hashPassword: jest.fn(async (plain: string) => `hashed:${plain}`),
     verifyPassword: jest.fn().mockResolvedValue(results.samePassword ?? false),
@@ -631,8 +651,81 @@ describe("passwordResetService.resetPassword", () => {
       tokenHash: hashToken(input.token),
       newPasswordHash: "hashed:NewSecret1!",
       now,
+      inTransaction: expect.any(Function),
     });
     expect(JSON.stringify(call)).not.toContain(`"${input.password}"`);
+  });
+
+  describe("the account's notification", () => {
+    it("tells the account its password was changed, in the transaction of the reset, then queues it after the commit", async () => {
+      const { deps, service } = setup();
+      const result = { id: "notification-1", channels: ["in_app", "email"] };
+      deps.notifications.notify.mockResolvedValue(result);
+
+      await service.resetPassword(input, now);
+
+      expect(deps.notifications.notify).toHaveBeenCalledTimes(1);
+      expect(deps.notifications.notify).toHaveBeenCalledWith(
+        {
+          userId: user.id,
+          type: "password_changed",
+          title: "Your password was changed.",
+          body: "If this wasn't you, reset your password again and contact support.",
+        },
+        fakeTx,
+      );
+      expect(deps.notifications.dispatch).toHaveBeenCalledWith([result]);
+      expect(
+        deps.notifications.notify.mock.invocationCallOrder[0],
+      ).toBeLessThan(deps.notifications.dispatch.mock.invocationCallOrder[0]);
+    });
+
+    it("is for the account whose link it was (the one the repository names), never from the request", async () => {
+      const { deps, service } = setup();
+
+      await service.resetPassword(input, now);
+
+      expect(deps.notifications.notify.mock.calls[0][0].userId).toBe(user.id);
+      expect(
+        JSON.stringify(deps.notifications.notify.mock.calls),
+      ).not.toContain(input.password);
+    });
+
+    it("tells nobody, and queues nothing, when the link was used up before the save", async () => {
+      const { deps, service } = setup({ resetDone: false });
+
+      await expect(service.resetPassword(input, now)).rejects.toMatchObject({
+        status: 400,
+      });
+
+      expect(deps.notifications.notify).not.toHaveBeenCalled();
+      expect(deps.notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the link is bad or the password is the same", async () => {
+      const bad = setup({ owner: null });
+      await expect(bad.service.resetPassword(input, now)).rejects.toBeDefined();
+      const same = setup({ samePassword: true });
+      await expect(
+        same.service.resetPassword(input, now),
+      ).rejects.toBeDefined();
+
+      expect(bad.deps.notifications.notify).not.toHaveBeenCalled();
+      expect(same.deps.notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("queues nothing when the reset itself fails (the notification rolled back with it)", async () => {
+      const { deps, service } = setup();
+      deps.passwordResetRepository.resetPassword.mockRejectedValue(
+        new Error("database down"),
+      );
+
+      await expect(service.resetPassword(input, now)).rejects.toThrow(
+        "database down",
+      );
+
+      expect(deps.notifications.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   it("skips the same-password check for an account that has no password yet", async () => {

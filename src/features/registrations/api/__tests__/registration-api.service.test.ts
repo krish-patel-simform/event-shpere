@@ -15,6 +15,7 @@ import {
 import {
   myRegistrationResponseSchema,
   myTicketListResponseSchema,
+  myTicketSchema,
   registrationResponseSchema,
   sessionBookingResponseSchema,
 } from "../../schemas/registrations.schemas";
@@ -186,6 +187,26 @@ describe("registrationApiService: check-ins", () => {
       }),
     ).toThrow();
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("registrationApiService: one ticket", () => {
+  it("getMyTicket GETs /me/registrations/[eventId] and parses ONE ticket", () => {
+    void registrationApiService.getMyTicket(eventId);
+
+    expect(request).toHaveBeenCalledWith(
+      { method: "GET", url: `/me/registrations/${eventId}` },
+      myTicketSchema,
+    );
+  });
+
+  it("encodes the event id so it can never change the path", () => {
+    void registrationApiService.getMyTicket("../x?y=1");
+
+    expect(request).toHaveBeenCalledWith(
+      { method: "GET", url: "/me/registrations/..%2Fx%3Fy%3D1" },
+      myTicketSchema,
+    );
   });
 });
 

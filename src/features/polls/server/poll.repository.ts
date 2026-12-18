@@ -545,13 +545,40 @@ export const pollRepository = {
     pollId: string,
     at: Date,
     closedAt: Date | null,
+    /**
+     * Runs INSIDE the transaction, only when THIS call opened the poll, with the people who hold a
+     * seat in the poll's session. The service uses it to tell them the poll is open: the
+     * notifications are saved or rolled back together with the opening.
+     */
+    onOpened?: (
+      tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+      result: { seatHolderUserIds: string[] },
+    ) => Promise<void>,
   ): Promise<boolean> {
-    const rows = await db
-      .update(pollsTable)
-      .set({ status: "open", openedAt: at, closedAt, updatedAt: at })
-      .where(and(eq(pollsTable.id, pollId), eq(pollsTable.status, "draft")))
-      .returning({ id: pollsTable.id });
-    return rows.length > 0;
+    return db.transaction(async (tx) => {
+      const rows = await tx
+        .update(pollsTable)
+        .set({ status: "open", openedAt: at, closedAt, updatedAt: at })
+        .where(and(eq(pollsTable.id, pollId), eq(pollsTable.status, "draft")))
+        .returning({ id: pollsTable.id, sessionId: pollsTable.sessionId });
+      const opened = rows[0];
+      if (!opened) return false;
+      if (onOpened) {
+        const seats = await tx
+          .select({ userId: sessionRegistrationsTable.userId })
+          .from(sessionRegistrationsTable)
+          .where(
+            and(
+              eq(sessionRegistrationsTable.sessionId, opened.sessionId),
+              eq(sessionRegistrationsTable.status, "registered"),
+            ),
+          );
+        await onOpened(tx, {
+          seatHolderUserIds: seats.map((seat) => seat.userId),
+        });
+      }
+      return true;
+    });
   },
 
   /**

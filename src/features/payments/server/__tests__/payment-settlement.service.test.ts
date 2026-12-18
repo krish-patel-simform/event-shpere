@@ -14,6 +14,7 @@ jest.mock("../event-seats.repository", () => ({}));
 jest.mock("../payment-refund.repository", () => ({}));
 jest.mock("../stripe-payment.gateway", () => ({}));
 jest.mock("../stripe-webhook-event.repository", () => ({}));
+jest.mock("../../../notifications/server", () => ({}));
 
 const NOW = new Date("2026-11-26T10:00:00.000Z");
 const MINUTE = 60 * 1000;
@@ -22,10 +23,12 @@ const tx = {} as DbTransaction;
 const PAYMENT_ID = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
 const REGISTRATION_ID = "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f";
 const EVENT_ID = "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10";
+const USER_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
 
 const payment = (overrides: Partial<Payment> = {}): Payment =>
   ({
     id: PAYMENT_ID,
+    userId: USER_ID,
     eventRegistrationId: REGISTRATION_ID,
     itemAmount: 150_000,
     platformFeeAmount: 5_000,
@@ -63,6 +66,7 @@ function setup() {
       .mockResolvedValue({ payment: payment(), eventId: EVENT_ID }),
     lockEvent: jest.fn().mockResolvedValue({
       id: EVENT_ID,
+      title: "Cloud Native Day",
       status: "published",
       endAt: new Date(NOW.getTime() + 24 * 60 * MINUTE),
       capacity: 100,
@@ -92,6 +96,13 @@ function setup() {
     queueFullRefund: jest.fn().mockResolvedValue([{ id: "rf_1" }]),
     sendRefunds: jest.fn().mockResolvedValue(undefined),
   };
+  // The buyer's notification (notifications feature), written with the ticket.
+  const notifications = {
+    notify: jest
+      .fn()
+      .mockResolvedValue({ id: "notification-1", channels: ["in_app"] }),
+    dispatch: jest.fn().mockResolvedValue(undefined),
+  };
   const service = createPaymentSettlementService({
     checkoutRepository,
     seats,
@@ -99,6 +110,7 @@ function setup() {
     refunds,
     webhookEventRepository,
     gateway,
+    notifications,
     now: () => NOW,
   } as unknown as PaymentSettlementDeps);
   return {
@@ -109,6 +121,7 @@ function setup() {
     refunds,
     webhookEventRepository,
     gateway,
+    notifications,
   };
 }
 
@@ -121,6 +134,7 @@ const webhook = {
 
 beforeEach(() => {
   jest.spyOn(console, "error").mockImplementation(() => undefined);
+  jest.spyOn(console, "info").mockImplementation(() => undefined);
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -181,6 +195,186 @@ describe("settleSucceeded from a sync (our own question to Stripe)", () => {
     expect(checkoutRepository.markSucceeded).not.toHaveBeenCalled();
     expect(checkoutRepository.registerAfterPayment).not.toHaveBeenCalled();
     expect(gateway.refundFullPayment).not.toHaveBeenCalled();
+  });
+
+  describe("the buyer's notification", () => {
+    it("tells the buyer their ticket is confirmed, in the same transaction as the ticket", async () => {
+      const { service, checkoutRepository, notifications } = setup();
+
+      await service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: webhook,
+      });
+
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        {
+          userId: USER_ID,
+          type: "registration_confirmed",
+          title: "You're registered for Cloud Native Day.",
+          body: "Your payment went through and your ticket is ready in My tickets.",
+          eventId: EVENT_ID,
+          registrationId: REGISTRATION_ID,
+          paymentId: PAYMENT_ID,
+        },
+        tx,
+      );
+      // After the ticket was written, so it never says "registered" about a ticket that failed.
+      expect(
+        checkoutRepository.registerAfterPayment.mock.invocationCallOrder[0],
+      ).toBeLessThan(notifications.notify.mock.invocationCallOrder[0]);
+    });
+
+    it("queues the notification's jobs only AFTER the transaction committed", async () => {
+      const { service, checkoutRepository, notifications } = setup();
+      const result = { id: "notification-1", channels: ["in_app", "push"] };
+      notifications.notify.mockResolvedValue(result);
+
+      await service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: webhook,
+      });
+
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith([result]);
+      // The transaction callback has returned (the commit) before the jobs are added.
+      await checkoutRepository.transaction.mock.results[0].value;
+      expect(notifications.notify.mock.invocationCallOrder[0]).toBeLessThan(
+        notifications.dispatch.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("queues nothing when the transaction fails: the ticket and the notification were rolled back", async () => {
+      const { service, checkoutRepository, notifications } = setup();
+      checkoutRepository.registerAfterPayment.mockRejectedValue(
+        new Error("database down"),
+      );
+
+      await expect(
+        service.settleSucceeded({
+          intent,
+          paymentId: PAYMENT_ID,
+          source: webhook,
+        }),
+      ).rejects.toThrow("database down");
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("queues nothing for a repeat that finds the ticket already there", async () => {
+      const { service, checkoutRepository, notifications } = setup();
+      checkoutRepository.lockById.mockResolvedValue(
+        payment({ status: "succeeded", paidAt: NOW }),
+      );
+      checkoutRepository.findRegistrationStatus.mockResolvedValue("registered");
+
+      await service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: webhook,
+      });
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("does the same when our own sync (not the webhook) finds the payment", async () => {
+      const { service, notifications } = setup();
+
+      await service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: sync,
+      });
+
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not notify again when a delivery finds the ticket already there", async () => {
+      const { service, checkoutRepository, notifications } = setup();
+      checkoutRepository.lockById.mockResolvedValue(
+        payment({ status: "succeeded", paidAt: NOW }),
+      );
+      checkoutRepository.findRegistrationStatus.mockResolvedValue("registered");
+
+      await service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: webhook,
+      });
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("does not tell a delivery Stripe already sent (the event id was seen)", async () => {
+      const { service, webhookEventRepository, notifications } = setup();
+      webhookEventRepository.recordInTransaction.mockResolvedValue(false);
+
+      await expect(
+        service.settleSucceeded({
+          intent,
+          paymentId: PAYMENT_ID,
+          source: webhook,
+        }),
+      ).resolves.toBe("duplicate");
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("does not say 'registered' when the money goes back because the seat is gone", async () => {
+      const { service, checkoutRepository, seats, notifications } = setup();
+      checkoutRepository.lockById.mockResolvedValue(
+        payment({ expiresAt: new Date(NOW.getTime() - MINUTE) }),
+      );
+      seats.countSeatsTaken.mockResolvedValue(100);
+
+      await service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: sync,
+      });
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("does not say 'registered' for a duplicate payment (the ticket was already there)", async () => {
+      const { service, checkoutRepository, notifications } = setup();
+      checkoutRepository.findRegistrationStatus.mockResolvedValue("registered");
+
+      await service.settleSucceeded({
+        intent,
+        paymentId: PAYMENT_ID,
+        source: sync,
+      });
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("does not say 'registered' for an amount that does not match", async () => {
+      const { service, notifications } = setup();
+
+      await service.settleSucceeded({
+        intent: { ...intent, amountReceived: 1 },
+        paymentId: PAYMENT_ID,
+        source: sync,
+      });
+
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it("rolls the ticket back with it when the notification cannot be written", async () => {
+      const { service, notifications } = setup();
+      notifications.notify.mockRejectedValue(new Error("database down"));
+
+      await expect(
+        service.settleSucceeded({
+          intent,
+          paymentId: PAYMENT_ID,
+          source: webhook,
+        }),
+      ).rejects.toThrow("database down");
+    });
   });
 
   it("ignores a payment it has no row for", async () => {
@@ -373,7 +567,6 @@ describe("settleSucceeded for a SESSION SEAT", () => {
       kind: "session_seat",
       eventRegistrationId: null,
       sessionRegistrationId: SEAT_ID,
-      userId: "user-1",
       itemAmount: 49_900,
       platformFeeAmount: 5_000,
       totalAmount: 54_900,
@@ -445,6 +638,14 @@ describe("settleSucceeded for a SESSION SEAT", () => {
       paymentId: PAYMENT_ID,
       source: sync,
     });
+
+  it("writes no notification for a session seat: it is not a situation of the matrix", async () => {
+    const { service, notifications } = setupSeat();
+
+    await settle(service);
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+  });
 
   it("books the seat after the verified payment: the SESSION registration, not the event one", async () => {
     const { service, checkoutRepository, gateway } = setupSeat();

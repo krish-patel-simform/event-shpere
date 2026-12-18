@@ -462,9 +462,10 @@ describe("Checkout: what the server says", () => {
     expect(
       screen.getByText("Paid $1,550. Your ticket is ready."),
     ).toBeInTheDocument();
+    // The page of THIS ticket (the event's id under My tickets), not the list.
     expect(screen.getByRole("link", { name: "View ticket" })).toHaveAttribute(
       "href",
-      TICKETS_HREF,
+      `${TICKETS_HREF}/00000000-0000-4000-8000-0000000000e1`,
     );
     expect(screen.getByRole("link", { name: "Back to event" })).toHaveAttribute(
       "href",

@@ -56,6 +56,136 @@ describe("eventService.cancelEvent", () => {
     expect(dto).not.toHaveProperty("cancelledAt");
   });
 
+  describe("the attendees' notifications", () => {
+    const ATTENDEES = [
+      "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+    ];
+    const tx = { marker: "transaction" };
+
+    /** The repository runs the hook inside its transaction, with the people it cancelled. */
+    function cancelling(
+      repo: ReturnType<typeof setup>["repo"],
+      attendeeUserIds: string[],
+    ) {
+      repo.cancelEvent.mockImplementation(
+        async (
+          _id: string,
+          _at: Date,
+          onCancelled?: (
+            tx: unknown,
+            result: { attendeeUserIds: string[] },
+          ) => Promise<void>,
+        ) => {
+          await onCancelled?.(tx, { attendeeUserIds });
+          return { ...published, status: "cancelled" };
+        },
+      );
+    }
+
+    it("tells everyone who held a ticket, in the cancel's own transaction", async () => {
+      const { service, repo, notifications } = setup();
+      cancelling(repo, ATTENDEES);
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyMany).toHaveBeenCalledWith(
+        {
+          userIds: ATTENDEES,
+          type: "event_cancelled",
+          title: `${published.title} was cancelled.`,
+          body: "The organizer cancelled this event. If you paid, your refund is on its way.",
+          eventId,
+        },
+        tx,
+      );
+    });
+
+    it("writes the refunds and the messages in the same transaction, refunds first", async () => {
+      const { service, repo, refunds, notifications } = setup();
+      cancelling(repo, ATTENDEES);
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(
+        refunds.queueOrganizerCancelForEvent.mock.invocationCallOrder[0],
+      ).toBeLessThan(notifications.notifyMany.mock.invocationCallOrder[0]);
+    });
+
+    it("queues the messages' jobs only AFTER the cancel committed, and before the refunds go out", async () => {
+      const { service, repo, refunds, notifications } = setup();
+      const notices = [{ id: "n-1", channels: ["in_app", "push", "email"] }];
+      notifications.notifyMany.mockResolvedValue(notices);
+      cancelling(repo, ATTENDEES);
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(notifications.dispatch).toHaveBeenCalledWith(notices);
+      expect(repo.cancelEvent.mock.invocationCallOrder[0]).toBeLessThan(
+        notifications.dispatch.mock.invocationCallOrder[0],
+      );
+      expect(notifications.dispatch.mock.invocationCallOrder[0]).toBeLessThan(
+        refunds.sendSomeNow.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("tells nobody when nobody held a ticket", async () => {
+      const { service, repo, notifications } = setup();
+      cancelling(repo, []);
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(notifications.notifyMany).toHaveBeenCalledWith(
+        expect.objectContaining({ userIds: [] }),
+        tx,
+      );
+      expect(notifications.dispatch).toHaveBeenCalledWith([]);
+    });
+
+    it("tells nobody, and queues nothing, when nothing was cancelled (someone else cancelled it first)", async () => {
+      const { service, repo, notifications } = setup();
+      repo.cancelEvent.mockResolvedValue(null);
+      repo.findEventRecord.mockResolvedValue({
+        ...published,
+        status: "cancelled",
+      });
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the event is already cancelled (cancelling twice is harmless)", async () => {
+      const { service, repo, notifications } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        status: "cancelled",
+      });
+
+      await service.cancelEvent(eventId, organizer);
+
+      expect(repo.cancelEvent).not.toHaveBeenCalled();
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the cancel is refused", async () => {
+      const { service, repo, notifications } = setup();
+      repo.findEventById.mockResolvedValue({
+        ...published,
+        startAt: new Date(NOW.getTime() - 1000),
+      });
+
+      await expect(
+        service.cancelEvent(eventId, organizer),
+      ).rejects.toBeInstanceOf(ConflictError);
+
+      expect(notifications.notifyMany).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the money going back", () => {
     it("owes every paid ticket and seat of the event inside the cancel's transaction", async () => {
       const { service, repo, refunds } = setup();
@@ -64,9 +194,12 @@ describe("eventService.cancelEvent", () => {
         async (
           _id: string,
           _at: Date,
-          onCancelled?: (tx: unknown) => Promise<void>,
+          onCancelled?: (
+            tx: unknown,
+            result: { attendeeUserIds: string[] },
+          ) => Promise<void>,
         ) => {
-          await onCancelled?.(tx);
+          await onCancelled?.(tx, { attendeeUserIds: [] });
           return { ...published, status: "cancelled" };
         },
       );

@@ -5,6 +5,7 @@ import "server-only";
 export {
   enqueueAccountSetupEmail,
   enqueueCmsAccessEmail,
+  enqueueNotificationEmails,
   enqueueOrganizerRejectedEmail,
 } from "./email.queue";
 // The dead letter queue: emails that failed all their attempts, for the admin to retry once.
@@ -21,6 +22,7 @@ export {
   type PasswordResetCooldownStore,
 } from "./password-reset-cooldown.store";
 export {
+  sendNotificationEmail,
   sendPasswordResetEmail,
   sendVerificationCodeEmail,
 } from "./email.service";

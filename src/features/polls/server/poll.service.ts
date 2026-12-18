@@ -9,6 +9,11 @@ import {
   ValidationError,
 } from "../../../core/http/errors";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import {
   organizerService,
   type OrganizerService,
 } from "../../organizer/server";
@@ -48,8 +53,16 @@ export type PollServiceDeps = {
   organizerVerification: Pick<OrganizerService, "assertVerifiedOrganizer">;
   /** Tells the live stream something changed; its calls never throw. */
   changeSignal: Pick<PollChangeSignal, "bumpPoll" | "bumpSession">;
+  /**
+   * The seat holders' notifications (the notifications feature): when a poll opens, everyone who
+   * may vote in it is told, written inside the transaction that opens it.
+   */
+  notifications: Pick<NotificationService, "notifyMany" | "dispatch">;
   now?: () => Date;
 };
+
+/** How much of the question the notification shows: it is a one-line message, not the poll. */
+const MAX_POLL_NOTICE_QUESTION = 200;
 
 /** The three permissions that grant one kind of action, by how far they reach. */
 type PollPermissionScope = { all: string; event: string; assigned: string };
@@ -85,7 +98,7 @@ const POLL_NOT_FOUND = "Poll not found";
  *   cancelled, or whose payment is pending, has none). Managers can always view.
  */
 export function createPollService(deps: PollServiceDeps) {
-  const { repository, changeSignal } = deps;
+  const { repository, changeSignal, notifications } = deps;
   const now = deps.now ?? (() => new Date());
 
   const hasPermission = (actor: PollActor, code: string) =>
@@ -496,9 +509,33 @@ export function createPollService(deps: PollServiceDeps) {
           },
         });
       }
-      if (!(await repository.open(pollId, openedAt, closedAt))) {
-        throw pollNotDraftError();
-      }
+      // Set inside the transaction by the call that opened the poll; queued after the commit.
+      let notices: NotifyResult[] = [];
+      const opened = await repository.open(
+        pollId,
+        openedAt,
+        closedAt,
+        async (tx, { seatHolderUserIds }) => {
+          // Tell everyone who holds a seat in the session (only they may vote), in the same
+          // transaction as the opening. Only the call that really opened it gets here: opening a
+          // poll that is no longer a draft is the 409 below.
+          notices = await notifications.notifyMany(
+            {
+              userIds: seatHolderUserIds,
+              type: "poll_opened",
+              title: "A new poll is open.",
+              body: poll.question.slice(0, MAX_POLL_NOTICE_QUESTION),
+              eventId: ctx.eventId,
+              sessionId: ctx.sessionId,
+              pollId,
+            },
+            tx,
+          );
+        },
+      );
+      if (!opened) throw pollNotDraftError();
+      // The transaction committed: only now may the notifications' jobs be queued. Never throws.
+      await notifications.dispatch(notices);
       // Attendees did not see the draft: for them the poll appears now (session counter) and
       // its own state changed (poll counter).
       await Promise.all([
@@ -638,4 +675,5 @@ export const pollService = createPollService({
   repository: pollRepository,
   organizerVerification: organizerService,
   changeSignal: pollChangeSignal,
+  notifications: notificationService,
 });

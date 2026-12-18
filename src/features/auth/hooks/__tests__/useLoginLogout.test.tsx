@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { wipePersonalData } from "@/src/core/pwa/personal-persistence";
+import { detachThisPushDevice } from "@/src/core/pwa/push-device";
 import { authApiService } from "../../api/auth-api.service";
 import { useLogin } from "../useLogin";
 import { useLogout } from "../useLogout";
@@ -10,9 +11,13 @@ import { useLogout } from "../useLogout";
 jest.mock("@/src/core/pwa/personal-persistence", () => ({
   wipePersonalData: jest.fn(async () => undefined),
 }));
+jest.mock("@/src/core/pwa/push-device", () => ({
+  detachThisPushDevice: jest.fn(async () => undefined),
+}));
 jest.mock("../../api/auth-api.service", () => ({
   authApiService: { login: jest.fn(), logout: jest.fn() },
 }));
+const detach = jest.mocked(detachThisPushDevice);
 const wipe = jest.mocked(wipePersonalData);
 const api = jest.mocked(authApiService);
 
@@ -61,6 +66,17 @@ describe("useLogout", () => {
     });
 
     expect(wipe).not.toHaveBeenCalled();
+  });
+
+  it("removes this browser's push device BEFORE ending the session (afterwards the server would answer 401)", async () => {
+    const order: string[] = [];
+    detach.mockImplementation(async () => void order.push("detach"));
+    api.logout.mockImplementation(async () => void order.push("logout"));
+    const { result } = renderHook(() => useLogout(), { wrapper });
+
+    await act(() => result.current.mutateAsync());
+
+    expect(order).toEqual(["detach", "logout"]);
   });
 });
 

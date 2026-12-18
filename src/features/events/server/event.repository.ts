@@ -873,9 +873,15 @@ export const eventRepository = {
     /**
      * Runs INSIDE the cancel's transaction once the event, its registrations and its sessions are
      * cancelled. The service uses it to owe every paid payment back (the refund rows commit with
-     * the cancel, so a cancel can never lose its refunds).
+     * the cancel, so a cancel can never lose its refunds) and to tell the attendees.
+     * `attendeeUserIds` are the people whose registration THIS cancel changed from registered to
+     * cancelled (read from the UPDATE itself, because after it nobody is "registered" any more):
+     * exactly the people who held a ticket when the event was cancelled.
      */
-    onCancelled?: (tx: DbTransaction) => Promise<void>,
+    onCancelled?: (
+      tx: DbTransaction,
+      result: { attendeeUserIds: string[] },
+    ) => Promise<void>,
   ): Promise<EventRecord | null> {
     return db.transaction(async (tx) => {
       const [event] = await tx
@@ -887,7 +893,7 @@ export const eventRepository = {
         .returning();
       if (!event) return null;
 
-      await tx
+      const cancelledRegistrations = await tx
         .update(eventRegistrationsTable)
         .set({ status: "cancelled", cancelledAt: at })
         .where(
@@ -895,7 +901,8 @@ export const eventRepository = {
             eq(eventRegistrationsTable.eventId, eventId),
             eq(eventRegistrationsTable.status, "registered"),
           ),
-        );
+        )
+        .returning({ userId: eventRegistrationsTable.userId });
 
       const open = await tx
         .select({ id: sessionsTable.id })
@@ -911,7 +918,9 @@ export const eventRepository = {
         open.map((row) => row.id),
         at,
       );
-      await onCancelled?.(tx);
+      await onCancelled?.(tx, {
+        attendeeUserIds: cancelledRegistrations.map((row) => row.userId),
+      });
 
       return event;
     });

@@ -2,294 +2,285 @@
 import "@testing-library/jest-dom";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { PermissionCode } from "@/src/core/auth/permission-catalog";
-import { useHasAnyPermission, useHasPermission } from "@/src/features/auth";
 import {
-  allNotifications,
-  coSpeakerAccepted,
   NOW,
-  personalNotifications,
-  sessionConfirmed,
+  registrationConfirmed,
+  sessionUpdated,
+  urgentAnnouncement,
 } from "../../__fixtures__/notifications";
+import { useGetNotificationList } from "../../hooks/useGetNotificationList";
+import { useGetUnreadNotificationCount } from "../../hooks/useGetUnreadNotificationCount";
+import { useMarkAllNotificationsRead } from "../../hooks/useMarkAllNotificationsRead";
+import { useMarkNotificationRead } from "../../hooks/useMarkNotificationRead";
 import type { NotificationDto } from "../../schemas/notification.schema";
 import { Notifications } from "../Notifications";
 
-// Only the permission hooks are replaced; the rest of the auth barrel is the real one.
-jest.mock("@/src/features/auth", () => ({
-  ...jest.requireActual("@/src/features/auth"),
-  useHasPermission: jest.fn(),
-  useHasAnyPermission: jest.fn(),
+jest.mock("../../hooks/useGetNotificationList");
+jest.mock("../../hooks/useGetUnreadNotificationCount");
+jest.mock("../../hooks/useMarkNotificationRead");
+jest.mock("../../hooks/useMarkAllNotificationsRead");
+// The push card has its own test; here it is only a marker that the page includes it.
+jest.mock("../PushNotificationsCard", () => ({
+  PushNotificationsCard: () => "Push card (mocked)",
 }));
-const hasPermission = jest.mocked(useHasPermission);
-const hasAnyPermission = jest.mocked(useHasAnyPermission);
 
-/** `platform`: may act on the platform (admin). `manage`: may change notification preferences. */
-function givenPermissions({
-  platform = false,
-  manage = true,
-}: { platform?: boolean; manage?: boolean } = {}) {
-  hasAnyPermission.mockReturnValue(platform);
-  hasPermission.mockImplementation(
-    (code: PermissionCode) => code === "NOTIFICATION_MANAGE" && manage,
-  );
+const getList = jest.mocked(useGetNotificationList);
+const getCount = jest.mocked(useGetUnreadNotificationCount);
+const markReadHook = jest.mocked(useMarkNotificationRead);
+const markAllHook = jest.mocked(useMarkAllNotificationsRead);
+
+const markRead = jest.fn();
+const markAll = jest.fn();
+const refetch = jest.fn();
+
+type ListState = {
+  items?: NotificationDto[];
+  total?: number;
+  pending?: boolean;
+  error?: boolean;
+};
+
+function givenList({
+  items = [],
+  total = items.length,
+  pending = false,
+  error = false,
+}: ListState = {}) {
+  getList.mockReturnValue({
+    isPending: pending,
+    isError: error,
+    data:
+      pending || error
+        ? undefined
+        : { items, meta: { page: 1, pageSize: 10, total } },
+    dataUpdatedAt: Date.parse(NOW),
+    refetch,
+  } as unknown as ReturnType<typeof useGetNotificationList>);
 }
 
-function renderPage(
-  props: { initialNotifications?: readonly NotificationDto[] } = {},
-) {
-  return render(
-    <Notifications
-      initialNotifications={allNotifications}
-      now={NOW}
-      {...props}
-    />,
-  );
+function givenUnread(count: number | undefined) {
+  getCount.mockReturnValue({
+    data: count === undefined ? undefined : { count },
+  } as unknown as ReturnType<typeof useGetUnreadNotificationCount>);
 }
-
-const items = () => screen.getAllByRole("listitem");
 
 beforeEach(() => {
-  givenPermissions({ platform: true });
+  jest.clearAllMocks();
+  givenList({ items: [registrationConfirmed, sessionUpdated], total: 2 });
+  givenUnread(1);
+  markReadHook.mockReturnValue({
+    mutate: markRead,
+    isError: false,
+  } as unknown as ReturnType<typeof useMarkNotificationRead>);
+  markAllHook.mockReturnValue({
+    mutate: markAll,
+    isError: false,
+    isPending: false,
+  } as unknown as ReturnType<typeof useMarkAllNotificationsRead>);
 });
 
-describe("Notifications list", () => {
-  it("groups by day under headings, newest first", () => {
-    renderPage();
-    const headings = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((heading) => heading.textContent);
-    expect(headings.slice(0, 4)).toEqual([
-      "Today",
-      "Yesterday",
-      "Earlier this week",
-      "Earlier",
-    ]);
+const renderPage = () => render(<Notifications now={NOW} />);
 
-    const today = screen.getByRole("region", { name: "Today" });
-    const todayItems = within(today).getAllByRole("listitem");
-    expect(todayItems).toHaveLength(2);
-    expect(todayItems[0]).toHaveTextContent("Your session was confirmed.");
-    expect(todayItems[1]).toHaveTextContent("New organizer application.");
-  });
-
-  it("shows how long ago each came", () => {
+describe("Notifications states", () => {
+  it("shows the skeleton while the first page loads, with no rows", () => {
+    givenList({ pending: true });
     renderPage();
-    // Two notifications came 2 hours ago (10:00 and 09:30 are both "2 hours" before 12:00).
-    expect(screen.getAllByText("2 hours ago")).toHaveLength(2);
-    expect(screen.getByText("Yesterday at 16:20")).toBeInTheDocument();
-    expect(screen.getByText("14 Oct 2026 at 09:12")).toBeInTheDocument();
-  });
 
-  it("marks unread ones with the word Unread, not colour alone", () => {
-    renderPage();
-    const unreadItems = items().filter((item) =>
-      within(item).queryByText("Unread"),
-    );
-    expect(unreadItems).toHaveLength(2);
-    expect(screen.getByText("2 unread notifications")).toBeInTheDocument();
-  });
-
-  it("links to what a notification is about", () => {
-    renderPage();
     expect(
-      screen.getByRole("link", { name: "Review application" }),
-    ).toHaveAttribute("href", "/admin/organizers");
-  });
-});
-
-describe("filters", () => {
-  it("has All and Unread tabs, an unread count, and the topics present", () => {
-    renderPage();
-    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual([
-      "All",
-      "Unread2",
-      "Sessions",
-      "Approvals",
-      "Users",
-      "System",
-    ]);
-    expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+      screen.getByRole("status", { name: "Loading notifications" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
-  it("Unread shows only the unread notifications", async () => {
-    const user = userEvent.setup();
+  it("shows an error with a way to try again", async () => {
+    givenList({ error: true });
     renderPage();
-    await user.click(screen.getByRole("tab", { name: /Unread/ }));
-    expect(items()).toHaveLength(2);
-    expect(screen.queryByText("Vikram Mehta")).not.toBeInTheDocument();
-  });
 
-  it("a topic shows only that category", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(screen.getByRole("tab", { name: "Sessions" }));
-    expect(items()).toHaveLength(2);
-    expect(screen.getByText("Vikram Mehta")).toBeInTheDocument();
     expect(
-      screen.queryByText("New organizer application."),
-    ).not.toBeInTheDocument();
+      screen.getByText("We couldn't load your notifications"),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it("moves between tabs with the arrow keys", async () => {
-    const user = userEvent.setup();
+  it("says there is nothing yet when the person has no notifications", () => {
+    givenList({ items: [] });
     renderPage();
-    screen.getByRole("tab", { name: "All" }).focus();
-    await user.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: /Unread/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-});
 
-describe("marking as read", () => {
-  it("marks one notification as read", async () => {
-    const user = userEvent.setup();
+    expect(screen.getByText("No notifications yet")).toBeInTheDocument();
+  });
+
+  it("says they are caught up on the Unread tab with nothing unread", async () => {
     renderPage();
-    await user.click(
-      screen.getByRole("button", {
-        name: "Mark as read: Your session was confirmed.",
-      }),
-    );
-    expect(
-      screen.queryByRole("button", {
-        name: "Mark as read: Your session was confirmed.",
-      }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("1 unread notification")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Unread/ })).toHaveTextContent("1");
-  });
+    givenList({ items: [] });
 
-  it("a read notification has no Mark as read button", () => {
-    renderPage({ initialNotifications: [coSpeakerAccepted] });
-    expect(
-      screen.queryByRole("button", { name: /Mark as read/ }),
-    ).not.toBeInTheDocument();
-  });
+    await userEvent.click(screen.getByRole("tab", { name: /Unread/ }));
 
-  it("marks everything as read, then disables the button", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    const markAll = screen.getByRole("button", { name: "Mark all as read" });
-    expect(markAll).toBeEnabled();
-    await user.click(markAll);
-    expect(
-      within(screen.getByRole("tabpanel")).queryByText("Unread"),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("You're all caught up.")).toBeInTheDocument();
-    expect(markAll).toBeDisabled();
-  });
-
-  it("an item read in the Unread tab leaves that tab", async () => {
-    const user = userEvent.setup();
-    renderPage({ initialNotifications: [sessionConfirmed, coSpeakerAccepted] });
-    await user.click(screen.getByRole("tab", { name: /Unread/ }));
-    await user.click(screen.getByRole("button", { name: /Mark as read/ }));
     expect(screen.getByText("You're all caught up")).toBeInTheDocument();
   });
 });
 
-describe("empty and other states", () => {
-  it("shows an empty state when there are no notifications", () => {
-    renderPage({ initialNotifications: [] });
-    expect(screen.getByText("No notifications yet")).toBeInTheDocument();
-    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+describe("Notifications list", () => {
+  it("lists the notifications with their title, body and link", () => {
+    renderPage();
+
     expect(
-      screen.getByRole("button", { name: "Mark all as read" }),
-    ).toBeDisabled();
+      screen.getByText("You're registered for Cloud Native Day."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View ticket" })).toHaveAttribute(
+      "href",
+      "/my-tickets/8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10",
+    );
+    expect(screen.getByRole("link", { name: "View agenda" })).toHaveAttribute(
+      "href",
+      "/my-agenda",
+    );
   });
 
-  it("shows a different empty state in Unread when all are read", async () => {
-    const user = userEvent.setup();
-    renderPage({ initialNotifications: [coSpeakerAccepted] });
-    await user.click(screen.getByRole("tab", { name: /Unread/ }));
-    expect(
-      screen.getByText("There are no unread notifications."),
-    ).toBeInTheDocument();
+  it("marks an unread one with the word Unread, not only a colour", () => {
+    renderPage();
+
+    const unreadRow = screen
+      .getByText("You're registered for Cloud Native Day.")
+      .closest("li") as HTMLElement;
+    expect(within(unreadRow).getByText("Unread")).toBeInTheDocument();
+    const readRow = screen
+      .getByText("A session moved to Hall B.")
+      .closest("li") as HTMLElement;
+    expect(within(readRow).queryByText("Unread")).not.toBeInTheDocument();
   });
 
-  it("shows a loading skeleton", () => {
-    render(<Notifications status="loading" />);
-    expect(
-      screen.getByRole("status", { name: "Loading notifications" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Mark all as read" }),
-    ).not.toBeInTheDocument();
+  it("flags an urgent announcement", () => {
+    givenList({ items: [urgentAnnouncement] });
+    renderPage();
+
+    expect(screen.getByText("Urgent")).toBeInTheDocument();
   });
 
-  it("shows an error with Try again", async () => {
-    const user = userEvent.setup();
-    const onRetry = jest.fn();
-    render(<Notifications status="error" onRetry={onRetry} />);
-    expect(
-      screen.getByText("We couldn't load your notifications"),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+  it("says how many are unread, from the count and not from the page", () => {
+    givenUnread(7);
+    renderPage();
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "7 unread notifications",
+    );
+  });
+
+  it("says all caught up when none is unread", () => {
+    givenUnread(0);
+    renderPage();
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You're all caught up.",
+    );
   });
 });
 
-describe("permissions", () => {
-  it("hides platform-wide notifications and topics without platform rights", () => {
-    givenPermissions({ platform: false });
+describe("Notifications actions", () => {
+  it("marks one notification read by its id", async () => {
     renderPage();
-    expect(
-      screen.queryByText("New organizer application."),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Dev Verma was suspended"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("tab", { name: "Approvals" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("tab", { name: "Users" }),
-    ).not.toBeInTheDocument();
-    expect(items()).toHaveLength(personalNotifications.length);
-    // Only the personal unread one counts.
-    expect(screen.getByText("1 unread notification")).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Mark as read: You're registered for Cloud Native Day.",
+      }),
+    );
+
+    expect(markRead).toHaveBeenCalledWith(registrationConfirmed.id);
   });
 
-  it("shows platform-wide notifications and topics with platform rights", () => {
+  it("marks everything read", async () => {
     renderPage();
-    expect(screen.getByText("New organizer application.")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Approvals" })).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Mark all as read/ }),
+    );
+
+    expect(markAll).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the preferences, marked as not available yet, with NOTIFICATION_MANAGE", () => {
+  it("turns Mark all as read off when nothing is unread", () => {
+    givenUnread(0);
     renderPage();
-    const card = screen.getByRole("region", { name: "Delivery preferences" });
-    expect(within(card).getByText("Not available yet")).toBeInTheDocument();
+
     expect(
-      within(card).getByRole("button", { name: "Save preferences" }),
+      screen.getByRole("button", { name: /Mark all as read/ }),
     ).toBeDisabled();
-    expect(
-      within(card).getByRole("group", { name: "A new organizer applies" }),
-    ).toBeInTheDocument();
   });
 
-  it("leaves the platform preferences out without platform rights", () => {
-    givenPermissions({ platform: false });
+  it("says so when a change could not be saved", () => {
+    markReadHook.mockReturnValue({
+      mutate: markRead,
+      isError: true,
+    } as unknown as ReturnType<typeof useMarkNotificationRead>);
     renderPage();
-    const card = screen.getByRole("region", { name: "Delivery preferences" });
+
     expect(
-      within(card).getByRole("group", { name: "Session status changes" }),
+      screen.getByText("We couldn't update your notifications"),
     ).toBeInTheDocument();
-    expect(
-      within(card).queryByRole("group", { name: "A new organizer applies" }),
-    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Notifications tabs and pages", () => {
+  it("asks for the first page of everything at the start", () => {
+    renderPage();
+
+    expect(getList).toHaveBeenLastCalledWith({
+      filter: "all",
+      page: 1,
+      pageSize: 10,
+    });
   });
 
-  it("hides the preferences without NOTIFICATION_MANAGE", () => {
-    givenPermissions({ platform: true, manage: false });
+  it("has a tab per type of notification, and no separate categories", () => {
     renderPage();
+
     expect(
-      screen.queryByRole("region", { name: "Delivery preferences" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("tab", { name: "Announcement" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Poll opened" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(2 + 11);
+  });
+
+  it("asks for another tab, back on page 1", async () => {
+    renderPage();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Announcement" }));
+
+    expect(getList).toHaveBeenLastCalledWith({
+      filter: "announcement",
+      page: 1,
+      pageSize: 10,
+    });
+  });
+
+  it("asks for the next page, and starts again at page 1 when the page size changes", async () => {
+    givenList({ items: [registrationConfirmed], total: 30 });
+    renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: /Next/ }));
+    expect(getList).toHaveBeenLastCalledWith({
+      filter: "all",
+      page: 2,
+      pageSize: 10,
+    });
+
+    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "25");
+    expect(getList).toHaveBeenLastCalledWith({
+      filter: "all",
+      page: 1,
+      pageSize: 25,
+    });
+  });
+});
+
+describe("Notifications push card", () => {
+  it("shows the push card, and no delivery preferences card (it is not built)", () => {
+    renderPage();
+
+    expect(screen.getByText("Push card (mocked)")).toBeInTheDocument();
+    expect(screen.queryByText("Delivery preferences")).not.toBeInTheDocument();
   });
 });

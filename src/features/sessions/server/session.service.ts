@@ -28,6 +28,11 @@ import {
   type EventRef,
 } from "../../events/server";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import {
   paymentRefundService,
   type PaymentRefundService,
 } from "../../payments/server";
@@ -107,6 +112,12 @@ export type SessionServiceDeps = {
     PaymentRefundService,
     "queueOrganizerCancelForSession" | "sendSomeNow"
   >;
+  /**
+   * The seat holders' notifications (the notifications feature): people who booked a seat in a
+   * session are told when its time or hall changes or it is cancelled, written inside the
+   * transaction of that change.
+   */
+  notifications: Pick<NotificationService, "notifyMany" | "dispatch">;
   /** The current time; injected in tests. */
   now?: () => Date;
 };
@@ -150,6 +161,7 @@ function toStrapiUpdate(
 export function createSessionService(deps: SessionServiceDeps) {
   const repo = deps.sessionRepository;
   const refunds = deps.refunds;
+  const notifications = deps.notifications;
   const now = deps.now ?? (() => new Date());
 
   /** The empty (published) Session Detail in Strapi. Any failure → 503, nothing saved. */
@@ -609,9 +621,39 @@ export function createSessionService(deps: SessionServiceDeps) {
       if (body.endAt !== undefined) patch.endAt = body.endAt;
       if (body.price !== undefined) patch.price = body.price;
 
+      // Only a changed time or hall is worth a message (a new title or price is not). Set inside
+      // the transaction, queued after it.
+      let notices: NotifyResult[] = [];
+      const whatChanged =
+        timeChanged && hallChanged
+          ? "Its time and hall have changed."
+          : timeChanged
+            ? "Its time has changed."
+            : hallChanged
+              ? "Its hall has changed."
+              : null;
+
       let updated: Awaited<ReturnType<typeof repo.updateSession>>;
       try {
-        updated = await repo.updateSession(session.id, patch);
+        updated = await repo.updateSession(
+          session.id,
+          patch,
+          whatChanged
+            ? async (tx, { seatHolderUserIds }) => {
+                notices = await notifications.notifyMany(
+                  {
+                    userIds: seatHolderUserIds,
+                    type: "session_updated",
+                    title: `${body.title ?? session.title} has changed.`,
+                    body: `${whatChanged} Check your agenda for the new details.`,
+                    eventId,
+                    sessionId: session.id,
+                  },
+                  tx,
+                );
+              }
+            : undefined,
+        );
       } catch (error) {
         // Two saves for one hall at the same moment: the database let one in, refused this one.
         if (merged.hallId && isHallClashError(error)) {
@@ -620,6 +662,8 @@ export function createSessionService(deps: SessionServiceDeps) {
         throw error;
       }
       if (!updated) throw new NotFoundError("Session not found");
+      // The transaction committed: only now may the notifications' jobs be queued. Never throws.
+      await notifications.dispatch(notices);
       return toSessionDto(updated);
     },
 
@@ -719,12 +763,31 @@ export function createSessionService(deps: SessionServiceDeps) {
       // Every paid seat of the session is owed back IN FULL (price and platform fee): the refund
       // rows commit with the cancel. Stripe is called after the commit (a first few now, the rest
       // by the refund job).
-      const cancelled = await repo.cancelSession(session.id, now(), (tx) =>
-        refunds
-          .queueOrganizerCancelForSession(tx, session.id)
-          .then(() => undefined),
+      // Set inside the transaction: one notification per person who held a seat.
+      let notices: NotifyResult[] = [];
+      const cancelled = await repo.cancelSession(
+        session.id,
+        now(),
+        async (tx, { seatHolderUserIds }) => {
+          await refunds.queueOrganizerCancelForSession(tx, session.id);
+          // Tell everyone who held a seat, in the same transaction. Only the call that really
+          // cancelled the session gets here (a second cancel answers early above).
+          notices = await notifications.notifyMany(
+            {
+              userIds: seatHolderUserIds,
+              type: "session_cancelled",
+              title: `${session.title} was cancelled.`,
+              body: "The organizer cancelled this session. If you paid for a seat, your refund is on its way.",
+              eventId,
+              sessionId: session.id,
+            },
+            tx,
+          );
+        },
       );
       if (cancelled) {
+        // The transaction committed: only now may the notifications' jobs be queued. Never throws.
+        await notifications.dispatch(notices);
         await refunds.sendSomeNow();
         return toSessionDto(cancelled);
       }
@@ -831,4 +894,5 @@ export const sessionService = createSessionService({
   strapiClient: strapiSessionClient,
   mediaClient: strapiMediaClient,
   refunds: paymentRefundService,
+  notifications: notificationService,
 });

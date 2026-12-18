@@ -1,5 +1,6 @@
 import {
   Bell,
+  BellRing,
   Building2,
   CalendarCheck,
   CalendarClock,
@@ -71,6 +72,7 @@ export const ADMIN_ROUTES = {
   users: USER_ROUTES.list,
   venues: VENUE_ROUTES.list,
   emailFailures: EMAIL_ROUTES.failures,
+  notificationFailures: NOTIFICATION_ROUTES.failures,
   platformFee: PAYMENT_ROUTES.platformFee,
   payoutAccounts: PAYMENT_ROUTES.payoutAccounts,
 } as const;
@@ -250,6 +252,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: ADMIN_ROUTES.emailFailures,
         icon: MailWarning,
         access: "EMAIL_FAILURE_MANAGE",
+      },
+      {
+        // In-app and push notifications that failed every attempt: retry or discard.
+        label: "Notification failures",
+        href: ADMIN_ROUTES.notificationFailures,
+        icon: BellRing,
+        access: "NOTIFICATION_FAILURE_MANAGE",
       },
     ],
   },

@@ -27,6 +27,12 @@ import {
   isSavableResponse,
   type CachePolicy,
 } from "../src/core/pwa/sw-routes";
+import {
+  clickTargetPath,
+  GENERIC_PUSH_PAYLOAD,
+  parsePushPayload,
+  pushNotificationOptions,
+} from "../src/core/pwa/push-payload";
 import { refreshSavedPages } from "../src/core/pwa/refresh-saved-pages";
 import { warmUpPublicLists } from "../src/core/pwa/warm-up";
 
@@ -171,4 +177,57 @@ self.addEventListener("install", (event) => {
 // files (see refresh-saved-pages.ts). On the first install nothing is saved, so this does nothing.
 self.addEventListener("activate", (event) => {
   event.waitUntil(refreshSavedPages());
+});
+
+// ---- Web Push (notifications when no tab is open) -----------------------------------------------
+// The server sends an encrypted message through the browser's push service; the browser wakes this
+// worker with it. What to show and where a click goes is decided in push-payload.ts (checked and
+// unit-tested); the worker only connects it to the two events.
+
+/** The message of a push event, or null when there is none or it is not JSON. */
+function readPushMessage(event: PushEvent): unknown {
+  try {
+    return event.data ? event.data.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+self.addEventListener("push", (event) => {
+  // Always shows something: a message that cannot be read shows the generic notice (browsers
+  // expect a visible notification for every push).
+  const payload =
+    parsePushPayload(readPushMessage(event)) ?? GENERIC_PUSH_PAYLOAD;
+  const { title, options } = pushNotificationOptions(
+    payload,
+    self.location.origin,
+  );
+  // waitUntil keeps the worker alive until the notification is on screen.
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+/**
+ * Brings the person to `path`: a window that is already on that page is focused; otherwise a NEW
+ * window opens. An open tab is never navigated away from what it shows (it could be a checkout or a
+ * half-filled form).
+ */
+async function openOrFocusPage(path: string): Promise<void> {
+  const target = new URL(path, self.location.origin).href;
+  const windows = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  const open = windows.find((client) => client.url === target);
+  if (open) {
+    await open.focus();
+    return;
+  }
+  await self.clients.openWindow(target);
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  // The link was checked when the notification was made; it is checked once more before opening.
+  const path = clickTargetPath(event.notification.data, self.location.origin);
+  event.waitUntil(openOrFocusPage(path));
 });

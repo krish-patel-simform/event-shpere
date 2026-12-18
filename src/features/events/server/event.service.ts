@@ -34,6 +34,11 @@ import {
   type OrganizerService,
 } from "../../organizer/server";
 import {
+  notificationService,
+  type NotificationService,
+  type NotifyResult,
+} from "../../notifications/server";
+import {
   eventSeatsRepository,
   paymentRefundService,
   type EventSeatsRepository,
@@ -151,6 +156,11 @@ export type EventServiceDeps = {
     PaymentRefundService,
     "queueOrganizerCancelForEvent" | "sendSomeNow"
   >;
+  /**
+   * The attendees' notifications (the notifications feature): everyone who held a ticket when the
+   * event was cancelled is told, written inside the cancel's transaction.
+   */
+  notifications: Pick<NotificationService, "notifyMany" | "dispatch">;
   /** Redis counter that caps how many events one organizer creates per day. */
   assertUnderDailyLimit: AssertUnderDailyLimit;
   /** The current time; injected in tests. */
@@ -266,6 +276,7 @@ function assertRegistrationWindow(
 export function createEventService(deps: EventServiceDeps) {
   const repo = deps.eventRepository;
   const refunds = deps.refunds;
+  const notifications = deps.notifications;
   const now = deps.now ?? (() => new Date());
   const access = createEventAccess(deps);
 
@@ -973,10 +984,31 @@ export function createEventService(deps: EventServiceDeps) {
       // Every paid ticket and every paid session seat of the event is owed back IN FULL (price and
       // platform fee): the refund rows commit with the cancel. Stripe is called after the commit:
       // a first few now, the rest by the refund job (a big event must not be answered slowly).
-      const cancelled = await repo.cancelEvent(eventId, at, (tx) =>
-        refunds.queueOrganizerCancelForEvent(tx, eventId).then(() => undefined),
+      // Set inside the transaction: one notification per person who held a ticket.
+      let notices: NotifyResult[] = [];
+      const cancelled = await repo.cancelEvent(
+        eventId,
+        at,
+        async (tx, { attendeeUserIds }) => {
+          await refunds.queueOrganizerCancelForEvent(tx, eventId);
+          // Tell everyone who held a ticket, in the same transaction: no cancel without its
+          // messages, and the other way round. Only the call that really cancelled the event gets
+          // here (a second cancel answers early above), so the attendees are told once.
+          notices = await notifications.notifyMany(
+            {
+              userIds: attendeeUserIds,
+              type: "event_cancelled",
+              title: `${current.title} was cancelled.`,
+              body: "The organizer cancelled this event. If you paid, your refund is on its way.",
+              eventId,
+            },
+            tx,
+          );
+        },
       );
       if (cancelled) {
+        // The transaction committed: only now may the notifications' jobs be queued. Never throws.
+        await notifications.dispatch(notices);
         await refunds.sendSomeNow();
         return toEventDto(cancelled);
       }
@@ -1313,5 +1345,6 @@ export const eventService = createEventService({
   organizerVerification: organizerService,
   seatHolds: eventSeatsRepository,
   refunds: paymentRefundService,
+  notifications: notificationService,
   assertUnderDailyLimit,
 });

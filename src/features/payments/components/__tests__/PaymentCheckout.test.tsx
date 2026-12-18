@@ -495,9 +495,10 @@ describe("PaymentCheckout: waiting for the webhook", () => {
         { timeout: 10_000 },
       ),
     ).toBeInTheDocument();
+    // The page of THIS ticket (the event's id under My tickets), not the list.
     expect(screen.getByRole("link", { name: "View ticket" })).toHaveAttribute(
       "href",
-      "/my-tickets",
+      "/my-tickets/00000000-0000-4000-8000-0000000000e1",
     );
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["registrations"] });
     expect(invalidate).toHaveBeenCalledWith({

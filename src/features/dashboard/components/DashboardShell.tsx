@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, LogOut, Menu, Search, X } from "lucide-react";
+import { LogOut, Menu, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 import {
@@ -14,6 +14,7 @@ import {
 import { OfflineBanner } from "@/src/core/network/OfflineBanner";
 import { InstallButton } from "@/src/core/pwa/InstallButton";
 import { AUTH_ROUTES } from "@/src/features/auth";
+import { NotificationBell } from "@/src/features/notifications";
 import { SidebarNav } from "./SidebarNav";
 
 export type DashboardUser = {
@@ -216,14 +217,13 @@ export function DashboardShell({
             </div>
             {user ? (
               <>
-                <Link
-                  href="/notifications"
-                  aria-label="Notifications"
-                  // Below `lg` the menu drawer has the "Notifications" link instead.
-                  className="hidden rounded-md border border-field p-2 text-muted hover:bg-surface-subtle lg:block"
-                >
-                  <Bell aria-hidden="true" className="size-4" />
-                </Link>
+                {/* Below `lg` the menu drawer has the "Notifications" link instead, so the bell is
+                    hidden there. It stays MOUNTED (display: none does not unmount it), so the live
+                    stream still runs and a new notification's popup, which is drawn into <body>,
+                    still shows on a phone. */}
+                <div className="hidden lg:block">
+                  <NotificationBell />
+                </div>
                 <Avatar name={user.name} />
               </>
             ) : isOffline ? null : (

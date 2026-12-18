@@ -20,10 +20,19 @@ import {
   invalidateUserTokens,
 } from "./account-activation.repository";
 
+/** What `db.transaction` hands to its callback: the same queries, inside the transaction. */
+export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 type ResetPasswordInput = {
   tokenHash: string;
   newPasswordHash: string;
   now: Date;
+  /**
+   * Runs INSIDE the reset's transaction, after the password was saved and the sessions revoked,
+   * with the account's id: whatever it writes is committed or rolled back together with the new
+   * password (the service uses it to write the "password changed" notification).
+   */
+  inTransaction?: (tx: DbTransaction, userId: string) => Promise<void>;
 };
 
 type RoleName = (typeof rolesTable.$inferSelect)["role"];
@@ -174,6 +183,7 @@ export const passwordResetRepository = {
           .set({ isRevoked: true })
           .where(eq(authSessionsTable.userId, userId));
 
+        await input.inTransaction?.(tx, userId);
         return true;
       });
     } catch (error) {

@@ -5,6 +5,7 @@ describe("emailTypeLabel", () => {
     ["account-setup", "Account setup"],
     ["cms-access", "Content access"],
     ["organizer-rejected", "Application rejected"],
+    ["notification-email", "Notification"],
   ])("calls %s '%s'", (type, label) => {
     expect(emailTypeLabel(type)).toBe(label);
   });

@@ -1,6 +1,7 @@
 // Client-safe public API of the events feature. Never export anything from ./server here.
 export { EventAttendees } from "./components/EventAttendees";
 export { EventBrowse } from "./components/EventBrowse";
+export { EventAnnouncements } from "./components/EventAnnouncements";
 export { EventCheckIn } from "./components/EventCheckIn";
 export { EventFormPage } from "./components/EventFormPage";
 export { EventLoader } from "./components/EventLoader";
