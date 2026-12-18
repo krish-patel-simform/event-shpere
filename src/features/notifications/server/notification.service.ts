@@ -16,6 +16,7 @@ import {
   type NotificationChannel,
 } from "../utils/notification-registry";
 import { enqueueInAppMany } from "./notification-in-app.queue";
+import { enqueueNotificationEmails } from "../../email/server";
 import { enqueuePushMany } from "./notification-push.queue";
 import { toNotificationDto } from "./notification.dto";
 import {
@@ -92,6 +93,8 @@ export type NotificationServiceDeps = {
   enqueueInAppMany?: (notificationIds: readonly string[]) => Promise<void>;
   /** Adds the push jobs of these notifications to their queue. */
   enqueuePushMany?: (notificationIds: readonly string[]) => Promise<void>;
+  /** Adds the email jobs of these notifications to the email queue (ids only). */
+  enqueueEmailMany?: (notificationIds: readonly string[]) => Promise<void>;
   now?: () => Date;
 };
 
@@ -107,6 +110,7 @@ export function createNotificationService(deps: NotificationServiceDeps) {
   const { repository } = deps;
   const addInAppJobs = deps.enqueueInAppMany ?? enqueueInAppMany;
   const addPushJobs = deps.enqueuePushMany ?? enqueuePushMany;
+  const addEmailJobs = deps.enqueueEmailMany ?? enqueueNotificationEmails;
   const now = deps.now ?? (() => new Date());
 
   /** The row one notification becomes. `isUrgent` only counts for an announcement. */
@@ -132,8 +136,8 @@ export function createNotificationService(deps: NotificationServiceDeps) {
      * set to ITS transaction, so the notification is saved or rolled back together with the
      * change it is about (a rolled-back registration leaves no "you are registered" behind).
      *
-     * Returns the id and the channels the notification will use. Today only the in-app row
-     * exists; push and email are queued from these channels in the later phases.
+     * Returns the id and the channels the notification will use. The in-app row is written here;
+     * `dispatch` queues push and email from these channels after the commit.
      */
     async notify(
       input: NotifyInput,
@@ -177,7 +181,7 @@ export function createNotificationService(deps: NotificationServiceDeps) {
 
     /**
      * Hands the notifications `notify` wrote to the channels' queues, each notification to the
-     * channels the matrix gives it (in-app, push; email joins in its phase). Call it AFTER the
+     * channels the matrix gives it (in-app, push, and email for an urgent announcement). Call it AFTER the
      * database transaction committed, never inside it: a worker could otherwise look for a row
      * that is not visible yet.
      *
@@ -195,6 +199,7 @@ export function createNotificationService(deps: NotificationServiceDeps) {
       await Promise.all([
         queueChannel("in-app", idsFor("in_app"), addInAppJobs),
         queueChannel("push", idsFor("push"), addPushJobs),
+        queueChannel("email", idsFor("email"), addEmailJobs),
       ]);
     },
 

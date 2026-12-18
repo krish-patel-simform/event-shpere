@@ -16,13 +16,17 @@ const CHANNELS_BY_TYPE: Record<
   NotificationType,
   readonly NotificationChannel[]
 > = {
-  password_changed: ["in_app", "email"],
-  registration_confirmed: ["in_app", "push", "email"],
+  // Email is built ONLY for an urgent announcement so far (see `channelsFor`). The matrix in
+  // docs/notifications-plan.md also gives email to password_changed, registration_confirmed,
+  // refund_processed and event_cancelled; they are listed WITHOUT it here until that is built
+  // (decision 2026-12-18), so nothing emails them. Add "email" back to a row to switch it on.
+  password_changed: ["in_app"],
+  registration_confirmed: ["in_app", "push"],
   payment_failed: ["in_app", "push"],
-  refund_processed: ["in_app", "email"],
+  refund_processed: ["in_app"],
   registration_cancelled: ["in_app", "push"],
   checked_in: ["in_app", "push"],
-  event_cancelled: ["in_app", "push", "email"],
+  event_cancelled: ["in_app", "push"],
   session_updated: ["in_app", "push"],
   session_cancelled: ["in_app", "push"],
   announcement: ["in_app", "push"],

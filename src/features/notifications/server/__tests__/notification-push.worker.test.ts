@@ -53,6 +53,7 @@ const row: NotificationRow = {
   isUrgent: false,
   readAt: null,
   pushSentAt: null,
+  emailSentAt: null,
   createdAt: new Date("2026-12-18T09:00:00.000Z"),
   updatedAt: new Date("2026-12-18T09:00:00.000Z"),
   eventSlug: "cloud-native-day",

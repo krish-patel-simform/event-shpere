@@ -9,6 +9,7 @@ import {
   startEmailDeadLetterCleanup,
   startEmailWorker,
 } from "../src/features/email/server/email.worker";
+import { processNotificationEmail } from "../src/features/notifications/server/notification-email.processor";
 import {
   startInAppDeadLetterCleanup,
   startInAppWorker,
@@ -18,7 +19,15 @@ import {
   startPushWorker,
 } from "../src/features/notifications/server/notification-push.worker";
 
-const worker = startEmailWorker();
+// The email worker sends the emails of notifications too (an urgent announcement). The email
+// feature does not import notifications, so the handler is passed in here.
+const worker = startEmailWorker({
+  notificationEmail: async (notificationId) => {
+    const outcome = await processNotificationEmail(notificationId);
+    // Ids and a fixed word only: never the address or the text.
+    console.log(`[email] notification email ${notificationId}: ${outcome}`);
+  },
+});
 const stopCleanup = startEmailDeadLetterCleanup();
 console.log("[email] worker started, waiting for jobs…");
 

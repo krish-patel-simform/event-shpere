@@ -10,6 +10,9 @@ import type {
 jest.mock("../notification.repository", () => ({}));
 jest.mock("../notification-in-app.queue", () => ({ enqueueInApp: jest.fn() }));
 jest.mock("../notification-push.queue", () => ({ enqueuePushMany: jest.fn() }));
+jest.mock("../../../email/server", () => ({
+  enqueueNotificationEmails: jest.fn(),
+}));
 jest.mock("../../../../core/http/report-failure", () => ({
   reportFailure: jest.fn(),
 }));
@@ -37,6 +40,7 @@ const row: NotificationRow = {
   isUrgent: false,
   readAt: null,
   pushSentAt: null,
+  emailSentAt: null,
   createdAt: new Date("2026-12-17T09:00:00.000Z"),
   updatedAt: new Date("2026-12-17T09:00:00.000Z"),
   eventSlug: "cloud-native-day",
@@ -56,13 +60,21 @@ function setup() {
   };
   const enqueueInAppMany = jest.fn().mockResolvedValue(undefined);
   const enqueuePushMany = jest.fn().mockResolvedValue(undefined);
+  const enqueueEmailMany = jest.fn().mockResolvedValue(undefined);
   const service = createNotificationService({
     repository: repository as unknown as NotificationRepository,
     enqueueInAppMany,
     enqueuePushMany,
+    enqueueEmailMany,
     now: () => NOW,
   });
-  return { service, repository, enqueueInAppMany, enqueuePushMany };
+  return {
+    service,
+    repository,
+    enqueueInAppMany,
+    enqueuePushMany,
+    enqueueEmailMany,
+  };
 }
 
 const OTHER_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
@@ -120,7 +132,7 @@ describe("notificationService.notify", () => {
       }),
     ).resolves.toEqual({
       id: notificationId,
-      channels: ["in_app", "push", "email"],
+      channels: ["in_app", "push"],
     });
   });
 
@@ -205,7 +217,7 @@ describe("notificationService.listMine", () => {
     });
   });
 
-  it("hides the owner, the linked ids and the push state", async () => {
+  it("hides the owner, the linked ids and the push and email state", async () => {
     const { service } = setup();
 
     const { items } = await service.listMine(query, actor);
@@ -219,6 +231,7 @@ describe("notificationService.listMine", () => {
       "pollId",
       "sessionId",
       "pushSentAt",
+      "emailSentAt",
       "updatedAt",
       "eventSlug",
     ]) {
@@ -364,6 +377,54 @@ describe("notificationService.dispatch", () => {
     expect(reportFailure.mock.calls[0][0]).toContain(notificationId);
   });
 
+  describe("email", () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it("adds the email jobs, holding only the ids, of the notifications that use email", async () => {
+      const { service, enqueueEmailMany } = setup();
+
+      await service.dispatch([
+        { id: notificationId, channels: ["in_app", "push", "email"] },
+        { id: OTHER_ID, channels: ["in_app", "push"] },
+      ]);
+
+      expect(enqueueEmailMany).toHaveBeenCalledTimes(1);
+      expect(enqueueEmailMany).toHaveBeenCalledWith([notificationId]);
+    });
+
+    it("adds no email job when nobody uses email", async () => {
+      const { service, enqueueEmailMany } = setup();
+
+      await service.dispatch([
+        { id: notificationId, channels: ["in_app", "push"] },
+      ]);
+
+      expect(enqueueEmailMany).not.toHaveBeenCalled();
+    });
+
+    it("an email queue that fails never stops in-app or push, and never throws", async () => {
+      const { service, enqueueInAppMany, enqueuePushMany, enqueueEmailMany } =
+        setup();
+      enqueueEmailMany.mockRejectedValueOnce(
+        new Error("Connection is closed."),
+      );
+
+      await expect(
+        service.dispatch([
+          { id: notificationId, channels: ["in_app", "push", "email"] },
+        ]),
+      ).resolves.toBeUndefined();
+
+      expect(enqueueInAppMany).toHaveBeenCalledWith([notificationId]);
+      expect(enqueuePushMany).toHaveBeenCalledWith([notificationId]);
+      const { reportFailure } = jest.requireMock(
+        "../../../../core/http/report-failure",
+      ) as { reportFailure: jest.Mock };
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+      expect(reportFailure.mock.calls[0][0]).toContain("1 email job(s)");
+    });
+  });
+
   describe("push", () => {
     beforeEach(() => jest.clearAllMocks());
 
@@ -470,8 +531,8 @@ describe("notificationService.notifyMany", () => {
     });
     expect(rows[1]).toMatchObject({ userId: otherUserId, eventId });
     expect(results).toEqual([
-      { id: notificationId, channels: ["in_app", "push", "email"] },
-      { id: OTHER_ID, channels: ["in_app", "push", "email"] },
+      { id: notificationId, channels: ["in_app", "push"] },
+      { id: OTHER_ID, channels: ["in_app", "push"] },
     ]);
   });
 

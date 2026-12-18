@@ -12,7 +12,11 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { db } from "../../../db/dbClient";
-import { eventsTable, notificationsTable } from "../../../db/schemas";
+import {
+  eventsTable,
+  notificationsTable,
+  usersTable,
+} from "../../../db/schemas";
 import type { NotificationFilter } from "../schemas/notification.schema";
 
 /** What `db.transaction` hands to its callback: the same queries, inside the transaction. */
@@ -28,6 +32,12 @@ export type NewNotification = typeof notificationsTable.$inferInsert;
  */
 export type NotificationRow = typeof notificationsTable.$inferSelect & {
   eventSlug: string | null;
+};
+
+/** A notification with who it is for, for the email worker. */
+export type NotificationEmailRow = NotificationRow & {
+  recipientEmail: string;
+  recipientFirstName: string;
 };
 
 const t = notificationsTable;
@@ -156,6 +166,40 @@ export const notificationRepository = {
       .update(t)
       .set({ pushSentAt: at })
       .where(and(eq(t.id, id), isNull(t.pushSentAt)))
+      .returning({ id: t.id });
+    return rows.length > 0;
+  },
+
+  /**
+   * One notification as the email worker needs it: the same row the list reads, plus the
+   * recipient's address and first name from `users`. Undefined when the notification (or its
+   * account) no longer exists. Not scoped to a person on purpose, like `findForPush`: the worker
+   * works from a notification id the server gave it and writes to that notification's own owner.
+   * The address is for the sender only: it never goes into a job, a log or an answer.
+   */
+  async findForEmail(id: string): Promise<NotificationEmailRow | undefined> {
+    const [row] = await db
+      .select({
+        ...rowColumns,
+        recipientEmail: usersTable.email,
+        recipientFirstName: usersTable.firstName,
+      })
+      .from(t)
+      .innerJoin(usersTable, eq(usersTable.id, t.userId))
+      .leftJoin(eventsTable, eq(eventsTable.id, t.eventId))
+      .where(eq(t.id, id));
+    return row;
+  },
+
+  /**
+   * Stamps `email_sent_at` once the email was accepted. Returns whether it changed: false when it
+   * was already stamped (a repeated job), so a notification is never marked twice.
+   */
+  async markEmailSent(id: string, at: Date): Promise<boolean> {
+    const rows = await db
+      .update(t)
+      .set({ emailSentAt: at })
+      .where(and(eq(t.id, id), isNull(t.emailSentAt)))
       .returning({ id: t.id });
     return rows.length > 0;
   },
