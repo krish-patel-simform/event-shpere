@@ -487,10 +487,32 @@ The original design (kept for the other four types):
 
 ### Phase 8: Hardening and delivery
 
-Rate limits (subscribe, read-all, announcement send), retention (delete old read notifications),
-Sentry with ids only, E2E (register → live notification → mark read), a 500-attendee announcement
-load check, docs: requirements catalog statuses, `docs/remaining-work.md` (point to this file), API
-collection, architecture diagram.
+**Built 2026-12-18 (Build mode). Decisions: the push device cap, the Sentry audit and the docs
+(catalog statuses, API collection, architecture diagram) were skipped.**
+
+- **Rate limits**: nothing to add. Every notification route already has `user-read` / `user-write`;
+  an announcement also has a 15 s cooldown per event and a daily cap.
+- **Retention** (`notification-retention.service`, cron `GET /api/cron/notifications/clean-old`,
+  daily 06:00 in `vercel.json`, secret-protected like the other crons): deletes notifications that
+  were READ and are older than 90 days, in pieces of 1,000, at most 20 pieces (20,000 rows) per run.
+  An unread notification is never deleted. Answers only a count.
+- **Sweeper** (`notification-sweeper`, started by `scripts/email-worker.ts`, every 5 min): finds
+  notifications 5 min to 2 h old whose `push_sent_at` / `email_sent_at` is still empty (only for
+  the types the matrix pushes or emails) and queues their job again. Each notification is swept at
+  most ONCE per channel (a Redis flag, 24 h), so a person with no push device costs one job, not
+  one per run. A failed queue gives the flags back. Both workers already skip a notification that
+  is stamped, and job ids are fixed, so an overlap sends nothing twice. In-app needs no sweep.
+- **Load check (run once and removed, 2026-12-18)**: an announcement to 500 people against the
+  real database and Redis, with the three queues in parallel like `dispatch`. 500 notification
+  rows took about 0.4 s and 1,500 jobs about 1.2 s once the queue connections were open, so the
+  organizer's request takes about 1.6 s. BUT the first request after a cold start also pays the
+  Redis connection of the three queues: about 11 s was measured (one connection even timed out
+  and retried), close to the browser's 15 s limit. Every serverless cold start on Vercel pays it.
+  Fix when it matters: queue the jobs after the response is sent (Next's `after()`), so the
+  organizer never waits for Redis.
+- **End-to-end test (dropped, 2026-12-18)**: a Playwright test was written and then removed
+  without ever being run (it needed a running stack and test accounts). Playwright is not set up
+  in this repo (TEST-2 in `docs/remaining-work.md` is still open).
 
 ## 7. Pitfalls
 
@@ -507,18 +529,18 @@ collection, architecture diagram.
 
 ## 8. Tracker
 
-| Phase                            | Status                                                                                  | Date       |
-| -------------------------------- | --------------------------------------------------------------------------------------- | ---------- |
-| 0 Design (matrix + schema)       | Done                                                                                    | 2026-12-17 |
-| 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left)     | 2026-12-17 |
-| 2 In-app: inbox + first producer | Built and tested, free AND paid ticket; left: your manual check                         | 2026-12-17 |
-| 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check           | 2026-12-17 |
-| 4 Push channel                   | Done: built, tested, and checked by hand (in-app and push both arrived on a deployment) | 2026-12-18 |
-| 5 Dead letter admin (retry)      | Built and tested (permission, API, screen, retry/discard); left: seed + your check      | 2026-12-18 |
-| 6 Producers                      | All 11 types built (announcements 2026-12-18); left: your manual check                  | 2026-12-18 |
-| 6b UI after the producers        | Done: ticket page, popup, money notifications open the payment history; left: check     | 2026-12-18 |
-| 7 Email channel (last)           | Urgent announcements only, built; the other 4 types wait for the profile update work    | 2026-12-18 |
-| 8 Hardening + docs               | Todo                                                                                    |            |
+| Phase                            | Status                                                                                   | Date       |
+| -------------------------------- | ---------------------------------------------------------------------------------------- | ---------- |
+| 0 Design (matrix + schema)       | Done                                                                                     | 2026-12-17 |
+| 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left)      | 2026-12-17 |
+| 2 In-app: inbox + first producer | Built and tested, free AND paid ticket; left: your manual check                          | 2026-12-17 |
+| 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check            | 2026-12-17 |
+| 4 Push channel                   | Done: built, tested, and checked by hand (in-app and push both arrived on a deployment)  | 2026-12-18 |
+| 5 Dead letter admin (retry)      | Built and tested (permission, API, screen, retry/discard); left: seed + your check       | 2026-12-18 |
+| 6 Producers                      | All 11 types built (announcements 2026-12-18); left: your manual check                   | 2026-12-18 |
+| 6b UI after the producers        | Done: ticket page, popup, money notifications open the payment history; left: check      | 2026-12-18 |
+| 7 Email channel (last)           | Urgent announcements only, built; the other 4 types wait for the profile update work     | 2026-12-18 |
+| 8 Hardening                      | Retention, sweeper built; load checked once; e2e, device cap, Sentry audit, docs skipped | 2026-12-18 |
 
 ### Still open (as of 2026-12-18)
 
@@ -538,4 +560,5 @@ collection, architecture diagram.
   registration, cancellation, refund, password change or event cancelled yet; they are built when
   the profile update work is built.
 - **Apply the migration** `drizzle/0026_*.sql` (`pnpm db:migrate`) before the worker sends email.
-- **Later phases:** hardening (8). Built already: push (4), dead letter admin and retry (5).
+- **Built already:** push (4), dead letter admin and retry (5), announcements, email for urgent
+  announcements, hardening (8). Parked: the savepoint around `notify()`, `NOTIF-1` reminders.

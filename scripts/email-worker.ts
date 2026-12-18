@@ -14,6 +14,7 @@ import {
   startInAppDeadLetterCleanup,
   startInAppWorker,
 } from "../src/features/notifications/server/notification-in-app.worker";
+import { startNotificationSweeper } from "../src/features/notifications/server/notification-sweeper";
 import {
   startPushDeadLetterCleanup,
   startPushWorker,
@@ -39,12 +40,18 @@ const pushWorker = startPushWorker();
 const stopPushCleanup = startPushDeadLetterCleanup();
 console.log("[notifications] push worker started, waiting for jobs…");
 
+// The safety net: re-queues a push or an email whose job was never queued (Redis was down when
+// the notification was created). Runs now and then every few minutes.
+const stopSweeper = startNotificationSweeper();
+console.log("[notifications] sweeper started");
+
 // Finish the jobs in progress before exiting (Ctrl+C or a platform shutdown).
 async function shutdown(signal: string) {
   console.log(`[workers] ${signal} received, closing workers…`);
   stopCleanup();
   stopInAppCleanup();
   stopPushCleanup();
+  stopSweeper();
   await Promise.all([worker.close(), inAppWorker.close(), pushWorker.close()]);
   process.exit(0);
 }

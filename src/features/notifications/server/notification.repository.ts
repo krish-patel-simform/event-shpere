@@ -6,8 +6,13 @@ import {
   desc,
   eq,
   getTableColumns,
+  gte,
   inArray,
+  isNotNull,
   isNull,
+  lt,
+  lte,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -202,6 +207,88 @@ export const notificationRepository = {
       .where(and(eq(t.id, id), isNull(t.emailSentAt)))
       .returning({ id: t.id });
     return rows.length > 0;
+  },
+
+  /**
+   * The ids of notifications whose push was never accepted by a device, created in the window
+   * [newerThan, olderThan], oldest first, for the sweeper. `types` are the types that use push.
+   */
+  async findUnsentPushIds(params: {
+    types: readonly NotificationRow["type"][];
+    newerThan: Date;
+    olderThan: Date;
+    limit: number;
+  }): Promise<string[]> {
+    if (params.types.length === 0) return [];
+    const rows = await db
+      .select({ id: t.id })
+      .from(t)
+      .where(
+        and(
+          isNull(t.pushSentAt),
+          inArray(t.type, [...params.types]),
+          gte(t.createdAt, params.newerThan),
+          lte(t.createdAt, params.olderThan),
+        ),
+      )
+      .orderBy(asc(t.createdAt))
+      .limit(params.limit);
+    return rows.map((row) => row.id);
+  },
+
+  /**
+   * The ids of notifications whose email was never accepted, created in the window, oldest first.
+   * `always` are the types that always use email; `ifUrgent` the types that email only when they
+   * are marked urgent (an announcement).
+   */
+  async findUnsentEmailIds(params: {
+    always: readonly NotificationRow["type"][];
+    ifUrgent: readonly NotificationRow["type"][];
+    newerThan: Date;
+    olderThan: Date;
+    limit: number;
+  }): Promise<string[]> {
+    const wanted: SQL[] = [];
+    if (params.always.length > 0)
+      wanted.push(inArray(t.type, [...params.always]));
+    if (params.ifUrgent.length > 0) {
+      wanted.push(
+        and(inArray(t.type, [...params.ifUrgent]), eq(t.isUrgent, true)) as SQL,
+      );
+    }
+    if (wanted.length === 0) return [];
+    const rows = await db
+      .select({ id: t.id })
+      .from(t)
+      .where(
+        and(
+          isNull(t.emailSentAt),
+          or(...wanted),
+          gte(t.createdAt, params.newerThan),
+          lte(t.createdAt, params.olderThan),
+        ),
+      )
+      .orderBy(asc(t.createdAt))
+      .limit(params.limit);
+    return rows.map((row) => row.id);
+  },
+
+  /**
+   * Deletes up to `limit` notifications that were READ and were created before `cutoff`, and
+   * answers how many it deleted. An unread notification is never touched. The limit keeps one
+   * statement small; the caller repeats until it gets fewer than `limit`.
+   */
+  async deleteReadCreatedBefore(cutoff: Date, limit: number): Promise<number> {
+    const oldRead = db
+      .select({ id: t.id })
+      .from(t)
+      .where(and(isNotNull(t.readAt), lt(t.createdAt, cutoff)))
+      .limit(limit);
+    const rows = await db
+      .delete(t)
+      .where(inArray(t.id, oldRead))
+      .returning({ id: t.id });
+    return rows.length;
   },
 
   /** The newest notification of the person: where a live stream starts from. */

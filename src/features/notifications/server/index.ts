@@ -17,6 +17,10 @@ export {
   type NotifyResult,
 } from "./notification.service";
 export type { DbExecutor, DbTransaction } from "./notification.repository";
+export {
+  notificationRetentionService,
+  type NotificationRetentionService,
+} from "./notification-retention.service";
 // The email worker's handler for a `notification-email` job (passed in by scripts/email-worker.ts).
 export { processNotificationEmail } from "./notification-email.processor";
 export {
