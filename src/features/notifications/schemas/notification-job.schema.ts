@@ -18,6 +18,14 @@ export const deadLetterErrorCodes = [
   "REDIS_UNAVAILABLE",
   "TIMEOUT",
   "INVALID_JOB",
+  // Push: the push service said "slow down" (429) on every try.
+  "PUSH_RATE_LIMITED",
+  // Push: the push service (or the connection to it) kept failing: 5xx, timeout, no connection.
+  "PUSH_PROVIDER_UNAVAILABLE",
+  // Push: the push service refused our request (bad VAPID key, payload refused): a retry cannot help.
+  "PUSH_REJECTED",
+  // Push: this server has no VAPID settings, so nothing could be sent.
+  "PUSH_NOT_CONFIGURED",
   "UNKNOWN",
 ] as const;
 export const deadLetterErrorCodeSchema = z.enum(deadLetterErrorCodes);

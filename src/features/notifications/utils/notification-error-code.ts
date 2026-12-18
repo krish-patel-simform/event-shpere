@@ -1,5 +1,8 @@
 import { ZodError } from "zod";
-import type { DeadLetterErrorCode } from "../schemas/notification-job.schema";
+import {
+  deadLetterErrorCodeSchema,
+  type DeadLetterErrorCode,
+} from "../schemas/notification-job.schema";
 
 // Node and ioredis report a Redis that cannot be reached with one of these.
 const NETWORK_CODES = new Set([
@@ -15,6 +18,14 @@ const TIMEOUT_CODES = new Set(["ETIMEDOUT", "ESOCKETTIMEDOUT"]);
  * it can carry an address, an endpoint URL or a value from a query.
  */
 export function errorCodeOf(error: unknown): DeadLetterErrorCode {
+  // A channel worker that already knows why it failed (the push worker's errors) names the code
+  // itself in `deadLetterCode`. Only a value of the closed list is believed.
+  if (typeof error === "object" && error !== null) {
+    const named = deadLetterErrorCodeSchema.safeParse(
+      (error as { deadLetterCode?: unknown }).deadLetterCode,
+    );
+    if (named.success) return named.data;
+  }
   if (error instanceof ZodError) return "INVALID_JOB";
   if (!(error instanceof Error)) return "UNKNOWN";
 

@@ -47,6 +47,21 @@ describe("deadLetterEnvelopeSchema", () => {
     }
   });
 
+  it.each([
+    "PUSH_RATE_LIMITED",
+    "PUSH_PROVIDER_UNAVAILABLE",
+    "PUSH_REJECTED",
+    "PUSH_NOT_CONFIGURED",
+  ])("accepts the push error code %s", (errorCode) => {
+    expect(
+      deadLetterEnvelopeSchema.safeParse({
+        ...valid,
+        channel: "push",
+        errorCode,
+      }).success,
+    ).toBe(true);
+  });
+
   it("refuses a channel or an error code outside the closed lists", () => {
     expect(
       deadLetterEnvelopeSchema.safeParse({ ...valid, channel: "sms" }).success,

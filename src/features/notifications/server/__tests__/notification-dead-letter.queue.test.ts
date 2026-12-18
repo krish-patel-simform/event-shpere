@@ -78,6 +78,19 @@ describe("getNotificationDeadLetterQueue", () => {
     );
   });
 
+  it("gives the push channel its OWN queue, apart from the in-app one", () => {
+    const push = getNotificationDeadLetterQueue("push");
+    const inApp = getNotificationDeadLetterQueue("in_app");
+
+    expect(push).not.toBe(inApp);
+    expect(Queue).toHaveBeenCalledWith("notification-push-dead-letter", {
+      connection: { url: "redis://test" },
+    });
+    expect(NOTIFICATION_DEAD_LETTER_QUEUE_NAMES.push).toBe(
+      "notification-push-dead-letter",
+    );
+  });
+
   it("is a queue with no retries and no automatic clean-up: nothing processes it", () => {
     getNotificationDeadLetterQueue("in_app");
 
@@ -94,6 +107,26 @@ describe("hasNoAttemptsLeft", () => {
   it("is false while BullMQ will still retry", () => {
     expect(hasNoAttemptsLeft(asJob(failedJob({ attemptsMade: 1 })))).toBe(
       false,
+    );
+  });
+
+  it("is true at once when the error says a retry cannot help (retryable: false), whatever the attempts", () => {
+    const job = asJob(failedJob({ attemptsMade: 1, opts: { attempts: 5 } }));
+
+    expect(hasNoAttemptsLeft(job, { retryable: false })).toBe(true);
+  });
+
+  it("stays false for a retryable error while attempts are left", () => {
+    const job = asJob(failedJob({ attemptsMade: 1, opts: { attempts: 5 } }));
+
+    expect(hasNoAttemptsLeft(job, { retryable: true })).toBe(false);
+    expect(hasNoAttemptsLeft(job, new Error("boom"))).toBe(false);
+    expect(hasNoAttemptsLeft(job, undefined)).toBe(false);
+  });
+
+  it("is still true after the last attempt, retryable or not", () => {
+    expect(hasNoAttemptsLeft(asJob(failedJob()), { retryable: true })).toBe(
+      true,
     );
   });
 

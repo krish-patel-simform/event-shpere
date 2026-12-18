@@ -3,13 +3,17 @@
 /** The in-app channel's queue. BullMQ names cannot contain ":". */
 export const IN_APP_QUEUE_NAME = "notification-in-app";
 
+/** The push channel's queue. BullMQ names cannot contain ":". */
+export const PUSH_QUEUE_NAME = "notification-push";
+
 /**
- * Each channel has its OWN dead letter queue, next to its own queue. Only in-app exists now; push
- * adds its line in its phase. Email has none here: a notification email is a new job in the
- * existing email queue, so it fails into the existing `email-dead-letter` queue.
+ * Each channel has its OWN dead letter queue, next to its own queue. In-app and push exist now.
+ * Email has none here: a notification email is a new job in the existing email queue, so it fails
+ * into the existing `email-dead-letter` queue.
  */
 export const NOTIFICATION_DEAD_LETTER_QUEUE_NAMES = {
   in_app: "notification-in-app-dead-letter",
+  push: "notification-push-dead-letter",
 } as const;
 
 /** A channel that has a dead letter queue in this module. */
@@ -28,6 +32,19 @@ export const IN_APP_BACKOFF_MS = 5_000;
  * dispatch delivers once.
  */
 export const IN_APP_JOB_ID_PREFIX = "in-app-";
+
+/**
+ * How many times a push job is tried before it goes to the dead letter queue. More than in-app: a
+ * push service that answers 429 or 5xx usually recovers within minutes, and the waits are 10 s,
+ * 20 s, 40 s, 80 s.
+ */
+export const PUSH_JOB_ATTEMPTS = 5;
+
+/** The first push retry waits this long, each next one twice as long. */
+export const PUSH_BACKOFF_MS = 10_000;
+
+/** Same idea as the in-app prefix: a fixed id makes a double dispatch deliver once. */
+export const PUSH_JOB_ID_PREFIX = "push-";
 
 // ---- Dead letter cleanup ------------------------------------------------------------------------
 

@@ -33,6 +33,26 @@ describe("errorCodeOf", () => {
     if (!result.success) expect(errorCodeOf(result.error)).toBe("INVALID_JOB");
   });
 
+  it.each([
+    "PUSH_RATE_LIMITED",
+    "PUSH_PROVIDER_UNAVAILABLE",
+    "PUSH_REJECTED",
+    "PUSH_NOT_CONFIGURED",
+  ])("uses the code an error names itself (%s)", (code) => {
+    const error = Object.assign(new Error("boom"), { deadLetterCode: code });
+
+    expect(errorCodeOf(error)).toBe(code);
+  });
+
+  it("believes a named code only when it is on the closed list", () => {
+    const invented = Object.assign(new Error("boom"), {
+      deadLetterCode: "connect ECONNREFUSED 10.0.0.5:6379",
+    });
+
+    expect(errorCodeOf(invented)).toBe("UNKNOWN");
+    expect(errorCodeOf({ deadLetterCode: 5 })).toBe("UNKNOWN");
+  });
+
   it("maps anything else to UNKNOWN, including a thrown string", () => {
     expect(errorCodeOf(new Error("something odd"))).toBe("UNKNOWN");
     expect(errorCodeOf("a string")).toBe("UNKNOWN");

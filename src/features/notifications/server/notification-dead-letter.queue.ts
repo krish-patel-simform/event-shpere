@@ -37,9 +37,17 @@ export function getNotificationDeadLetterQueue(
 export const deadLetterJobId = (notificationId: string) =>
   `dead-${notificationId}`;
 
-/** True when this job has used all its attempts: the next step is the dead letter queue. */
-export function hasNoAttemptsLeft(job: Job): boolean {
-  return job.attemptsMade >= (job.opts.attempts ?? 1);
+/**
+ * True when this job will not be tried again, so the next step is the dead letter queue: it used
+ * all its attempts, OR the error says a retry cannot help (`retryable: false`, which BullMQ also
+ * honours by ending the job at once). The error is the one the "failed" event gave.
+ */
+export function hasNoAttemptsLeft(job: Job, error?: unknown): boolean {
+  const notRetryable =
+    typeof error === "object" &&
+    error !== null &&
+    (error as { retryable?: unknown }).retryable === false;
+  return notRetryable || job.attemptsMade >= (job.opts.attempts ?? 1);
 }
 
 /**
