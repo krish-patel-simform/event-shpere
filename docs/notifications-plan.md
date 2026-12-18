@@ -141,7 +141,7 @@ One per channel, each next to its own queue, with no worker: a job that used all
 copied there as `{ notificationId, channel, errorCode, attempts, originalJobId, failedAt }` and then
 removed from its own queue. `errorCode` is a short code from a closed list (`REDIS_UNAVAILABLE`,
 `TIMEOUT`, `INVALID_JOB`, `UNKNOWN`), never the raw message. It holds **no title, body, address or
-endpoint**. A retry (Phase 5) puts the same notification id back in its channel's queue; the worker
+endpoint**. A retry (Phase 5, built) puts the same notification id back in its channel's queue; the worker
 re-reads the content from Postgres. A waiting job never expires by itself, so the worker removes
 dead letters older than 7 days every hour.
 
@@ -321,6 +321,31 @@ Original checklist:
 
 ### Phase 5: Dead letter queues (safe, id-only)
 
+**Built 2026-12-18 (Build mode). Typecheck, lint and the whole suite pass; left: your manual check.**
+
+- **Permission** `NOTIFICATION_FAILURE_MANAGE` (admin only, `docs/permissions.md` #60). It is a new
+  code, so **run `pnpm db:seed`** once to put it in the database and give it to the admin role.
+- **API** (`app/api/admin/notification-dead-letters/`): `GET` (list, `?channel=in_app|push`, page
+  and page size), `DELETE .../[channel]/[notificationId]` (discard, 204), `POST .../retry`. A dead
+  letter is identified by its channel (each channel has its own queue) plus the notification id.
+- **Server** (`features/notifications/server/`): `notification-dead-letter.repository` (the only code
+  that reads the two queues: a merged, newest-first page; find one; remove; queue a retry),
+  `notification-dead-letter.service` (`list`, `retry`, `discard`), `notification-dead-letter.dto`
+  (copies named fields only). The list adds each notification's TYPE with one query by ids
+  (`notificationRepository.findTypes`); no title or body is ever read.
+- **Retry**: the delivery goes back into ITS channel's queue with the same job id and ONE attempt
+  (`createChannelQueue(...).enqueueRetry`), then the dead letter is removed (queued first, removed
+  second, so a failure in between loses nothing). A double click queues once. A failed leftover with
+  that id is cleared first. 404 if it is not in the queue; 409 `NOTIFICATION_NOT_FOUND` if the
+  notification was deleted since (nothing to deliver; the admin discards it).
+- **UI**: `/admin/notification-failures` (menu: Admin, "Notification failures"): channel filter,
+  one row per dead letter (type, id, channel, reason with what to do, attempts, time, removal date),
+  Retry and Discard (with a confirmation). The words for each error code are in
+  `utils/notification-failure-display.ts`.
+- **Check by hand**: stop the worker's connection to the push service (for example put a wrong
+  `VAPID_PRIVATE_KEY` on the worker only), send a push, wait for the attempts to run out, open the
+  page, fix the key, press Retry, and watch the push arrive. Then search Redis for a title: nothing.
+
 The dead letter queues themselves exist from Phase 3 (in-app) and Phase 4 (push): one Redis queue
 per channel, ids and a code only, no table. This phase is the **admin side**:
 
@@ -425,18 +450,18 @@ collection, architecture diagram.
 
 ## 8. Tracker
 
-| Phase                            | Status                                                                              | Date       |
-| -------------------------------- | ----------------------------------------------------------------------------------- | ---------- |
-| 0 Design (matrix + schema)       | Done                                                                                | 2026-12-17 |
-| 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left) | 2026-12-17 |
-| 2 In-app: inbox + first producer | Built and tested, free AND paid ticket; left: your manual check                     | 2026-12-17 |
-| 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check       | 2026-12-17 |
-| 4 Push channel                   | Built and tested (4a to 4e: subscribe, worker, UI, queue); left: your manual check  | 2026-12-18 |
-| 5 Dead letter admin (retry)      | Todo (the queues themselves are built with each channel)                            |            |
-| 6 Producers                      | In-app done for 10 of 11 types; left: announcements (ORG-3), your manual check      | 2026-12-17 |
-| 6b UI after the producers        | Done: ticket page, popup, money notifications open the payment history; left: check | 2026-12-18 |
-| 7 Email channel (last)           | Todo                                                                                |            |
-| 8 Hardening + docs               | Todo                                                                                |            |
+| Phase                            | Status                                                                                  | Date       |
+| -------------------------------- | --------------------------------------------------------------------------------------- | ---------- |
+| 0 Design (matrix + schema)       | Done                                                                                    | 2026-12-17 |
+| 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left)     | 2026-12-17 |
+| 2 In-app: inbox + first producer | Built and tested, free AND paid ticket; left: your manual check                         | 2026-12-17 |
+| 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check           | 2026-12-17 |
+| 4 Push channel                   | Done: built, tested, and checked by hand (in-app and push both arrived on a deployment) | 2026-12-18 |
+| 5 Dead letter admin (retry)      | Built and tested (permission, API, screen, retry/discard); left: seed + your check      | 2026-12-18 |
+| 6 Producers                      | In-app done for 10 of 11 types; left: announcements (ORG-3), your manual check          | 2026-12-17 |
+| 6b UI after the producers        | Done: ticket page, popup, money notifications open the payment history; left: check     | 2026-12-18 |
+| 7 Email channel (last)           | Todo                                                                                    |            |
+| 8 Hardening + docs               | Todo                                                                                    |            |
 
 ### Still open (as of 2026-12-18)
 
