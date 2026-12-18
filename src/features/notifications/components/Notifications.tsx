@@ -10,7 +10,6 @@ import {
   tabId,
   type Tab,
 } from "@/src/core/ui";
-import { useHasPermission } from "@/src/features/auth";
 import { useGetNotificationList } from "../hooks/useGetNotificationList";
 import { useGetUnreadNotificationCount } from "../hooks/useGetUnreadNotificationCount";
 import { useMarkAllNotificationsRead } from "../hooks/useMarkAllNotificationsRead";
@@ -20,10 +19,9 @@ import {
   notificationTypeSchema,
   type NotificationFilter,
 } from "../schemas/notification.schema";
-import { NOTIFICATION_PREFERENCES } from "../utils/notification-preferences";
 import { NOTIFICATION_TYPE_LABELS } from "../utils/notification-registry";
 import { NotificationList } from "./NotificationList";
-import { NotificationPreferences } from "./NotificationPreferences";
+import { PushNotificationsCard } from "./PushNotificationsCard";
 import {
   NotificationsEmpty,
   NotificationsError,
@@ -41,17 +39,15 @@ const TABS: Tab<NotificationFilter>[] = [
 
 /**
  * The notification center, the same page for every role: the list in day sections with an unread
- * marker, the All / Unread / one tab per type, pages, "Mark all as read" and, with
- * NOTIFICATION_MANAGE, the delivery preferences (not saveable yet, marked as such). The list and
- * the unread count come from the API; a new tab or page shows the skeleton, never the old rows.
+ * marker, the All / Unread / one tab per type, pages, "Mark all as read" and the push card (push on
+ * this device and the device list). The list and the unread count come from the API; a new tab or
+ * page shows the skeleton, never the old rows.
  */
 export function Notifications({ now }: { now?: string }) {
   const panelId = useId();
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(NOTIFICATION_PAGE_SIZES[0]);
-
-  const canManage = useHasPermission("NOTIFICATION_MANAGE");
 
   const list = useGetNotificationList({ filter, page, pageSize });
   const unreadCount = useGetUnreadNotificationCount();
@@ -148,9 +144,7 @@ export function Notifications({ now }: { now?: string }) {
             )}
           </div>
         </div>
-        {canManage && (
-          <NotificationPreferences preferences={NOTIFICATION_PREFERENCES} />
-        )}
+        <PushNotificationsCard />
       </div>
     </PageFrame>
   );

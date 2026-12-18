@@ -2,8 +2,6 @@
 import "@testing-library/jest-dom";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { PermissionCode } from "@/src/core/auth/permission-catalog";
-import { useHasPermission } from "@/src/features/auth";
 import {
   NOW,
   registrationConfirmed,
@@ -17,17 +15,15 @@ import { useMarkNotificationRead } from "../../hooks/useMarkNotificationRead";
 import type { NotificationDto } from "../../schemas/notification.schema";
 import { Notifications } from "../Notifications";
 
-// Only the permission hook is replaced; the rest of the auth barrel is the real one.
-jest.mock("@/src/features/auth", () => ({
-  ...jest.requireActual("@/src/features/auth"),
-  useHasPermission: jest.fn(),
-}));
 jest.mock("../../hooks/useGetNotificationList");
 jest.mock("../../hooks/useGetUnreadNotificationCount");
 jest.mock("../../hooks/useMarkNotificationRead");
 jest.mock("../../hooks/useMarkAllNotificationsRead");
+// The push card has its own test; here it is only a marker that the page includes it.
+jest.mock("../PushNotificationsCard", () => ({
+  PushNotificationsCard: () => "Push card (mocked)",
+}));
 
-const hasPermission = jest.mocked(useHasPermission);
 const getList = jest.mocked(useGetNotificationList);
 const getCount = jest.mocked(useGetUnreadNotificationCount);
 const markReadHook = jest.mocked(useMarkNotificationRead);
@@ -68,17 +64,10 @@ function givenUnread(count: number | undefined) {
   } as unknown as ReturnType<typeof useGetUnreadNotificationCount>);
 }
 
-function givenManage(manage: boolean) {
-  hasPermission.mockImplementation(
-    (code: PermissionCode) => code === "NOTIFICATION_MANAGE" && manage,
-  );
-}
-
 beforeEach(() => {
   jest.clearAllMocks();
   givenList({ items: [registrationConfirmed, sessionUpdated], total: 2 });
   givenUnread(1);
-  givenManage(false);
   markReadHook.mockReturnValue({
     mutate: markRead,
     isError: false,
@@ -287,18 +276,11 @@ describe("Notifications tabs and pages", () => {
   });
 });
 
-describe("Notifications preferences", () => {
-  it("shows the delivery preferences card, marked not available, to someone who may manage them", () => {
-    givenManage(true);
+describe("Notifications push card", () => {
+  it("shows the push card, and no delivery preferences card (it is not built)", () => {
     renderPage();
 
-    expect(screen.getByText("Delivery preferences")).toBeInTheDocument();
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
-  });
-
-  it("hides it from someone who may not", () => {
-    renderPage();
-
+    expect(screen.getByText("Push card (mocked)")).toBeInTheDocument();
     expect(screen.queryByText("Delivery preferences")).not.toBeInTheDocument();
   });
 });
