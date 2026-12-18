@@ -2,7 +2,6 @@ import {
   notificationTypeSchema,
   type NotificationType,
 } from "../../schemas/notification.schema";
-import { NOTIFICATION_PREFERENCES } from "../notification-preferences";
 import {
   channelsFor,
   NOTIFICATION_TYPE_LABELS,
@@ -65,19 +64,5 @@ describe("the per-type tables", () => {
       expect(NOTIFICATION_TYPE_LABELS[type]).toBeTruthy();
       expect(NOTIFICATION_TYPE_META[type]).toBeDefined();
     }
-  });
-
-  it("make the preferences card show what the matrix really sends", () => {
-    const row = (id: string) =>
-      NOTIFICATION_PREFERENCES.find((preference) => preference.id === id);
-    expect(NOTIFICATION_PREFERENCES).toHaveLength(
-      notificationTypeSchema.options.length,
-    );
-    expect(row("registration_confirmed")).toMatchObject({
-      email: true,
-      push: true,
-    });
-    expect(row("password_changed")).toMatchObject({ email: true, push: false });
-    expect(row("session_updated")).toMatchObject({ email: false, push: true });
   });
 });

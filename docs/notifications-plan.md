@@ -4,36 +4,58 @@ Covers NOTIF-1 to NOTIF-7 and ORG-3 (see `docs/requirements-catalog.md`). Build 
 time, email last**; each phase ends in something that works and is tested. Update the tracker
 (bottom) after every phase.
 
-## 1. What exists today
+## 1. What exists today (updated 2026-12-18)
 
-| Piece                                                           | State                                                                          |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `/notifications` page, list, filters, preferences card          | Built on **sample data** (`src/features/notifications`), no API                |
-| Email queue + worker (BullMQ, Redis), `scripts/email-worker.ts` | Built (auth emails: account setup, CMS access, organizer rejected, reset, OTP) |
-| Email dead letter queue (Redis) + admin screen                  | Built, but job data sits in Redis in plaintext (one-time links)                |
-| Serwist PWA                                                     | Built, no `push` handler yet                                                   |
-| Notification tables, SSE route, push, producers                 | **None**                                                                       |
+| Piece                                                           | State                                                                                                                                    |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Notification tables (`notifications`, `push_subscriptions`)     | Built, migration 0025 applied, schema tests passing                                                                                      |
+| `/notifications` page: list, filters, mark read, page numbers   | Built on the **real API** (sample data removed), tested                                                                                  |
+| In-app queue, worker, per-channel dead letter queue (Redis)     | Built: the queue carries only `{notificationId}`; the worker bumps a Redis counter; failed jobs end in `notification-in-app-dead-letter` |
+| Live delivery (SSE `GET /api/me/notifications/stream`)          | Built: reads the counter each second, reads Postgres only when it changed; bell badge and popup update live                              |
+| Bell + popup (`NotificationBell`, `NotificationToasts`)         | Built: unread badge, up to 3 popups, 8 s auto-close, one link per notification                                                           |
+| Producers                                                       | In-app for 10 of 11 types (all except `announcement`)                                                                                    |
+| Single-ticket page `/my-tickets/[eventId]`                      | Built: opened from the ticket notifications and from the paid confirmation screen                                                        |
+| Email queue + worker (BullMQ, Redis), `scripts/email-worker.ts` | Built (auth emails); the same script now also runs the in-app worker and both dead letter cleanups                                       |
+| Email dead letter queue (Redis) + admin screen                  | Built, but job data sits in Redis in plaintext (one-time links)                                                                          |
+| Serwist PWA                                                     | Built, no `push` handler yet                                                                                                             |
+| Push: subscribe API, service worker handlers, enable card       | Built (Phase 4, steps 4a to 4d). Sending a push from a notification (queue and worker, 4e) is **not built** yet                          |
+| Email channel for notifications, announcements                  | **Not built** (Phase 7 and ORG-3)                                                                                                        |
 
 ## 2. The situation matrix (the product rules)
 
 The channels for each situation are **fixed by this table**, not chosen by the user. That is why
-there are no per-user preference tables in this plan (the existing "Delivery preferences" card
-stays marked Static until we decide to add them).
+there are no per-user preference tables in this plan. (The static "Delivery preferences" card was
+removed from the page on 2026-12-18 because it was not built; add it back only with a real API.)
 
-| Situation (`type`)                   | In-app | Push |        Email        | Reason                                                |
-| ------------------------------------ | :----: | :--: | :-----------------: | ----------------------------------------------------- |
-| Forgot password → reset link         |   –    |  –   |       ✅ only       | Not logged in. **Not a notification row**: auth email |
-| `password_changed`                   |   ✅   |  –   |         ✅          | Security: must know even if they never open the app   |
-| `registration_confirmed` (free/paid) |   ✅   |  ✅  |         ✅          | Must survive in the inbox for check-in day            |
-| `payment_failed`                     |   ✅   |  ✅  |          –          | Mid-checkout, they are looking at the screen          |
-| `refund_processed`                   |   ✅   |  –   |         ✅          | Financial record, not urgent now                      |
-| `registration_cancelled`             |   ✅   |  ✅  |          –          | Know right away, not a record to dig up               |
-| `checked_in`                         |   ✅   |  ✅  |          –          | Confirms the scan worked, matters only right then     |
-| `event_cancelled`                    |   ✅   |  ✅  |         ✅          | Rare, high impact, must reach them even offline       |
-| `session_updated` (time/hall)        |   ✅   |  ✅  |          –          | Frequent: email would spam                            |
-| `session_cancelled`                  |   ✅   |  ✅  |          –          | Same                                                  |
-| `announcement`                       |   ✅   |  ✅  | only if `is_urgent` | Organizer flags urgent to also email everyone         |
-| `poll_opened`                        |   ✅   |  ✅  |          –          | Only matters for a few minutes                        |
+**This table is the single source of truth for which channel each situation uses** (the owner's
+own wording; do not ask for it again). The code mirrors it in `notification-registry.ts`
+(`channelsFor`), tested row by row.
+
+| Situation                              | `type`                   | In-app | Push |          Email          | Why                                                                                                         |
+| -------------------------------------- | ------------------------ | :----: | :--: | :---------------------: | ----------------------------------------------------------------------------------------------------------- |
+| Forgot password → reset link           | _(not a notification)_   |   —    |  —   |         ✅ only         | not logged in, email is the only way to reach them                                                          |
+| Password changed                       | `password_changed`       |   ✅   |  —   |           ✅            | security — they must know even if they never open the app again                                             |
+| Registered for an event (free or paid) | `registration_confirmed` |   ✅   |  ✅  |           ✅            | needs to survive in their inbox for check-in day                                                            |
+| Payment failed                         | `payment_failed`         |   ✅   |  ✅  |            —            | happens mid-checkout, they're already looking at the screen                                                 |
+| Refund processed                       | `refund_processed`       |   ✅   |  —   |           ✅            | financial record, but not urgent-right-now                                                                  |
+| Registration cancelled                 | `registration_cancelled` |   ✅   |  ✅  |            —            | _(updated — added push)_ they should know right away, but it's not a record they need to dig up later       |
+| **Checked in at the event**            | `checked_in`             |   ✅   |  ✅  |            —            | _(new)_ confirms the scan/check-in worked, matters right then, nothing to keep long-term                    |
+| Event cancelled by organizer           | `event_cancelled`        |   ✅   |  ✅  |           ✅            | rare, high-impact, must reach them even offline                                                             |
+| Session time/hall changed              | `session_updated`        |   ✅   |  ✅  |            —            | happens often — email would spam                                                                            |
+| Session cancelled                      | `session_cancelled`      |   ✅   |  ✅  |            —            | same reasoning                                                                                              |
+| Organizer posts an announcement        | `announcement`           |   ✅   |  ✅  | only if marked "urgent" | normal announcements are push+in-app; organizer can flag one as urgent to also email everyone (`is_urgent`) |
+| Poll opened during a session           | `poll_opened`            |   ✅   |  ✅  |            —            | only matters for a few minutes, irrelevant later                                                            |
+
+Quick reference:
+
+- **Push is used for (9 types):** `registration_confirmed`, `payment_failed`,
+  `registration_cancelled`, `checked_in`, `event_cancelled`, `session_updated`,
+  `session_cancelled`, `announcement`, `poll_opened`.
+- **Never pushed:** `password_changed`, `refund_processed`, and the forgot-password email.
+- **Email is used for:** `password_changed`, `registration_confirmed`, `refund_processed`,
+  `event_cancelled`, and `announcement` only when urgent (plus the forgot-password email, which is
+  an auth email, not a notification row).
+- **In-app:** every notification row, always.
 
 (The agenda reminder was dropped. NOTIF-1 "event reminders" therefore needs a decision: remove it
 from the catalog or add a `reminder` row to this matrix. Decide before Phase 7.)
@@ -176,8 +198,9 @@ Decisions taken while building: a "category" is just the notification **type** (
   else's id = 404), `POST …/read-all`. Permission `NOTIFICATION_VIEW`, rate limits user-read /
   user-write, never cached.
 - Done: API service, 4 hooks (one per file), the page on real data (skeleton / empty / error, a
-  tab per type, numbered pages), `NotificationBell` with the unread badge in the shell. The
-  preferences card stays Static and is built from the registry. The old sample data was removed.
+  tab per type, numbered pages), `NotificationBell` with the unread badge in the shell. The old
+  sample data was removed. (The Static "Delivery preferences" card built here was removed later,
+  on 2026-12-18.)
 - Done: first producer. A **free** ticket writes `registration_confirmed` inside the `register()`
   transaction (no registration without its notification, and the other way round).
 - Done (2026-12-17): the **paid** ticket. `payment-settlement.service.ts` (shared by the Stripe
@@ -236,6 +259,29 @@ Not yet run against a real Redis and browser: see "How to verify" below.
   3 times to see the job land in `notification-in-app-dead-letter` (Redis keys `bull:...`).
 
 ### Phase 4: Push channel (NOTIF-5 on closed tabs)
+
+Which situations use push: see the matrix in section 2 (9 types; never `password_changed` or
+`refund_processed`).
+
+**Progress (2026-12-18), built in sub-steps 4a to 4e:**
+
+- **4a Foundations, done:** `web-push` 4.0.0 (ESM only, named exports; loaded with `import()` at the
+  first send so other features and Jest never load it), VAPID env vars (`NEXT_PUBLIC_VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, all optional), `web-push.gateway.ts` (one send, five
+  results: `sent`, `gone`, `retry`, `fatal`, `not_configured`).
+- **4b Subscribe API, done:** `GET` / `POST /api/me/push-subscriptions`, `DELETE …/[id]`; keys
+  checked by shape; upsert by endpoint (a device follows whoever signs in on that browser); the API
+  never returns the address or keys.
+- **4c Service worker, done:** `push` and `notificationclick` in `app/sw.ts`; the pure helpers
+  (`src/core/pwa/push-payload.ts`) check the message and only open same-origin paths.
+- **4d Browser subscribe and UI, done:** `core/pwa/push-device.ts` (permission, `pushManager.subscribe`,
+  remembered device id), `PushNotificationsCard` on `/notifications`, logout removes this browser's
+  device first. The static "Delivery preferences" card was removed.
+- **4e Delivery, todo:** `notification-push` queue and worker, push branch in `dispatch()`, push
+  dead letter queue, `PUSH_*` error codes (moved here from Phase 5), `push_sent_at` stamped only when
+  at least one device accepted it. The sweeper moves to Phase 8.
+
+Original checklist:
 
 - Install `web-push`; VAPID keys; validated env vars (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
   `VAPID_SUBJECT`), public key only to the client.
@@ -309,6 +355,10 @@ in their own phases.
   receipt" (`/payment-history/<paymentId>`, a receipt has the payment's id); `refund_processed` →
   its receipt (`/payment-history/<refundId>`); `payment_failed` → the history list (a failed
   payment has no receipt). A free registration has no payment, so it still opens the ticket.
+  **Decided on the server:** `notificationAction` (one `switch` on the type, in
+  `utils/notification-action.ts`) is called by `toNotificationDto`; the list API and the SSE stream
+  send the same DTO, and the client only renders `action.href` and `action.label` (it never sees
+  the linked ids). Only in-app paths are possible (`href` must start with `/`).
 - **The popup** for a notification that arrives live (`NotificationToasts`, drawn into `<body>`,
   bottom-right and the bottom of a phone): icon, title, start of the message, the notification's
   link, a close button; at most 3 at once; closes after 8 s but not while the mouse or the keyboard
@@ -357,8 +407,23 @@ collection, architecture diagram.
 | 1 Schema and migration           | Done: schema, migration 0025 applied, schema test passing (only the commit is left) | 2026-12-17 |
 | 2 In-app: inbox + first producer | Built and tested, free AND paid ticket; left: your manual check                     | 2026-12-17 |
 | 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check       | 2026-12-17 |
-| 4 Push channel                   | Todo                                                                                |            |
+| 4 Push channel                   | In progress: 4a to 4d done (subscribe, worker, UI); 4e delivery (queue) is todo     | 2026-12-18 |
 | 5 Dead letter admin (retry)      | Todo (the queues themselves are built with each channel)                            |            |
 | 6 Producers                      | In-app done for 10 of 11 types; left: announcements (ORG-3), your manual check      | 2026-12-17 |
+| 6b UI after the producers        | Done: ticket page, popup, money notifications open the payment history; left: check | 2026-12-18 |
 | 7 Email channel (last)           | Todo                                                                                |            |
 | 8 Hardening + docs               | Todo                                                                                |            |
+
+### Still open (as of 2026-12-18)
+
+- **Your manual check** of Phases 2, 3 and 6: free and paid registration, cancel, check-in, failed
+  payment, refund, event/session/poll changes, the bell, the popup, and both ticket links. The new
+  SQL (`findAfter`, `insertMany`, the transactions with hooks) is only tested with fakes so far.
+- **Announcements** (`announcement`, ORG-3): not part of this round.
+- **Parked hardening:** a failing `notify()` inside a producer's transaction rolls the whole thing
+  back (for a paid ticket, the confirmation). A savepoint around `notify()` would stop that.
+- **Offline ticket:** the single-ticket query is not kept on the device yet (the QR would need a
+  rule for it).
+- **Catalog:** NOTIF-2 to NOTIF-5 and NOTIF-7 stay `Todo` in `docs/requirements-catalog.md` until
+  you have verified them.
+- **Later phases:** push (4), dead letter admin and retry (5), email (7), hardening (8).

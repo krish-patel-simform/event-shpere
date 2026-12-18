@@ -8,15 +8,6 @@ export type NotificationGroupKey =
 export type NotificationTone =
   "success" | "warning" | "danger" | "brand" | "neutral";
 
-/** One row of the delivery preferences. `push: null` = that channel does not exist for the row. */
-export type NotificationPreference = {
-  id: string;
-  label: string;
-  description?: string;
-  email: boolean;
-  push: boolean | null;
-};
-
 export type NotificationTypeMeta = {
   tone: NotificationTone;
   icon: LucideIcon;
