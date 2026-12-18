@@ -29,7 +29,7 @@ export function DataTable<Row>({
   getRowKey,
 }: DataTableProps<Row>) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
           <tr>

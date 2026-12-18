@@ -200,7 +200,7 @@ export function SessionAttendeeList({
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-sm">
                 <caption className="sr-only">
                   People holding a seat in this session

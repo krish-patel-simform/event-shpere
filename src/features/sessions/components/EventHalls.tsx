@@ -175,7 +175,7 @@ function HallsTable({
           This venue has no halls yet. An administrator adds them.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">
               Halls of this event&apos;s venue

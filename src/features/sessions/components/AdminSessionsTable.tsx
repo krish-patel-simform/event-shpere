@@ -66,7 +66,7 @@ export function AdminSessionsTable({
 
   return (
     <>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm">
           <caption className="sr-only">Sessions from every event</caption>
           <thead className="bg-surface-subtle text-left text-xs uppercase tracking-wide text-muted">
