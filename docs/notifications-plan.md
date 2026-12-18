@@ -13,13 +13,13 @@ time, email last**; each phase ends in something that works and is tested. Updat
 | In-app queue, worker, per-channel dead letter queue (Redis)      | Built: the queue carries only `{notificationId}`; the worker bumps a Redis counter; failed jobs end in `notification-in-app-dead-letter` |
 | Live delivery (SSE `GET /api/me/notifications/stream`)           | Built: reads the counter each second, reads Postgres only when it changed; bell badge and popup update live                              |
 | Bell + popup (`NotificationBell`, `NotificationToasts`)          | Built: unread badge, up to 3 popups, 8 s auto-close, one link per notification                                                           |
-| Producers                                                        | In-app for 10 of 11 types (all except `announcement`)                                                                                    |
+| Producers                                                        | In-app and push for all 11 types (event announcements included)                                                                          |
 | Single-ticket page `/my-tickets/[eventId]`                       | Built: opened from the ticket notifications and from the paid confirmation screen                                                        |
 | Email queue + worker (BullMQ, Redis), `scripts/email-worker.ts`  | Built (auth emails); the same script now also runs the in-app worker and both dead letter cleanups                                       |
 | Email dead letter queue (Redis) + admin screen                   | Built, but job data sits in Redis in plaintext (one-time links)                                                                          |
 | Serwist PWA                                                      | Built, no `push` handler yet                                                                                                             |
 | Push: subscribe API, worker handlers, enable card, queue, sender | Built (Phase 4, steps 4a to 4e); not yet checked by hand in a real browser                                                               |
-| Email channel for notifications, announcements                   | **Not built** (Phase 7 and ORG-3)                                                                                                        |
+| Email channel for notifications, announcements                   | **Built for urgent announcements only** (the other four types are deferred, Phase 7)                                                     |
 
 ## 2. The situation matrix (the product rules)
 
@@ -381,9 +381,8 @@ the whole suite pass (10,292 tests).** Every producer follows the same rule: `no
 
 Fan-out uses `notifyMany` (one multi-row INSERT per 500 people) and `dispatch` adds all the in-app
 jobs with one `addBulk` per 500. Decisions: a paid **session seat** sends nothing (not in the
-matrix); `checked_in` is the event check-in only; **announcements are NOT built** (ORG-3: it needs
-a compose form, a route with an ownership check and `NOTIFICATION_SEND_EVENT`, and an urgent
-toggle). Known limits: the new SQL (`findAfter`, `insertMany`, the three transactions with hooks)
+matrix); `checked_in` is the event check-in only; **event announcements were built afterwards**
+(2026-12-18, see "Event announcements" below). Known limits: the new SQL (`findAfter`, `insertMany`, the three transactions with hooks)
 is only unit-tested with fakes, not against a real database; push and email for these types come
 in their own phases.
 
@@ -414,7 +413,65 @@ in their own phases.
   is on it; a polite live region. The bell owns it: the stream hook calls `onNotification` for each
   live message.
 
+#### Event announcements (built 2026-12-18, Build mode; left: your manual check)
+
+An organizer writes a short message and everyone holding a ticket is told, in-app and by push.
+
+- **Feature** `src/features/announcements` (it imports `events/server` for the ownership rule and
+  `notifications/server` for delivery; neither imports it back). No migration: the `announcement`
+  type and `is_urgent` already existed.
+- **API** `POST /api/events/[eventId]/announcements`, body `{ title (1-100), message (0-300),
+isUrgent }`, answers `{ recipients }`. Permission `NOTIFICATION_SEND_EVENT` (organizer only; an
+  admin gets 403). The audience is never in the request: it is every `registered` ticket holder,
+  one row per person.
+- **Rules** (`announcement.service.send`): the organizer must OWN the event (`getEventIfOrgOwns`,
+  a write: someone else's event is 404); the event must be published (409 `EVENT_NOT_PUBLISHED`)
+  and not over (409 `EVENT_ENDED`); one announcement per event every 15 s (Redis `SET NX`, 429,
+  stops a double click); at most 20 per event per organizer per day (429). The rows are written in
+  ONE transaction (all attendees or nobody) and queued with `dispatch` after the commit. Nobody
+  registered: nothing is saved and it answers 0.
+- **Screen** the event's new **Announcements** tab (`/organizer/events/[eventId]/announcements`):
+  title, message, an urgent checkbox, then a confirmation that says how many people will be told.
+  A draft, finished or cancelled event shows why it cannot be announced to instead of the form.
+- **Urgent** is saved on each notification, shows an "Urgent" badge, and ALSO sends an email (the
+  only email built so far, see Phase 7).
+- **Check by hand**: publish an event, register a second account (turn push on for it), send an
+  announcement from the organizer's tab, and watch the bell, the popup and the push arrive; press
+  send twice quickly and see the 15 s wait; try the same event as another organizer (404).
+
 ### Phase 7: Email channel, last (reuse the existing queue)
+
+**Built 2026-12-18 for URGENT ANNOUNCEMENTS ONLY (Build mode; left: apply the migration and your
+manual check).** Decision: the other four types of the matrix (`password_changed`,
+`registration_confirmed`, `refund_processed`, `event_cancelled`) send no email for now; they are
+built when the profile update work is built. To switch one on, add `"email"` back to its row in
+`notification-registry.ts` (and its test); nothing else changes.
+
+- **Migration** `drizzle/0026_*.sql`: `notifications.email_sent_at` (nullable). Run
+  `pnpm db:migrate`. No sweeper index (there is no sweeper yet).
+- **Job** `notification-email` in the EXISTING `email` queue, data `{ notificationId }` only
+  (`.strict()` schema, so an address or a title is refused). Job id `notification-email-<id>`.
+  `dispatch` queues it for every notification whose channels include `email`
+  (`enqueueNotificationEmails`, `addBulk` per 500, after the commit, never throws).
+- **Worker**: the same email worker. Its new case hands the id to a handler that
+  `scripts/email-worker.ts` passes in (`startEmailWorker({ notificationEmail })`), so the email
+  feature never imports notifications (notifications already imports email to queue). The handler
+  is `notification-email.processor.ts`: it reads the row, the address and the first name from
+  Postgres, skips a deleted notification, an already stamped one, or a type the matrix gives no
+  email, renders `email/templates/notification.template.ts` (escaped, one-line subject, absolute
+  link), sends with Resend key `notification-email/<id>`, then stamps `email_sent_at`.
+- **Exactly once**: two layers, the stamp and the Resend idempotency key (a run that sent but could
+  not stamp is retried safely).
+- **Failures** go to the EXISTING `email-dead-letter` queue and the Email failures screen (type
+  "Notification", recipient shown as "unknown" because the job holds no address). The message
+  stored there is fixed text, never a raw database error.
+- **Where it is sent**: `sendEmail` sends to `EMAIL_TO` from the environment (the Resend sandbox
+  setup), not to the attendee's own address. Change that one line when a domain is verified.
+- **Check by hand**: apply the migration, restart the worker (`pnpm worker:email`), send an
+  announcement marked urgent, and look for the email in the `EMAIL_TO` inbox; send a normal one
+  and see none; send the urgent one again and see no duplicate.
+
+The original design (kept for the other four types):
 
 - Add `email_sent_at` (and an index for the sweeper) in a small migration.
 - New email job `notification-email` with data `{ notificationId }` only; `EmailJobs` gets a line;
@@ -458,9 +515,9 @@ collection, architecture diagram.
 | 3 In-app: queue, worker, SSE     | Built and tested (in-app dead letter queue included); left: your manual check           | 2026-12-17 |
 | 4 Push channel                   | Done: built, tested, and checked by hand (in-app and push both arrived on a deployment) | 2026-12-18 |
 | 5 Dead letter admin (retry)      | Built and tested (permission, API, screen, retry/discard); left: seed + your check      | 2026-12-18 |
-| 6 Producers                      | In-app done for 10 of 11 types; left: announcements (ORG-3), your manual check          | 2026-12-17 |
+| 6 Producers                      | All 11 types built (announcements 2026-12-18); left: your manual check                  | 2026-12-18 |
 | 6b UI after the producers        | Done: ticket page, popup, money notifications open the payment history; left: check     | 2026-12-18 |
-| 7 Email channel (last)           | Todo                                                                                    |            |
+| 7 Email channel (last)           | Urgent announcements only, built; the other 4 types wait for the profile update work    | 2026-12-18 |
 | 8 Hardening + docs               | Todo                                                                                    |            |
 
 ### Still open (as of 2026-12-18)
@@ -468,11 +525,17 @@ collection, architecture diagram.
 - **Your manual check** of Phases 2, 3 and 6: free and paid registration, cancel, check-in, failed
   payment, refund, event/session/poll changes, the bell, the popup, and both ticket links. The new
   SQL (`findAfter`, `insertMany`, the transactions with hooks) is only tested with fakes so far.
-- **Announcements** (`announcement`, ORG-3): not part of this round.
+- **Announcements** (`announcement`, ORG-3, NOTIF-6): event announcements are built (below). Not
+  built: platform-wide announcements by an admin (`NOTIFICATION_SEND_ALL`, no requirement asks for
+  it) and a history of sent announcements (it would need a table of its own).
 - **Parked hardening:** a failing `notify()` inside a producer's transaction rolls the whole thing
   back (for a paid ticket, the confirmation). A savepoint around `notify()` would stop that.
 - **Offline ticket:** the single-ticket query is not kept on the device yet (the QR would need a
   rule for it).
 - **Catalog:** NOTIF-2 to NOTIF-5 and NOTIF-7 stay `Todo` in `docs/requirements-catalog.md` until
   you have verified them.
-- **Later phases:** push (4), dead letter admin and retry (5), email (7), hardening (8).
+- **Email (Phase 7)** is built only for urgent announcements (2026-12-18). Decision: no email for
+  registration, cancellation, refund, password change or event cancelled yet; they are built when
+  the profile update work is built.
+- **Apply the migration** `drizzle/0026_*.sql` (`pnpm db:migrate`) before the worker sends email.
+- **Later phases:** hardening (8). Built already: push (4), dead letter admin and retry (5).
