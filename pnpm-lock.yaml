@@ -56,6 +56,9 @@ importers:
       bullmq:
         specifier: ^6.3.16
         version: 6.3.17(ioredis@6.0.0(supports-color@8.1.1))(pg@8.23.1)
+      dotenv:
+        specifier: ^18.0.8
+        version: 18.0.8
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@neondatabase/serverless@1.2.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -116,6 +119,9 @@ importers:
       stripe:
         specifier: ^23.2.0
         version: 23.2.0(@types/node@20.19.43)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
       web-push:
         specifier: ^4.0.0
         version: 4.0.0(supports-color@8.1.1)
@@ -162,9 +168,6 @@ importers:
       '@types/web-push':
         specifier: ^3.6.4
         version: 3.6.4
-      dotenv:
-        specifier: ^18.0.8
-        version: 18.0.8
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
@@ -201,9 +204,6 @@ importers:
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@types/node@20.19.43)(typescript@5.9.3)
-      tsx:
-        specifier: ^4.23.15
-        version: 4.23.15
       typescript:
         specifier: ^5
         version: 5.9.3

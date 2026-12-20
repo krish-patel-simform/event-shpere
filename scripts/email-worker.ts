@@ -1,10 +1,12 @@
 // Background worker process: a separate, long-running process (Vercel functions cannot host it).
 // It runs every queue worker of the app: the email worker, and the in-app and push notification workers.
-// Run with: npm run worker:email   (needs a running Redis at REDIS_URL, and RESEND_API_KEY + EMAIL_FROM)
+// Run with: pnpm worker:email   (needs a running Redis at REDIS_URL, and RESEND_API_KEY + EMAIL_FROM)
+// On a host that needs an open port (a free Render web service) it also serves a health check on $PORT.
 //
 // `--conditions=react-server` in the npm script turns `server-only` imports into no-ops,
 // the same way the seed script reuses server code.
 import "dotenv/config";
+import { createServer } from "node:http";
 import {
   startEmailDeadLetterCleanup,
   startEmailWorker,
@@ -45,9 +47,24 @@ console.log("[notifications] push worker started, waiting for jobs…");
 const stopSweeper = startNotificationSweeper();
 console.log("[notifications] sweeper started");
 
+// A free Render *web service* must listen on $PORT or the deploy is marked failed, and it spins
+// down after 15 minutes without inbound HTTP traffic. So when PORT is set (Render sets it; locally
+// it is not), answer 200 "ok" to anyone: the platform's check and an uptime pinger use it.
+// The workers never use this port (they talk to Redis). It answers a fixed word only: the URL is
+// public, so no stats, no env, nothing about the queues.
+const healthServer = process.env.PORT
+  ? createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "text/plain" });
+      response.end("ok");
+    }).listen(Number(process.env.PORT), () =>
+      console.log(`[workers] health port ${process.env.PORT} listening`),
+    )
+  : null;
+
 // Finish the jobs in progress before exiting (Ctrl+C or a platform shutdown).
 async function shutdown(signal: string) {
   console.log(`[workers] ${signal} received, closing workers…`);
+  healthServer?.close();
   stopCleanup();
   stopInAppCleanup();
   stopPushCleanup();
