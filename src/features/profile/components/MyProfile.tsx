@@ -1,6 +1,7 @@
 "use client";
 
 import { Alert, Button } from "@/src/core/ui";
+import { useChangeMyPassword } from "../hooks/useChangeMyPassword";
 import { useGetMyProfile } from "../hooks/useGetMyProfile";
 import { useUpdateMyProfile } from "../hooks/useUpdateMyProfile";
 import { toUpdateProfileBody } from "../utils/profile-form";
@@ -29,6 +30,7 @@ function PageFrame({ children }: { children: React.ReactNode }) {
 export function MyProfile() {
   const query = useGetMyProfile();
   const update = useUpdateMyProfile();
+  const { changeMyPassword } = useChangeMyPassword();
 
   if (query.isPending) {
     return (
@@ -76,6 +78,9 @@ export function MyProfile() {
       onSaveProfile={async (values) => {
         await update.mutateAsync(toUpdateProfileBody(values));
       }}
+      // Resolves with how many other sign-ins were ended; a wrong current password throws an
+      // ApiError with a field error, which the card shows under that field.
+      onChangePassword={changeMyPassword}
     />
   );
 }

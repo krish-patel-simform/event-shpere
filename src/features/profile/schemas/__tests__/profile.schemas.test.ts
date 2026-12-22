@@ -1,7 +1,9 @@
 /** @jest-environment jsdom */
 import { TEST_PROFILE, VALID_PASSWORD } from "../../__fixtures__/profile";
 import {
+  changePasswordBodySchema,
   changePasswordFormSchema,
+  changePasswordResponseSchema,
   profileFormSchema,
   profileResponseSchema,
   updateProfileBodySchema,
@@ -220,6 +222,69 @@ describe("changePasswordFormSchema", () => {
     expect(messages(result)).toEqual([
       "newPassword: Choose a password that is different from the current one",
     ]);
+  });
+});
+
+describe("changePasswordBodySchema", () => {
+  const valid = {
+    currentPassword: "Old!Passw0rd",
+    newPassword: VALID_PASSWORD,
+    confirmPassword: VALID_PASSWORD,
+  };
+
+  it("is the same rule as the form: one definition, so they cannot drift", () => {
+    expect(changePasswordBodySchema).toBe(changePasswordFormSchema);
+  });
+
+  it("accepts a strong new password that is confirmed and different from the current one", () => {
+    expect(changePasswordBodySchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("drops a field it does not know (a user id cannot choose whose password changes)", () => {
+    const parsed = changePasswordBodySchema.parse({
+      ...valid,
+      userId: "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10",
+    });
+
+    expect(parsed).toEqual(valid);
+  });
+
+  it("refuses a missing field", () => {
+    for (const key of Object.keys(valid)) {
+      const without = Object.fromEntries(
+        Object.entries(valid).filter(([name]) => name !== key),
+      );
+      expect(changePasswordBodySchema.safeParse(without).success).toBe(false);
+    }
+  });
+});
+
+describe("changePasswordResponseSchema", () => {
+  it("accepts a count of other sign-ins ended, zero or more", () => {
+    expect(
+      changePasswordResponseSchema.parse({ otherSessionsSignedOut: 0 }),
+    ).toEqual({ otherSessionsSignedOut: 0 });
+    expect(
+      changePasswordResponseSchema.safeParse({ otherSessionsSignedOut: 3 })
+        .success,
+    ).toBe(true);
+  });
+
+  it("refuses a negative or fractional count, and drops anything else", () => {
+    expect(
+      changePasswordResponseSchema.safeParse({ otherSessionsSignedOut: -1 })
+        .success,
+    ).toBe(false);
+    expect(
+      changePasswordResponseSchema.safeParse({ otherSessionsSignedOut: 1.5 })
+        .success,
+    ).toBe(false);
+    expect(
+      changePasswordResponseSchema.parse({
+        otherSessionsSignedOut: 1,
+        passwordHash: "secret",
+      }),
+    ).toEqual({ otherSessionsSignedOut: 1 });
   });
 });
 

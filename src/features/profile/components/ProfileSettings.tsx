@@ -3,6 +3,7 @@
 import { useHasPermission } from "@/src/features/auth";
 import type {
   ChangePasswordFormValues,
+  ChangePasswordResponseDto,
   ProfileFormValues,
 } from "../schemas/profile.schemas";
 import type { ProfileDetails } from "../types/profile";
@@ -22,7 +23,10 @@ type ProfileSettingsProps = {
   profile: ProfileDetails;
   /** Saves the profile form (MyProfile sends it to the API). */
   onSaveProfile: (values: ProfileFormValues) => void | Promise<void>;
-  onChangePassword?: (values: ChangePasswordFormValues) => void | Promise<void>;
+  /** Changes the password (MyProfile sends it to the API); answers how many other sign-ins ended. */
+  onChangePassword: (
+    values: ChangePasswordFormValues,
+  ) => Promise<ChangePasswordResponseDto>;
 };
 
 const SECTIONS = [
@@ -37,8 +41,7 @@ const SECTIONS = [
  * "Profile & settings": one page for every role, with one role badge. What differs is chosen by
  * permission, never by role name: editing needs PROFILE_MANAGE, the email topics depend on
  * ORGANIZER_VERIFY (platform topics) or not (event topics), and the card needs NOTIFICATION_MANAGE.
- * The details are real (read and saved by MyProfile); changing the password sends nothing to a
- * server yet.
+ * The details and both forms are real: MyProfile reads and saves them through the API.
  */
 export function ProfileSettings({
   profile,

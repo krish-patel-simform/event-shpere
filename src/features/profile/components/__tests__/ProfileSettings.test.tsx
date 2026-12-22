@@ -3,6 +3,7 @@ import "@testing-library/jest-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
+import { ApiError } from "@/src/core/api-client/base-api.service";
 import { useHasPermission } from "@/src/features/auth";
 import { TEST_PROFILE, VALID_PASSWORD } from "../../__fixtures__/profile";
 import { ProfileSettings as LoadedProfileSettings } from "../ProfileSettings";
@@ -11,12 +12,14 @@ import { ProfileSettings as LoadedProfileSettings } from "../ProfileSettings";
 function ProfileSettings({
   profile = TEST_PROFILE,
   onSaveProfile = jest.fn(),
+  onChangePassword = jest.fn().mockResolvedValue({ otherSessionsSignedOut: 0 }),
   ...rest
 }: Partial<ComponentProps<typeof LoadedProfileSettings>>) {
   return (
     <LoadedProfileSettings
       profile={profile}
       onSaveProfile={onSaveProfile}
+      onChangePassword={onChangePassword}
       {...rest}
     />
   );
@@ -29,10 +32,8 @@ jest.mock("@/src/features/auth", () => ({
 }));
 const hasPermission = jest.mocked(useHasPermission);
 
-// The password form still shows the sample note; the profile form says it was really saved.
-const SAVED_NOTE = "Saved (sample data, not sent to the server yet)";
 const PROFILE_SAVED = "Your profile was saved";
-const fetchMock = jest.fn();
+const PASSWORD_CHANGED = "Your password was changed";
 
 /** The permissions of the signed-in person, whatever role they have. */
 function grant(...codes: string[]) {
@@ -40,8 +41,6 @@ function grant(...codes: string[]) {
 }
 
 beforeEach(() => {
-  fetchMock.mockReset();
-  global.fetch = fetchMock;
   grant("PROFILE_VIEW", "PROFILE_MANAGE", "NOTIFICATION_MANAGE");
 });
 
@@ -228,7 +227,8 @@ describe("profile form", () => {
     await user.click(screen.getByRole("button", { name: "Save profile" }));
 
     expect(await screen.findByText(PROFILE_SAVED)).toBeInTheDocument();
-    expect(screen.queryByText(SAVED_NOTE)).not.toBeInTheDocument();
+    // Saving the profile says nothing about the password form.
+    expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
   });
 
   it("hands every field, trimmed, to onSaveProfile, and shows the trimmed text afterwards", async () => {
@@ -367,7 +367,7 @@ describe("change password form", () => {
       await screen.findByText("Enter your current password"),
     ).toBeInTheDocument();
     expect(screen.getByText("Confirm your new password")).toBeInTheDocument();
-    expect(screen.queryByText(SAVED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
   });
 
   it("applies the password rules", async () => {
@@ -383,7 +383,7 @@ describe("change password form", () => {
     expect(
       await screen.findByText(/Password must be at least 8 characters/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(SAVED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
   });
 
   it("says when the confirmation does not match", async () => {
@@ -401,9 +401,12 @@ describe("change password form", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the sample note, empties the fields and sends nothing", async () => {
+  it("hands the three values to onChangePassword, says it was changed and empties the fields", async () => {
     const user = userEvent.setup();
-    render(<ProfileSettings />);
+    const onChangePassword = jest
+      .fn()
+      .mockResolvedValue({ otherSessionsSignedOut: 0 });
+    render(<ProfileSettings onChangePassword={onChangePassword} />);
 
     await fill(user, {
       current: "Old!Passw0rd",
@@ -411,11 +414,146 @@ describe("change password form", () => {
       confirm: VALID_PASSWORD,
     });
 
-    expect(await screen.findByText(SAVED_NOTE)).toBeInTheDocument();
+    expect(await screen.findByText(PASSWORD_CHANGED)).toBeInTheDocument();
+    expect(onChangePassword).toHaveBeenCalledTimes(1);
+    expect(onChangePassword).toHaveBeenCalledWith({
+      currentPassword: "Old!Passw0rd",
+      newPassword: VALID_PASSWORD,
+      confirmPassword: VALID_PASSWORD,
+    });
+    // Never keep a password in the form after it was used.
     expect(screen.getByLabelText("Current password")).toHaveValue("");
     expect(screen.getByLabelText("New password")).toHaveValue("");
     expect(screen.getByLabelText("Confirm new password")).toHaveValue("");
-    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [0, "You are not signed in anywhere else."],
+    [1, "We signed you out of 1 other device. You stay signed in here."],
+    [3, "We signed you out of 3 other devices. You stay signed in here."],
+  ])(
+    "tells how many other sign-ins were ended (%i)",
+    async (count, sentence) => {
+      const user = userEvent.setup();
+      render(
+        <ProfileSettings
+          onChangePassword={jest
+            .fn()
+            .mockResolvedValue({ otherSessionsSignedOut: count })}
+        />,
+      );
+
+      await fill(user, {
+        current: "Old!Passw0rd",
+        next: VALID_PASSWORD,
+        confirm: VALID_PASSWORD,
+      });
+
+      expect(await screen.findByText(sentence)).toBeInTheDocument();
+    },
+  );
+
+  it("shows a wrong current password under that field, not as an alert, and keeps what was typed", async () => {
+    const user = userEvent.setup();
+    const onChangePassword = jest
+      .fn()
+      .mockRejectedValue(
+        new ApiError(
+          400,
+          "VALIDATION_ERROR",
+          "Your current password is incorrect",
+          { currentPassword: ["Your current password is incorrect"] },
+        ),
+      );
+    render(<ProfileSettings onChangePassword={onChangePassword} />);
+
+    await fill(user, {
+      current: "Wrong!Passw0rd",
+      next: VALID_PASSWORD,
+      confirm: VALID_PASSWORD,
+    });
+
+    const current = screen.getByLabelText("Current password");
+    expect(
+      await screen.findByText("Your current password is incorrect"),
+    ).toBeInTheDocument();
+    expect(current).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.queryByText("We couldn't change your password"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
+    expect(current).toHaveValue("Wrong!Passw0rd");
+    expect(screen.getByLabelText("New password")).toHaveValue(VALID_PASSWORD);
+  });
+
+  it.each([
+    [429, "RATE_LIMITED", "Too many wrong passwords. Try again in 15 minutes."],
+    [
+      409,
+      "PASSWORD_CHANGED",
+      "Your password was changed while you were doing this. Try again.",
+    ],
+  ])("shows what the server said for a %i", async (status, code, message) => {
+    const user = userEvent.setup();
+    render(
+      <ProfileSettings
+        onChangePassword={jest
+          .fn()
+          .mockRejectedValue(new ApiError(status, code, message))}
+      />,
+    );
+
+    await fill(user, {
+      current: "Old!Passw0rd",
+      next: VALID_PASSWORD,
+      confirm: VALID_PASSWORD,
+    });
+
+    expect(
+      await screen.findByText("We couldn't change your password"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
+  });
+
+  it("says nothing was changed for any other failure, without leaking its message", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProfileSettings
+        onChangePassword={jest
+          .fn()
+          .mockRejectedValue(new ApiError(500, "SERVER", "stack trace here"))}
+      />,
+    );
+
+    await fill(user, {
+      current: "Old!Passw0rd",
+      next: VALID_PASSWORD,
+      confirm: VALID_PASSWORD,
+    });
+
+    expect(
+      await screen.findByText("We couldn't change your password"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Nothing was changed. Try again in a moment."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("stack trace here")).not.toBeInTheDocument();
+  });
+
+  it("does not call the server for an invalid form", async () => {
+    const user = userEvent.setup();
+    const onChangePassword = jest.fn();
+    render(<ProfileSettings onChangePassword={onChangePassword} />);
+
+    await fill(user, {
+      current: "Old!Passw0rd",
+      next: "weak",
+      confirm: "weak",
+    });
+
+    await screen.findByText(/Password must be at least 8 characters/);
+    expect(onChangePassword).not.toHaveBeenCalled();
   });
 
   it("can show a password with the Show button", async () => {

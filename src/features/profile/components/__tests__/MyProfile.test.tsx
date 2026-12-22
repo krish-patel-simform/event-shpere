@@ -10,7 +10,11 @@ import { TEST_PROFILE } from "../../__fixtures__/profile";
 import { MyProfile } from "../MyProfile";
 
 jest.mock("../../api/profile-api.service", () => ({
-  profileApiService: { getMyProfile: jest.fn(), updateMyProfile: jest.fn() },
+  profileApiService: {
+    getMyProfile: jest.fn(),
+    updateMyProfile: jest.fn(),
+    changeMyPassword: jest.fn(),
+  },
 }));
 const api = jest.mocked(profileApiService);
 
@@ -179,5 +183,123 @@ describe("MyProfile: saving", () => {
       await screen.findByText("Your profile was saved"),
     ).toBeInTheDocument();
     expect(api.updateMyProfile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("MyProfile: changing the password", () => {
+  const NEW = "Str0ng!Passw0rd";
+
+  async function fillAndSubmit(current: string, next = NEW) {
+    await screen.findByRole("textbox", { name: "First name" });
+    await userEvent.type(screen.getByLabelText("Current password"), current);
+    await userEvent.type(screen.getByLabelText("New password"), next);
+    await userEvent.type(screen.getByLabelText("Confirm new password"), next);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Update password" }),
+    );
+  }
+
+  beforeEach(() => api.getMyProfile.mockResolvedValue(TEST_PROFILE));
+
+  it("sends the three values to the API (no user id), then says how many other devices were signed out", async () => {
+    api.changeMyPassword.mockResolvedValue({ otherSessionsSignedOut: 2 });
+    renderPage();
+
+    await fillAndSubmit("Old!Passw0rd");
+
+    expect(
+      await screen.findByText("Your password was changed"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "We signed you out of 2 other devices. You stay signed in here.",
+      ),
+    ).toBeInTheDocument();
+    expect(api.changeMyPassword).toHaveBeenCalledTimes(1);
+    expect(api.changeMyPassword.mock.calls[0]).toEqual([
+      {
+        currentPassword: "Old!Passw0rd",
+        newPassword: NEW,
+        confirmPassword: NEW,
+      },
+    ]);
+    // The form is emptied, and the profile form is untouched.
+    expect(screen.getByLabelText("Current password")).toHaveValue("");
+    expect(api.updateMyProfile).not.toHaveBeenCalled();
+  });
+
+  it("shows a wrong current password under that field, and the page stays as it is", async () => {
+    api.changeMyPassword.mockRejectedValue(
+      new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Your current password is incorrect",
+        { currentPassword: ["Your current password is incorrect"] },
+      ),
+    );
+    renderPage();
+
+    await fillAndSubmit("Wrong!Passw0rd");
+
+    expect(
+      await screen.findByText("Your current password is incorrect"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Current password")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByText("Your password was changed")).toBeNull();
+    // Still the signed-in page: nothing was reset and no "logged out" state appeared.
+    expect(
+      screen.getByRole("textbox", { name: "First name" }),
+    ).toBeInTheDocument();
+  });
+
+  it("can try again after a wrong password", async () => {
+    api.changeMyPassword.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Your current password is incorrect",
+        { currentPassword: ["Your current password is incorrect"] },
+      ),
+    );
+    api.changeMyPassword.mockResolvedValue({ otherSessionsSignedOut: 0 });
+    renderPage();
+
+    await fillAndSubmit("Wrong!Passw0rd");
+    await screen.findByText("Your current password is incorrect");
+
+    const current = screen.getByLabelText("Current password");
+    await userEvent.clear(current);
+    await userEvent.type(current, "Old!Passw0rd");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Update password" }),
+    );
+
+    expect(
+      await screen.findByText("Your password was changed"),
+    ).toBeInTheDocument();
+    expect(api.changeMyPassword).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the person to wait when there were too many wrong passwords", async () => {
+    api.changeMyPassword.mockRejectedValue(
+      new ApiError(
+        429,
+        "RATE_LIMITED",
+        "Too many wrong passwords. Try again in 15 minutes.",
+      ),
+    );
+    renderPage();
+
+    await fillAndSubmit("Old!Passw0rd");
+
+    expect(
+      await screen.findByText("We couldn't change your password"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Too many wrong passwords. Try again in 15 minutes."),
+    ).toBeInTheDocument();
   });
 });

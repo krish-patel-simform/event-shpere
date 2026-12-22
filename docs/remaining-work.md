@@ -134,13 +134,15 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 
 ## 4. Auth and admin (week 1 leftovers)
 
-- [ ] **AUTH-3** profile: `GET` and `PATCH /api/me/profile` (names in `users`; phone, city, postal
-      code in `user_profiles`). `/profile` runs on sample data until this exists. **Next step, see
-      section 9.**
+- [x] **AUTH-3** profile: `GET` and `PATCH /api/me/profile` (names in `users`; phone, city, postal
+      code in `user_profiles`). Done and checked 2026-12-22: `/profile` shows and saves the real
+      details; the email address is disabled and the API refuses it (strict body).
 - [ ] **AUTH-4** avatar: `POST` and `DELETE /api/me/profile/avatar`, stored in `user_profiles`
       (reuse the speaker photo checks; delete the old file).
-- [ ] **AUTH-5** change password: `PATCH /api/me/password`. A wrong current password is a 400 on
+- [x] **AUTH-5** change password: `PATCH /api/me/password`. A wrong current password is a 400 on
       the field, not 401. One transaction updates it and ends the user's other sessions.
+      Done and checked 2026-12-22: keeps the current session, ends the others, uses up old reset
+      links, in-app "password changed" notification, 5 wrong guesses per 15 minutes per account.
 - [ ] **Profile page** `/profile`: wire the name form, avatar and password form (React Hook Form +
       Zod, loading, error and success states). Time zone, two-step verification, device list and
       delete account stay off. The form schemas already exist (`profile.schemas.ts`).

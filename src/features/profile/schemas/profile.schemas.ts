@@ -98,3 +98,18 @@ export const changePasswordFormSchema = z
     message: "Choose a password that is different from the current one",
   });
 export type ChangePasswordFormValues = z.infer<typeof changePasswordFormSchema>;
+
+//* PATCH /api/me/password: the same rules as the form, one definition (so they cannot drift). The
+// server checks the current password against the stored hash; this only checks the shape. No
+// user id: whose password changes comes from the login.
+export const changePasswordBodySchema = changePasswordFormSchema;
+export type ChangePasswordBody = ChangePasswordFormValues;
+
+// What the page needs to say after a change: how many other sign-ins were ended. The current one
+// stays, so the person is not thrown out of the page they are on.
+export const changePasswordResponseSchema = z.object({
+  otherSessionsSignedOut: z.number().int().min(0),
+});
+export type ChangePasswordResponseDto = z.infer<
+  typeof changePasswordResponseSchema
+>;

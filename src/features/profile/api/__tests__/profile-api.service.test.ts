@@ -1,5 +1,8 @@
 import { apiRequest } from "../../../../core/api-client/base-api.service";
-import { profileResponseSchema } from "../../schemas/profile.schemas";
+import {
+  changePasswordResponseSchema,
+  profileResponseSchema,
+} from "../../schemas/profile.schemas";
 import { profileApiService } from "../profile-api.service";
 
 jest.mock("../../../../core/api-client/base-api.service", () => ({
@@ -22,6 +25,23 @@ describe("profileApiService.updateMyProfile", () => {
         data: { firstName: "Meera", phone: null },
       },
       profileResponseSchema,
+    );
+  });
+});
+
+describe("profileApiService.changeMyPassword", () => {
+  it("PATCHes /me/password with the three values (no user id) and parses how many sign-ins ended", () => {
+    const values = {
+      currentPassword: "Old!Passw0rd",
+      newPassword: "Str0ng!Passw0rd",
+      confirmPassword: "Str0ng!Passw0rd",
+    };
+
+    void profileApiService.changeMyPassword(values);
+
+    expect(apiRequest).toHaveBeenCalledWith(
+      { method: "PATCH", url: "/me/password", data: values },
+      changePasswordResponseSchema,
     );
   });
 });

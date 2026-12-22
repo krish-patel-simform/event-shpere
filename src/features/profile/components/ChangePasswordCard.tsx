@@ -3,18 +3,26 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { ApiError } from "@/src/core/api-client/base-api.service";
 import { Alert, Button, Card, PasswordField } from "@/src/core/ui";
 import {
   changePasswordFormSchema,
   type ChangePasswordFormValues,
+  type ChangePasswordResponseDto,
 } from "../schemas/profile.schemas";
-import { SAMPLE_SAVED_NOTE } from "../utils/profile.sample";
 
 type ChangePasswordCardProps = {
   /** False when the person may not change their password (no PROFILE_MANAGE). */
   canEdit: boolean;
-  /** Gets the checked values. The default does nothing: nothing is sent to a server yet. */
-  onSubmit?: (values: ChangePasswordFormValues) => void | Promise<void>;
+  /**
+   * Changes the password with the checked values and answers how many other sign-ins were ended.
+   * If it throws, the card shows why: an ApiError with a `currentPassword` field error is shown
+   * on that field, any other ApiError says what the server said (too many tries, changed
+   * meanwhile), anything else is a general "couldn't change".
+   */
+  onSubmit: (
+    values: ChangePasswordFormValues,
+  ) => Promise<ChangePasswordResponseDto>;
 };
 
 const EMPTY_VALUES: ChangePasswordFormValues = {
@@ -23,17 +31,28 @@ const EMPTY_VALUES: ChangePasswordFormValues = {
   confirmPassword: "",
 };
 
+/** "We signed you out of 2 other devices." in the words of the count. */
+function otherDevicesNote(count: number): string {
+  if (count === 0) return "You are not signed in anywhere else.";
+  const devices = count === 1 ? "1 other device" : `${count} other devices`;
+  return `We signed you out of ${devices}. You stay signed in here.`;
+}
+
 /** Current password, new password and its confirmation. */
 export function ChangePasswordCard({
   canEdit,
-  onSubmit = () => undefined,
+  onSubmit,
 }: ChangePasswordCardProps) {
-  const [saved, setSaved] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [signedOutElsewhere, setSignedOutElsewhere] = useState<number | null>(
+    null,
+  );
+  // A failure that is not about one field: what to tell the person.
+  const [failure, setFailure] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<ChangePasswordFormValues>({
     resolver: zodResolver(changePasswordFormSchema),
@@ -41,15 +60,34 @@ export function ChangePasswordCard({
   });
 
   const submit = handleSubmit(async (values) => {
-    setSaved(false);
-    setFailed(false);
+    setSignedOutElsewhere(null);
+    setFailure(null);
     try {
-      await onSubmit(values);
+      const result = await onSubmit(values);
       // Never keep a password in the form after it was used.
       reset(EMPTY_VALUES);
-      setSaved(true);
-    } catch {
-      setFailed(true);
+      setSignedOutElsewhere(result.otherSessionsSignedOut);
+    } catch (error) {
+      // A wrong current password is a 400 on that field: shown under the box, not as an alert.
+      const wrongCurrent =
+        error instanceof ApiError
+          ? error.fieldErrors.currentPassword?.[0]
+          : undefined;
+      if (wrongCurrent) {
+        setError(
+          "currentPassword",
+          { message: wrongCurrent },
+          { shouldFocus: true },
+        );
+        return;
+      }
+      // Too many wrong tries (429) and "changed meanwhile" (409) have a message worth showing.
+      setFailure(
+        error instanceof ApiError &&
+          (error.status === 429 || error.status === 409)
+          ? error.message
+          : "Nothing was changed. Try again in a moment.",
+      );
     }
   });
 
@@ -60,15 +98,14 @@ export function ChangePasswordCard({
     >
       {canEdit ? (
         <form noValidate onSubmit={submit} className="max-w-lg space-y-4">
-          {saved && (
-            <Alert tone="success" title={SAMPLE_SAVED_NOTE}>
-              Your real password is unchanged: this page does not talk to the
-              server yet.
+          {signedOutElsewhere !== null && (
+            <Alert tone="success" title="Your password was changed">
+              {otherDevicesNote(signedOutElsewhere)}
             </Alert>
           )}
-          {failed && (
+          {failure && (
             <Alert tone="error" title="We couldn't change your password">
-              Nothing was changed. Try again in a moment.
+              {failure}
             </Alert>
           )}
           <PasswordField

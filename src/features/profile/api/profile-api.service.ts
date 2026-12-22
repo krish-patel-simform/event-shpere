@@ -3,7 +3,10 @@
 // responds with. No request sends a user id: "me" is always the login (httpOnly cookie).
 import { apiRequest } from "../../../core/api-client/base-api.service";
 import {
+  changePasswordResponseSchema,
   profileResponseSchema,
+  type ChangePasswordBody,
+  type ChangePasswordResponseDto,
   type ProfileDto,
   type UpdateProfileBody,
 } from "../schemas/profile.schemas";
@@ -25,6 +28,19 @@ export const profileApiService = {
     return apiRequest(
       { method: "PATCH", url: "/me/profile", data: body },
       profileResponseSchema,
+    );
+  },
+
+  /**
+   * Changes the signed-in person's password (PATCH /api/me/password) and answers how many other
+   * sign-ins were ended. A wrong current password is a 400 with a `currentPassword` field error.
+   */
+  changeMyPassword(
+    body: ChangePasswordBody,
+  ): Promise<ChangePasswordResponseDto> {
+    return apiRequest(
+      { method: "PATCH", url: "/me/password", data: body },
+      changePasswordResponseSchema,
     );
   },
 };
