@@ -21,6 +21,8 @@ export type DashboardUser = {
   name: string;
   /** Second line under the name, e.g. "Attendee · organizer pending". */
   roleLabel: string;
+  /** The profile photo's URL; null or missing = the initials. */
+  avatarUrl?: string | null;
 };
 
 type LogoutProps = {
@@ -69,7 +71,7 @@ function SidebarContent({
       )}
       {user ? (
         <div className="flex items-center gap-3 border-t border-line pt-4">
-          <Avatar name={user.name} />
+          <Avatar name={user.name} src={user.avatarUrl} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{user.name}</p>
             <p className="text-xs text-muted">{user.roleLabel}</p>
@@ -224,7 +226,7 @@ export function DashboardShell({
                 <div className="hidden lg:block">
                   <NotificationBell />
                 </div>
-                <Avatar name={user.name} />
+                <Avatar name={user.name} src={user.avatarUrl} />
               </>
             ) : isOffline ? null : (
               <Link

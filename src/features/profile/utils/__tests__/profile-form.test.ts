@@ -38,13 +38,19 @@ describe("toUpdateProfileBody", () => {
     postalCode: "411001",
   };
 
-  it("sends every field of the form", () => {
-    expect(toUpdateProfileBody(values)).toEqual(values);
+  const attendee = { includePersonal: true };
+  const someoneElse = { includePersonal: false };
+
+  it("sends every field of the form to an attendee", () => {
+    expect(toUpdateProfileBody(values, attendee)).toEqual(values);
   });
 
   it("sends an empty contact detail as null, which clears it", () => {
     expect(
-      toUpdateProfileBody({ ...values, phone: "", city: "", postalCode: "" }),
+      toUpdateProfileBody(
+        { ...values, phone: "", city: "", postalCode: "" },
+        attendee,
+      ),
     ).toEqual({
       firstName: "Meera",
       lastName: "Iyer",
@@ -54,10 +60,31 @@ describe("toUpdateProfileBody", () => {
     });
   });
 
-  it("makes a body the server's strict schema accepts, with no email", () => {
-    const body = toUpdateProfileBody(values);
+  it("sends only the names for anyone who has no personal details (the server would refuse the rest)", () => {
+    const body = toUpdateProfileBody(values, someoneElse);
 
-    expect(body).not.toHaveProperty("email");
-    expect(updateProfileBodySchema.safeParse(body).success).toBe(true);
+    expect(body).toEqual({ firstName: "Meera", lastName: "Iyer" });
+    expect(body).not.toHaveProperty("phone");
+    expect(body).not.toHaveProperty("city");
+    expect(body).not.toHaveProperty("postalCode");
   });
+
+  it("leaves the contact details out even when they are empty", () => {
+    expect(
+      toUpdateProfileBody(
+        { ...values, phone: "", city: "", postalCode: "" },
+        someoneElse,
+      ),
+    ).toEqual({ firstName: "Meera", lastName: "Iyer" });
+  });
+
+  it.each([attendee, someoneElse])(
+    "makes a body the server's strict schema accepts, with no email (%j)",
+    (options) => {
+      const body = toUpdateProfileBody(values, options);
+
+      expect(body).not.toHaveProperty("email");
+      expect(updateProfileBodySchema.safeParse(body).success).toBe(true);
+    },
+  );
 });

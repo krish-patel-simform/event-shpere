@@ -94,6 +94,78 @@ describe("SpeakerProfileForm: initial values", () => {
   });
 });
 
+describe("SpeakerProfileForm: the saved name changes while the form is open (saved on Profile & settings)", () => {
+  const renamed = {
+    ...profile,
+    firstName: "Ananya Devi",
+    lastName: "Rao-Shah",
+  };
+
+  it("shows the new name when the speaker was not editing", () => {
+    const { rerender } = render(<SpeakerProfileForm initialValues={profile} />);
+    expect(field(/First name/)).toHaveValue("Ananya");
+
+    rerender(<SpeakerProfileForm initialValues={renamed} />);
+
+    expect(field(/First name/)).toHaveValue("Ananya Devi");
+    expect(field(/Last name/)).toHaveValue("Rao-Shah");
+  });
+
+  it("takes the other saved fields with it, not only the name", () => {
+    const { rerender } = render(<SpeakerProfileForm initialValues={profile} />);
+
+    rerender(
+      <SpeakerProfileForm initialValues={{ ...renamed, company: "NewCo" }} />,
+    );
+
+    expect(field(/Company/)).toHaveValue("NewCo");
+  });
+
+  it("does not overwrite what the speaker is typing", async () => {
+    const { rerender } = render(<SpeakerProfileForm initialValues={profile} />);
+    await replace(/Company/, "Typing now");
+
+    rerender(<SpeakerProfileForm initialValues={renamed} />);
+
+    expect(field(/Company/)).toHaveValue("Typing now");
+    expect(field(/First name/)).toHaveValue("Ananya");
+  });
+
+  it("brings the new name in as soon as the speaker discards their edit", async () => {
+    const { rerender } = render(<SpeakerProfileForm initialValues={profile} />);
+    await replace(/Company/, "Typing now");
+    rerender(<SpeakerProfileForm initialValues={renamed} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /discard/i }));
+
+    expect(field(/First name/)).toHaveValue("Ananya Devi");
+    expect(field(/Company/)).toHaveValue(renamed.company ?? "");
+  });
+
+  it("keeps working after the speaker's own save: the saved values come back as the new start", async () => {
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <SpeakerProfileForm initialValues={profile} onSubmit={onSubmit} />,
+    );
+    await replace(/First name/, "Ananya Devi");
+    await userEvent.click(save());
+    await screen.findByText(/saved/i);
+
+    // What the save answers is cached, so the form gets the saved profile back.
+    rerender(
+      <SpeakerProfileForm
+        initialValues={{ ...profile, firstName: "Ananya Devi" }}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(field(/First name/)).toHaveValue("Ananya Devi");
+    // Nothing is "changed" now, so saving again says so and sends nothing.
+    await userEvent.click(save());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("SpeakerProfileForm: validation (the schema of PATCH /api/me/speaker-profile)", () => {
   it("needs a first and a last name", async () => {
     render(<SpeakerProfileForm initialValues={profile} />);

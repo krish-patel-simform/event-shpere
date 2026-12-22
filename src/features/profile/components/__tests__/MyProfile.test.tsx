@@ -1,10 +1,11 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { useHasPermission } from "@/src/features/auth";
+import { speakersApiService } from "@/src/features/speakers/api/speakers-api.service";
 import { profileApiService } from "../../api/profile-api.service";
 import { TEST_PROFILE } from "../../__fixtures__/profile";
 import { MyProfile } from "../MyProfile";
@@ -14,9 +15,17 @@ jest.mock("../../api/profile-api.service", () => ({
     getMyProfile: jest.fn(),
     updateMyProfile: jest.fn(),
     changeMyPassword: jest.fn(),
+    replaceMyAvatar: jest.fn(),
+    removeMyAvatar: jest.fn(),
   },
 }));
 const api = jest.mocked(profileApiService);
+
+// A speaker's photo is the speaker profile's own, stored in the CMS: only its API is replaced.
+jest.mock("@/src/features/speakers/api/speakers-api.service", () => ({
+  speakersApiService: { getOwnProfile: jest.fn(), uploadOwnPhoto: jest.fn() },
+}));
+const speakersApi = jest.mocked(speakersApiService);
 
 // Only the permission hook is replaced: the query, the page and its cards are the real ones.
 jest.mock("@/src/features/auth", () => ({
@@ -301,5 +310,304 @@ describe("MyProfile: changing the password", () => {
     expect(
       screen.getByText("Too many wrong passwords. Try again in 15 minutes."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("MyProfile: the profile photo", () => {
+  const PHOTO = "https://res.cloudinary.com/demo/image/upload/c_fill/photo";
+  const NEWER = "https://res.cloudinary.com/demo/image/upload/c_fill/newer";
+  const png = () =>
+    new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" });
+
+  /** The round picture at the top of the profile card, if it is a photo. */
+  const photo = () => document.querySelector("img");
+
+  beforeEach(() => api.getMyProfile.mockResolvedValue(TEST_PROFILE));
+
+  it("shows initials when there is no photo, and the photo when there is one", async () => {
+    api.getMyProfile.mockResolvedValue({ ...TEST_PROFILE, avatarUrl: PHOTO });
+    renderPage();
+
+    await screen.findByRole("textbox", { name: "First name" });
+
+    expect(photo()).toHaveAttribute("src", PHOTO);
+    expect(
+      screen.getByRole("button", { name: "Replace photo" }),
+    ).toBeInTheDocument();
+  });
+
+  it("uploads the chosen file and shows the new photo at once", async () => {
+    api.replaceMyAvatar.mockResolvedValue({ avatarUrl: NEWER });
+    renderPage();
+    await screen.findByRole("textbox", { name: "First name" });
+    expect(photo()).toBeNull();
+    const file = png();
+
+    await userEvent.upload(screen.getByLabelText("Profile photo file"), file);
+
+    expect(
+      await screen.findByText("Your photo was updated."),
+    ).toBeInTheDocument();
+    expect(api.replaceMyAvatar).toHaveBeenCalledTimes(1);
+    expect(api.replaceMyAvatar.mock.calls[0]).toEqual([file]);
+    expect(photo()).toHaveAttribute("src", NEWER);
+    expect(
+      screen.getByRole("button", { name: "Replace photo" }),
+    ).toBeInTheDocument();
+    // The profile was not read again: the answer of the upload was enough.
+    expect(api.getMyProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces a photo with a newer one", async () => {
+    api.getMyProfile.mockResolvedValue({ ...TEST_PROFILE, avatarUrl: PHOTO });
+    api.replaceMyAvatar.mockResolvedValue({ avatarUrl: NEWER });
+    renderPage();
+    await screen.findByRole("textbox", { name: "First name" });
+
+    await userEvent.upload(screen.getByLabelText("Profile photo file"), png());
+
+    await screen.findByText("Your photo was updated.");
+    expect(photo()).toHaveAttribute("src", NEWER);
+  });
+
+  it("removes the photo and goes back to the initials", async () => {
+    api.getMyProfile.mockResolvedValue({ ...TEST_PROFILE, avatarUrl: PHOTO });
+    api.removeMyAvatar.mockResolvedValue({ avatarUrl: null });
+    renderPage();
+    await screen.findByRole("textbox", { name: "First name" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove photo" }));
+
+    expect(
+      await screen.findByText("Your photo was removed."),
+    ).toBeInTheDocument();
+    expect(photo()).toBeNull();
+    expect(screen.getByText("MI")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Upload photo" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the old photo and says why when the server refuses the new one", async () => {
+    api.getMyProfile.mockResolvedValue({ ...TEST_PROFILE, avatarUrl: PHOTO });
+    api.replaceMyAvatar.mockRejectedValue(
+      new ApiError(400, "VALIDATION_ERROR", "Use a JPEG, PNG or WebP image."),
+    );
+    renderPage();
+    await screen.findByRole("textbox", { name: "First name" });
+
+    await userEvent.upload(screen.getByLabelText("Profile photo file"), png());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Use a JPEG, PNG or WebP image.",
+    );
+    expect(photo()).toHaveAttribute("src", PHOTO);
+  });
+
+  it("does not call the API for a file that is obviously wrong", async () => {
+    renderPage();
+    await screen.findByRole("textbox", { name: "First name" });
+
+    await userEvent
+      .setup({ applyAccept: false })
+      .upload(
+        screen.getByLabelText("Profile photo file"),
+        new File(["x"], "doc.pdf", { type: "application/pdf" }),
+      );
+
+    expect(
+      await screen.findByText("Use a JPEG, PNG or WebP image."),
+    ).toBeInTheDocument();
+    expect(api.replaceMyAvatar).not.toHaveBeenCalled();
+  });
+
+  it("shows no photo controls to someone who may only look", async () => {
+    hasPermission.mockImplementation((code) => code === "PROFILE_VIEW");
+    renderPage();
+    await screen.findByRole("textbox", { name: "First name" });
+
+    expect(screen.queryByLabelText("Profile photo file")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Upload photo" })).toBeNull();
+  });
+});
+
+describe("MyProfile: what each role gets", () => {
+  const SPEAKER_PHOTO = "https://cms.example.test/uploads/speaker.png";
+  const png = () =>
+    new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" });
+  const photo = () => document.querySelector("img");
+
+  /** The permissions of one role, as the seed gives them (only what this page looks at). */
+  const roles = {
+    attendee: ["PROFILE_VIEW", "PROFILE_MANAGE", "PROFILE_PERSONAL_MANAGE"],
+    speaker: ["PROFILE_VIEW", "PROFILE_MANAGE", "SPEAKER_MANAGE_OWN"],
+    organizer: [
+      "PROFILE_VIEW",
+      "PROFILE_MANAGE",
+      "ORGANIZER_PROFILE_MANAGE_OWN",
+    ],
+    admin: ["PROFILE_VIEW", "PROFILE_MANAGE", "USER_VIEW"],
+  } as const;
+  const as = (role: keyof typeof roles) =>
+    hasPermission.mockImplementation((code) =>
+      (roles[role] as readonly string[]).includes(code),
+    );
+
+  beforeEach(() => {
+    api.getMyProfile.mockResolvedValue(TEST_PROFILE);
+    api.updateMyProfile.mockResolvedValue(TEST_PROFILE);
+    speakersApi.getOwnProfile.mockResolvedValue({
+      photo: { url: SPEAKER_PHOTO, alt: "Speaker", width: 400, height: 400 },
+    } as Awaited<ReturnType<typeof speakersApiService.getOwnProfile>>);
+  });
+
+  describe("an attendee", () => {
+    it("has phone, city, postal code and an account photo, and saves them all", async () => {
+      as("attendee");
+      renderPage();
+
+      await screen.findByRole("textbox", { name: "Phone" });
+      expect(screen.getByRole("textbox", { name: "City" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("textbox", { name: "Postal code" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Upload photo" }),
+      ).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Save profile" }),
+      );
+      await screen.findByText("Your profile was saved");
+      expect(api.updateMyProfile.mock.calls[0][0]).toEqual({
+        firstName: "Meera",
+        lastName: "Iyer",
+        phone: TEST_PROFILE.phone,
+        city: TEST_PROFILE.city,
+        postalCode: TEST_PROFILE.postalCode,
+      });
+    });
+
+    it("never asks the CMS for a speaker profile", async () => {
+      as("attendee");
+      renderPage();
+      await screen.findByRole("textbox", { name: "Phone" });
+
+      expect(speakersApi.getOwnProfile).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a speaker", () => {
+    it("sees their public speaker photo, and no phone, city or postal code", async () => {
+      as("speaker");
+      renderPage();
+
+      await screen.findByRole("textbox", { name: "First name" });
+      await waitFor(() =>
+        expect(photo()).toHaveAttribute("src", SPEAKER_PHOTO),
+      );
+      for (const name of ["Phone", "City", "Postal code"]) {
+        expect(screen.queryByRole("textbox", { name })).toBeNull();
+      }
+      expect(
+        screen.getByText(/This is also your public speaker photo\./),
+      ).toBeInTheDocument();
+    });
+
+    it("replaces the photo through the speaker profile (the CMS), not the account photo", async () => {
+      as("speaker");
+      const NEW = "https://cms.example.test/uploads/new.png";
+      speakersApi.uploadOwnPhoto.mockResolvedValue({
+        photo: { url: NEW, alt: "Speaker", width: 400, height: 400 },
+      } as Awaited<ReturnType<typeof speakersApiService.uploadOwnPhoto>>);
+      renderPage();
+      await screen.findByRole("button", { name: "Replace photo" });
+      const file = png();
+
+      await userEvent.upload(screen.getByLabelText("Profile photo file"), file);
+
+      expect(
+        await screen.findByText("Your photo was updated."),
+      ).toBeInTheDocument();
+      expect(speakersApi.uploadOwnPhoto.mock.calls[0]).toEqual([file]);
+      expect(api.replaceMyAvatar).not.toHaveBeenCalled();
+      await waitFor(() => expect(photo()).toHaveAttribute("src", NEW));
+    });
+
+    it("has no way to remove the photo", async () => {
+      as("speaker");
+      renderPage();
+      await screen.findByRole("button", { name: "Replace photo" });
+
+      expect(screen.queryByRole("button", { name: "Remove photo" })).toBeNull();
+      expect(api.removeMyAvatar).not.toHaveBeenCalled();
+    });
+
+    it("saves only the names", async () => {
+      as("speaker");
+      renderPage();
+      await screen.findByRole("textbox", { name: "First name" });
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Save profile" }),
+      );
+
+      await screen.findByText("Your profile was saved");
+      expect(api.updateMyProfile.mock.calls[0][0]).toEqual({
+        firstName: "Meera",
+        lastName: "Iyer",
+      });
+    });
+
+    it("still shows initials, and the rest of the page, when the CMS cannot be reached", async () => {
+      as("speaker");
+      speakersApi.getOwnProfile.mockRejectedValue(
+        new ApiError(503, "CMS_UNAVAILABLE", "The CMS is not reachable"),
+      );
+      renderPage();
+
+      expect(
+        await screen.findByRole("textbox", { name: "First name" }),
+      ).toBeInTheDocument();
+      expect(photo()).toBeNull();
+      expect(screen.getByText("MI")).toBeInTheDocument();
+    });
+  });
+
+  describe.each(["organizer", "admin"] as const)("an %s", (role) => {
+    it("has no photo controls and no phone, city or postal code: name and password only", async () => {
+      as(role);
+      renderPage();
+
+      await screen.findByRole("textbox", { name: "First name" });
+      expect(photo()).toBeNull();
+      expect(screen.getByText("MI")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Profile photo file")).toBeNull();
+      for (const name of ["Upload photo", "Replace photo", "Remove photo"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      for (const name of ["Phone", "City", "Postal code"]) {
+        expect(screen.queryByRole("textbox", { name })).toBeNull();
+      }
+      expect(screen.getByLabelText("Current password")).toBeInTheDocument();
+    });
+
+    it("saves only the names, and never touches the speaker profile or the photo", async () => {
+      as(role);
+      renderPage();
+      await screen.findByRole("textbox", { name: "First name" });
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Save profile" }),
+      );
+
+      await screen.findByText("Your profile was saved");
+      expect(api.updateMyProfile.mock.calls[0][0]).toEqual({
+        firstName: "Meera",
+        lastName: "Iyer",
+      });
+      expect(speakersApi.getOwnProfile).not.toHaveBeenCalled();
+      expect(api.replaceMyAvatar).not.toHaveBeenCalled();
+    });
   });
 });

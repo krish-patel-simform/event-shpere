@@ -160,6 +160,32 @@ describe("DashboardShell", () => {
     ).toHaveAttribute("href", "/notifications");
   });
 
+  it("shows the initials of a user who has no photo, in the top bar and the menu", () => {
+    render(
+      <DashboardShell user={user} {...idle}>
+        x
+      </DashboardShell>,
+    );
+
+    expect(screen.getAllByText("AR").length).toBeGreaterThan(0);
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("shows the profile photo instead of the initials when the user has one", () => {
+    const photo = "https://res.cloudinary.com/demo/image/upload/c_fill/photo";
+    render(
+      <DashboardShell user={{ ...user, avatarUrl: photo }} {...idle}>
+        x
+      </DashboardShell>,
+    );
+
+    const photos = document.querySelectorAll("img");
+    // The top bar and the menu both draw the person.
+    expect(photos.length).toBeGreaterThan(0);
+    for (const img of photos) expect(img).toHaveAttribute("src", photo);
+    expect(screen.queryByText("AR")).toBeNull();
+  });
+
   it("marks only the current page in the menu", () => {
     render(
       <DashboardShell user={user} {...idle}>

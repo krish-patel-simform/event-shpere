@@ -62,3 +62,7 @@ export {
 } from "./components/SpeakerProfileStates";
 export { SPEAKER_PROFILE_ROUTE } from "./routes";
 export { OWN_SPEAKER_PROFILE_SAMPLE } from "./utils/own-profile.sample";
+// The speaker's own photo, for "Profile & settings" (the speaker's public photo lives in the CMS).
+export { invalidateSpeakerPages } from "./hooks/speaker-cache";
+export { useGetOwnSpeakerProfile } from "./hooks/useGetOwnSpeakerProfile";
+export { useUploadOwnSpeakerPhoto } from "./hooks/useUploadOwnSpeakerPhoto";

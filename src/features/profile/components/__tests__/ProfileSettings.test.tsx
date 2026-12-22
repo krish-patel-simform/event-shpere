@@ -6,13 +6,23 @@ import type { ComponentProps } from "react";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { useHasPermission } from "@/src/features/auth";
 import { TEST_PROFILE, VALID_PASSWORD } from "../../__fixtures__/profile";
+import type { ProfilePhoto } from "../../types/profile";
 import { ProfileSettings as LoadedProfileSettings } from "../ProfileSettings";
+
+/** An attendee's photo (the default): no photo yet, upload and remove both work. */
+const ATTENDEE_PHOTO: ProfilePhoto = {
+  kind: "account",
+  url: null,
+  upload: async () => ({ avatarUrl: null }),
+  remove: async () => ({ avatarUrl: null }),
+};
 
 /** The page needs a loaded profile; most tests do not care whose, so they get TEST_PROFILE. */
 function ProfileSettings({
   profile = TEST_PROFILE,
   onSaveProfile = jest.fn(),
   onChangePassword = jest.fn().mockResolvedValue({ otherSessionsSignedOut: 0 }),
+  photo = ATTENDEE_PHOTO,
   ...rest
 }: Partial<ComponentProps<typeof LoadedProfileSettings>>) {
   return (
@@ -20,6 +30,7 @@ function ProfileSettings({
       profile={profile}
       onSaveProfile={onSaveProfile}
       onChangePassword={onChangePassword}
+      photo={photo}
       {...rest}
     />
   );
@@ -41,7 +52,13 @@ function grant(...codes: string[]) {
 }
 
 beforeEach(() => {
-  grant("PROFILE_VIEW", "PROFILE_MANAGE", "NOTIFICATION_MANAGE");
+  // An attendee by default: the one role with phone, city, postal code and a photo.
+  grant(
+    "PROFILE_VIEW",
+    "PROFILE_MANAGE",
+    "PROFILE_PERSONAL_MANAGE",
+    "NOTIFICATION_MANAGE",
+  );
 });
 
 describe("sections", () => {
@@ -73,13 +90,7 @@ describe("sections", () => {
     expect(screen.getByText("Verified")).toBeInTheDocument();
     expect(screen.getAllByText("Organizer")).toHaveLength(1);
 
-    for (const name of [
-      "Profile",
-      "Change password",
-      "Appearance",
-      "Email notifications",
-      "Not available yet",
-    ]) {
+    for (const name of ["Profile", "Change password", "Appearance"]) {
       expect(screen.getByRole("region", { name })).toBeInTheDocument();
     }
     expect(screen.getByRole("group", { name: "Theme" })).toBeInTheDocument();
@@ -117,43 +128,58 @@ describe("sections", () => {
     );
   });
 
-  it("lists what is not available yet instead of faking it", () => {
+  it("shows only what works: nothing that is 'not available yet', no switches that do nothing", () => {
     render(<ProfileSettings />);
 
-    const card = screen.getByRole("region", { name: "Not available yet" });
-    for (const label of [
-      "Profile photo upload",
+    // The cards that were only a design (email preferences, time zone, two-step sign-in, devices,
+    // delete account) are gone, with their badges and their disabled switches.
+    for (const name of ["Email notifications", "Not available yet"]) {
+      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(/not available yet/i)).not.toBeInTheDocument();
+    for (const text of [
+      "Session reminders",
       "Two-step verification",
       "Where you are signed in",
+      "Time zone and date format",
       "Delete account",
     ]) {
-      expect(within(card).getByText(label)).toBeInTheDocument();
+      expect(screen.queryByText(text)).not.toBeInTheDocument();
     }
-    expect(
-      within(card).getAllByText("Not available yet").length,
-    ).toBeGreaterThan(3);
-    expect(
-      screen.getByText(/Photo upload is not available yet/),
-    ).toBeInTheDocument();
+    for (const box of screen.queryAllByRole("checkbox")) {
+      expect(box).toBeEnabled();
+    }
     expect(
       screen.queryByRole("button", { name: /delete/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("shows the email topics as disabled switches", () => {
+  it("lists only the three sections that exist in the side menu, each pointing at a real card", () => {
     render(<ProfileSettings />);
 
-    const card = screen.getByRole("region", { name: "Email notifications" });
-    const boxes = within(card).getAllByRole("checkbox");
-    expect(boxes.length).toBeGreaterThan(0);
-    for (const box of boxes) expect(box).toBeDisabled();
-    expect(within(card).getByText("Session reminders")).toBeInTheDocument();
-    expect(within(card).getByText("Not available yet")).toBeInTheDocument();
+    const menu = within(
+      screen.getByRole("navigation", { name: "Settings sections" }),
+    );
+    const links = menu.getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Profile",
+      "Sign-in & security",
+      "Appearance",
+    ]);
+    for (const link of links) {
+      const id = link.getAttribute("href")?.replace("#", "") ?? "";
+      expect(document.getElementById(id)).not.toBeNull();
+    }
+    expect(
+      menu.queryByRole("link", { name: "Email notifications" }),
+    ).not.toBeInTheDocument();
+    expect(
+      menu.queryByRole("link", { name: "Not available yet" }),
+    ).not.toBeInTheDocument();
   });
-});
 
-describe("what depends on permissions", () => {
-  it("shows the platform topics to someone who reviews organizers", () => {
+  it("shows the same page whatever permissions the person has beyond name and password", () => {
+    // These used to decide which email topics were listed: they no longer change the page.
     grant(
       "PROFILE_VIEW",
       "PROFILE_MANAGE",
@@ -162,22 +188,156 @@ describe("what depends on permissions", () => {
     );
     render(<ProfileSettings />);
 
-    expect(screen.getByText("A new organizer applies")).toBeInTheDocument();
-    expect(screen.queryByText("Session reminders")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("A new organizer applies"),
+    ).not.toBeInTheDocument();
+    // Profile, Change password, Appearance: the same three cards for everyone.
+    expect(screen.getAllByRole("region")).toHaveLength(3);
   });
+});
 
-  it("hides the email card without NOTIFICATION_MANAGE", () => {
-    grant("PROFILE_VIEW", "PROFILE_MANAGE");
+describe("phone, city and postal code: an attendee's details", () => {
+  const contactBoxes = ["Phone", "City", "Postal code"];
+
+  it("shows them to someone who has PROFILE_PERSONAL_MANAGE (an attendee)", () => {
     render(<ProfileSettings />);
 
-    expect(
-      screen.queryByRole("region", { name: "Email notifications" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "Email notifications" }),
-    ).not.toBeInTheDocument();
+    for (const name of contactBoxes) {
+      expect(screen.getByRole("textbox", { name })).toBeInTheDocument();
+    }
   });
 
+  it.each([
+    ["a speaker", ["SPEAKER_MANAGE_OWN"]],
+    ["an organizer", ["ORGANIZER_PROFILE_MANAGE_OWN", "ORGANIZER_VERIFY"]],
+    ["an admin", ["USER_VIEW", "ORGANIZER_VERIFY"]],
+  ])("shows none of them to %s", (_name, extra) => {
+    grant("PROFILE_VIEW", "PROFILE_MANAGE", ...extra);
+    render(<ProfileSettings />);
+
+    for (const name of contactBoxes) {
+      expect(screen.queryByRole("textbox", { name })).not.toBeInTheDocument();
+    }
+    // Their name and email are still there.
+    expect(screen.getByRole("textbox", { name: "First name" })).toBeEnabled();
+    expect(
+      screen.getByRole("textbox", { name: "Email address" }),
+    ).toBeDisabled();
+  });
+
+  it("still lets someone without them save their name", async () => {
+    grant("PROFILE_VIEW", "PROFILE_MANAGE");
+    const onSaveProfile = jest.fn();
+    const user = userEvent.setup();
+    render(<ProfileSettings onSaveProfile={onSaveProfile} />);
+
+    const first = screen.getByRole("textbox", { name: "First name" });
+    await user.clear(first);
+    await user.type(first, "Anaya");
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+
+    expect(await screen.findByText(PROFILE_SAVED)).toBeInTheDocument();
+    expect(onSaveProfile).toHaveBeenCalledTimes(1);
+    expect(onSaveProfile.mock.calls[0][0]).toMatchObject({
+      firstName: "Anaya",
+      lastName: TEST_PROFILE.lastName,
+    });
+  });
+});
+
+describe("the profile photo, by who is signed in", () => {
+  const PHOTO = "https://res.cloudinary.com/demo/image/upload/c_fill/photo";
+  const photoImage = () => document.querySelector("img");
+
+  it("lets an attendee upload a photo, and replace or remove the one they have", () => {
+    const { rerender } = render(<ProfileSettings />);
+    expect(
+      screen.getByRole("button", { name: "Upload photo" }),
+    ).toBeInTheDocument();
+    expect(photoImage()).toBeNull();
+
+    rerender(
+      <ProfileSettings
+        photo={
+          { ...ATTENDEE_PHOTO, kind: "account", url: PHOTO } as ProfilePhoto
+        }
+      />,
+    );
+    expect(photoImage()).toHaveAttribute("src", PHOTO);
+    expect(
+      screen.getByRole("button", { name: "Replace photo" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove photo" }),
+    ).toBeInTheDocument();
+  });
+
+  it("lets a speaker upload or replace their public photo, but not remove it, and says what it is", () => {
+    render(
+      <ProfileSettings
+        photo={{ kind: "speaker", url: PHOTO, upload: async () => undefined }}
+      />,
+    );
+
+    expect(photoImage()).toHaveAttribute("src", PHOTO);
+    expect(
+      screen.getByRole("button", { name: "Replace photo" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove photo" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/This is also your public speaker photo\./),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a speaker with no photo yet 'Upload photo'", () => {
+    render(
+      <ProfileSettings
+        photo={{ kind: "speaker", url: null, upload: async () => undefined }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Upload photo" }),
+    ).toBeInTheDocument();
+  });
+
+  it("sends a speaker's chosen file to the speaker photo upload", async () => {
+    const upload = jest.fn().mockResolvedValue(undefined);
+    render(<ProfileSettings photo={{ kind: "speaker", url: null, upload }} />);
+    const file = new File([new Uint8Array([1, 2, 3])], "me.png", {
+      type: "image/png",
+    });
+
+    await userEvent.upload(screen.getByLabelText("Profile photo file"), file);
+
+    expect(
+      await screen.findByText("Your photo was updated."),
+    ).toBeInTheDocument();
+    expect(upload).toHaveBeenCalledWith(file);
+  });
+
+  it("shows an organizer or an admin the initials and nothing to change", () => {
+    render(<ProfileSettings photo={{ kind: "none" }} />);
+
+    expect(photoImage()).toBeNull();
+    expect(screen.getByText("MI")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Profile photo file")).toBeNull();
+    for (const name of ["Upload photo", "Replace photo", "Remove photo"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows no photo controls to someone who may only look", () => {
+    grant("PROFILE_VIEW", "PROFILE_PERSONAL_MANAGE");
+    render(<ProfileSettings />);
+
+    expect(screen.queryByLabelText("Profile photo file")).toBeNull();
+  });
+});
+
+describe("what depends on permissions", () => {
   it("makes the forms read-only without PROFILE_MANAGE", () => {
     grant("PROFILE_VIEW");
     render(<ProfileSettings />);
@@ -192,6 +352,120 @@ describe("what depends on permissions", () => {
     expect(
       screen.queryByRole("button", { name: "Update password" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("profile form: the saved profile changes while the page is open (a name saved on the speaker page)", () => {
+  const renamed = { ...TEST_PROFILE, firstName: "Karan", lastName: "Shah" };
+
+  it("shows the new name when the person was not editing", () => {
+    const { rerender } = render(<ProfileSettings />);
+    expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
+      "Meera",
+    );
+
+    rerender(<ProfileSettings profile={renamed} />);
+
+    expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
+      "Karan",
+    );
+    expect(screen.getByRole("textbox", { name: "Last name" })).toHaveValue(
+      "Shah",
+    );
+    // The heading of the card follows too.
+    expect(screen.getByText("Karan Shah")).toBeInTheDocument();
+  });
+
+  it("shows the other saved details too, not only the name", () => {
+    const { rerender } = render(<ProfileSettings />);
+
+    rerender(<ProfileSettings profile={{ ...renamed, city: "Mumbai" }} />);
+
+    expect(screen.getByRole("textbox", { name: "City" })).toHaveValue("Mumbai");
+  });
+
+  it("does not overwrite what the person is typing", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ProfileSettings />);
+    const city = screen.getByRole("textbox", { name: "City" });
+    await user.clear(city);
+    await user.type(city, "Typing now");
+
+    rerender(<ProfileSettings profile={renamed} />);
+
+    expect(screen.getByRole("textbox", { name: "City" })).toHaveValue(
+      "Typing now",
+    );
+    expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
+      "Meera",
+    );
+  });
+
+  it("brings the new name in once the person has saved, whatever they saved", async () => {
+    const user = userEvent.setup();
+    const onSaveProfile = jest.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <ProfileSettings onSaveProfile={onSaveProfile} />,
+    );
+    const city = screen.getByRole("textbox", { name: "City" });
+    await user.clear(city);
+    await user.type(city, "Mumbai");
+    // While they edit, the name is changed on the other page.
+    rerender(
+      <ProfileSettings
+        profile={{ ...renamed, city: "Pune" }}
+        onSaveProfile={onSaveProfile}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    await screen.findByText(PROFILE_SAVED);
+
+    // The page gets the saved profile back (here with the other page's name and their city).
+    rerender(
+      <ProfileSettings
+        profile={{ ...renamed, city: "Mumbai" }}
+        onSaveProfile={onSaveProfile}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
+      "Karan",
+    );
+    expect(screen.getByRole("textbox", { name: "City" })).toHaveValue("Mumbai");
+  });
+
+  it("keeps the 'saved' message and the saved values after the person's own save", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ProfileSettings />);
+    const first = screen.getByRole("textbox", { name: "First name" });
+    await user.clear(first);
+    await user.type(first, "Anaya");
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    await screen.findByText(PROFILE_SAVED);
+
+    // What the save answers is cached, so the page gets the saved profile back.
+    rerender(
+      <ProfileSettings profile={{ ...TEST_PROFILE, firstName: "Anaya" }} />,
+    );
+
+    expect(screen.getByText(PROFILE_SAVED)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
+      "Anaya",
+    );
+  });
+
+  it("does not touch the form when the same profile is shown again", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ProfileSettings />);
+    const city = screen.getByRole("textbox", { name: "City" });
+    await user.clear(city);
+    await user.type(city, "Typing now");
+
+    rerender(<ProfileSettings profile={TEST_PROFILE} />);
+
+    expect(screen.getByRole("textbox", { name: "City" })).toHaveValue(
+      "Typing now",
+    );
   });
 });
 

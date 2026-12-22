@@ -88,6 +88,18 @@ export function SpeakerProfileForm({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const values = fillValues(useWatch({ control }));
 
+  // The saved profile can change while this form stays open: the speaker's name saved on "Profile
+  // & settings" (one name, shared by both pages) reaches here as a new `initialValues`. A form only
+  // reads its starting values once, so without this it would keep showing the old name. They are
+  // taken over when the speaker is NOT in the middle of editing (never over what they typed); if
+  // they are, it happens as soon as they save or discard, because `isDirty` changes.
+  const appliedValues = useRef(initialValues);
+  useEffect(() => {
+    if (appliedValues.current === initialValues || isDirty) return;
+    appliedValues.current = initialValues;
+    reset(toFormValues(initialValues));
+  }, [initialValues, isDirty, reset]);
+
   // The chosen photo: only previewed here, uploaded when the form is saved.
   const photoInput = useRef<HTMLInputElement>(null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);

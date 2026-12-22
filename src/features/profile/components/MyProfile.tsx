@@ -1,8 +1,10 @@
 "use client";
 
 import { Alert, Button } from "@/src/core/ui";
+import { useHasPermission } from "@/src/features/auth";
 import { useChangeMyPassword } from "../hooks/useChangeMyPassword";
 import { useGetMyProfile } from "../hooks/useGetMyProfile";
+import { useProfilePhoto } from "../hooks/useProfilePhoto";
 import { useUpdateMyProfile } from "../hooks/useUpdateMyProfile";
 import { toUpdateProfileBody } from "../utils/profile-form";
 import { ProfileSettings } from "./ProfileSettings";
@@ -31,6 +33,10 @@ export function MyProfile() {
   const query = useGetMyProfile();
   const update = useUpdateMyProfile();
   const { changeMyPassword } = useChangeMyPassword();
+  // The picture, and what may be done with it, depends on who is signed in (see useProfilePhoto).
+  const photo = useProfilePhoto(query.data);
+  // Phone, city and postal code are an attendee's: only then are they part of what is saved.
+  const includePersonal = useHasPermission("PROFILE_PERSONAL_MANAGE");
 
   if (query.isPending) {
     return (
@@ -76,11 +82,16 @@ export function MyProfile() {
       profile={query.data}
       // The card shows "saved" or "couldn't save" from whether this resolves or throws.
       onSaveProfile={async (values) => {
-        await update.mutateAsync(toUpdateProfileBody(values));
+        await update.mutateAsync(
+          toUpdateProfileBody(values, { includePersonal }),
+        );
       }}
       // Resolves with how many other sign-ins were ended; a wrong current password throws an
       // ApiError with a field error, which the card shows under that field.
       onChangePassword={changeMyPassword}
+      // A refused photo throws an ApiError whose message the controls show; the page and the top
+      // bar update themselves from the hooks behind it.
+      photo={photo}
     />
   );
 }

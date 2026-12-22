@@ -6,17 +6,10 @@ import type {
   ChangePasswordResponseDto,
   ProfileFormValues,
 } from "../schemas/profile.schemas";
-import type { ProfileDetails } from "../types/profile";
-import {
-  EVENT_NOTIFICATION_TOPICS,
-  PLATFORM_NOTIFICATION_TOPICS,
-  UNAVAILABLE_FEATURES,
-} from "../utils/profile.sample";
+import type { ProfileDetails, ProfilePhoto } from "../types/profile";
 import { AppearanceCard } from "./AppearanceCard";
 import { ChangePasswordCard } from "./ChangePasswordCard";
-import { EmailNotificationsCard } from "./EmailNotificationsCard";
 import { ProfileDetailsCard } from "./ProfileDetailsCard";
-import { UnavailableSettingsCard } from "./UnavailableSettingsCard";
 
 type ProfileSettingsProps = {
   /** The signed-in person, already loaded (MyProfile fetches it). */
@@ -27,34 +20,32 @@ type ProfileSettingsProps = {
   onChangePassword: (
     values: ChangePasswordFormValues,
   ) => Promise<ChangePasswordResponseDto>;
+  /** The picture and what can be done with it, by who is signed in (see useProfilePhoto). */
+  photo: ProfilePhoto;
 };
 
 const SECTIONS = [
   { id: "profile", label: "Profile" },
   { id: "security", label: "Sign-in & security" },
   { id: "appearance", label: "Appearance" },
-  { id: "email-notifications", label: "Email notifications" },
-  { id: "not-available", label: "Not available yet" },
 ] as const;
 
 /**
  * "Profile & settings": one page for every role, with one role badge. What differs is chosen by
- * permission, never by role name: editing needs PROFILE_MANAGE, the email topics depend on
- * ORGANIZER_VERIFY (platform topics) or not (event topics), and the card needs NOTIFICATION_MANAGE.
- * The details and both forms are real: MyProfile reads and saves them through the API.
+ * permission, never by role name: editing needs PROFILE_MANAGE, and phone, city, postal code and
+ * the photo depend on PROFILE_PERSONAL_MANAGE (attendees) or SPEAKER_MANAGE_OWN (speakers).
+ * Everything on it works: MyProfile reads and saves it through the API. Settings that are not
+ * built yet (email preferences, time zone, two-step sign-in...) are not shown at all.
  */
 export function ProfileSettings({
   profile,
   onSaveProfile,
   onChangePassword,
+  photo,
 }: ProfileSettingsProps) {
   const canManageProfile = useHasPermission("PROFILE_MANAGE");
-  const canManageNotifications = useHasPermission("NOTIFICATION_MANAGE");
-  const reviewsOrganizers = useHasPermission("ORGANIZER_VERIFY");
-
-  const visibleSections = SECTIONS.filter(
-    (section) => section.id !== "email-notifications" || canManageNotifications,
-  );
+  // Phone, city and postal code are an attendee's: nobody else sees the boxes.
+  const hasPersonalDetails = useHasPermission("PROFILE_PERSONAL_MANAGE");
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -70,7 +61,7 @@ export function ProfileSettings({
           aria-label="Settings sections"
           className="flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-2 lg:sticky lg:top-20 lg:flex-col"
         >
-          {visibleSections.map((section) => (
+          {SECTIONS.map((section) => (
             <a
               key={section.id}
               href={`#${section.id}`}
@@ -87,6 +78,8 @@ export function ProfileSettings({
               profile={profile}
               canEdit={canManageProfile}
               onSubmit={onSaveProfile}
+              photo={photo}
+              showPersonalDetails={hasPersonalDetails}
             />
           </div>
           <div id="security" className="scroll-mt-4">
@@ -97,21 +90,6 @@ export function ProfileSettings({
           </div>
           <div id="appearance" className="scroll-mt-4">
             <AppearanceCard />
-          </div>
-          {canManageNotifications && (
-            <div id="email-notifications" className="scroll-mt-4">
-              <EmailNotificationsCard
-                email={profile.email}
-                topics={
-                  reviewsOrganizers
-                    ? PLATFORM_NOTIFICATION_TOPICS
-                    : EVENT_NOTIFICATION_TOPICS
-                }
-              />
-            </div>
-          )}
-          <div id="not-available" className="scroll-mt-4">
-            <UnavailableSettingsCard features={UNAVAILABLE_FEATURES} />
           </div>
         </div>
       </div>

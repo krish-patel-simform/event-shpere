@@ -7,16 +7,24 @@ import type { ProfileDto } from "../schemas/profile.schemas";
  */
 export type ProfileDetails = ProfileDto;
 
-/** One email-notification choice. The switches are shown but not working yet (no API). */
-export type NotificationTopic = {
-  id: string;
-  label: string;
-  description: string;
-};
-
-/** A setting the design shows that the app cannot do yet. */
-export type UnavailableFeature = {
-  id: string;
-  label: string;
-  description: string;
-};
+/**
+ * The picture on "Profile & settings" and what can be done with it. It differs by who is signed in:
+ * - `account`: an attendee's photo (Cloudinary): upload, replace and remove.
+ * - `speaker`: a speaker's public photo (the speaker profile, stored in the CMS): upload and
+ *   replace, there is no remove.
+ * - `none`: organizers and admins have no photo: initials, and nothing to change.
+ * `url` is null while there is no photo (or the speaker's profile has not loaded yet).
+ */
+export type ProfilePhoto =
+  | { kind: "none" }
+  | {
+      kind: "account";
+      url: string | null;
+      upload: (file: File) => Promise<unknown>;
+      remove: () => Promise<unknown>;
+    }
+  | {
+      kind: "speaker";
+      url: string | null;
+      upload: (file: File) => Promise<unknown>;
+    };
