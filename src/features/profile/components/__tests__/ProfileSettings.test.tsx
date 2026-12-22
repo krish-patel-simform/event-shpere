@@ -749,6 +749,53 @@ describe("change password form", () => {
     expect(screen.getByLabelText("Confirm new password")).toHaveValue("");
   });
 
+  describe("the changed message", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    const ALL = {
+      current: "Old!Passw0rd",
+      next: VALID_PASSWORD,
+      confirm: VALID_PASSWORD,
+    };
+
+    it("goes away on its own after a few seconds, not before", async () => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      render(<ProfileSettings />);
+      await fill(user, ALL);
+      expect(await screen.findByText(PASSWORD_CHANGED)).toBeInTheDocument();
+
+      act(() => jest.advanceTimersByTime(4900));
+      expect(screen.getByText(PASSWORD_CHANGED)).toBeInTheDocument();
+
+      act(() => jest.advanceTimersByTime(200));
+      expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
+    });
+
+    it("starts a fresh countdown when the password is changed again (same count)", async () => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      const onChangePassword = jest
+        .fn()
+        .mockResolvedValue({ otherSessionsSignedOut: 0 });
+      render(<ProfileSettings onChangePassword={onChangePassword} />);
+      await fill(user, ALL);
+      expect(await screen.findByText(PASSWORD_CHANGED)).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(3000));
+
+      await fill(user, ALL);
+      // The first message is still on screen, so wait for the SECOND change itself.
+      await waitFor(() => expect(onChangePassword).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      expect(screen.getByText(PASSWORD_CHANGED)).toBeInTheDocument();
+
+      // 3 s after the first change would have been 6 s in total: the second one restarted it.
+      act(() => jest.advanceTimersByTime(3000));
+      expect(screen.getByText(PASSWORD_CHANGED)).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(2100));
+      expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
+    });
+  });
+
   it.each([
     [0, "You are not signed in anywhere else."],
     [1, "We signed you out of 1 other device. You stay signed in here."],

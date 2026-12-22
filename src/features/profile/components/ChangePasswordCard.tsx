@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { Alert, Button, Card, PasswordField } from "@/src/core/ui";
@@ -25,6 +25,9 @@ type ChangePasswordCardProps = {
   ) => Promise<ChangePasswordResponseDto>;
 };
 
+/** How long "Your password was changed" stays on screen. */
+const CHANGED_MESSAGE_MS = 5000;
+
 const EMPTY_VALUES: ChangePasswordFormValues = {
   currentPassword: "",
   newPassword: "",
@@ -43,9 +46,11 @@ export function ChangePasswordCard({
   canEdit,
   onSubmit,
 }: ChangePasswordCardProps) {
-  const [signedOutElsewhere, setSignedOutElsewhere] = useState<number | null>(
-    null,
-  );
+  // An object, not the bare count: every change stores a NEW one, so changing the password again
+  // while the message is still showing (same count, e.g. 0 and 0) restarts its countdown.
+  const [changed, setChanged] = useState<{
+    otherSessionsSignedOut: number;
+  } | null>(null);
   // A failure that is not about one field: what to tell the person.
   const [failure, setFailure] = useState<string | null>(null);
   const {
@@ -59,14 +64,21 @@ export function ChangePasswordCard({
     defaultValues: EMPTY_VALUES,
   });
 
+  // The "password was changed" message goes away on its own; leaving the page cancels the timer.
+  useEffect(() => {
+    if (!changed) return;
+    const timer = setTimeout(() => setChanged(null), CHANGED_MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [changed]);
+
   const submit = handleSubmit(async (values) => {
-    setSignedOutElsewhere(null);
+    setChanged(null);
     setFailure(null);
     try {
       const result = await onSubmit(values);
       // Never keep a password in the form after it was used.
       reset(EMPTY_VALUES);
-      setSignedOutElsewhere(result.otherSessionsSignedOut);
+      setChanged({ otherSessionsSignedOut: result.otherSessionsSignedOut });
     } catch (error) {
       // A wrong current password is a 400 on that field: shown under the box, not as an alert.
       const wrongCurrent =
@@ -98,9 +110,9 @@ export function ChangePasswordCard({
     >
       {canEdit ? (
         <form noValidate onSubmit={submit} className="max-w-lg space-y-4">
-          {signedOutElsewhere !== null && (
+          {changed && (
             <Alert tone="success" title="Your password was changed">
-              {otherDevicesNote(signedOutElsewhere)}
+              {otherDevicesNote(changed.otherSessionsSignedOut)}
             </Alert>
           )}
           {failure && (
