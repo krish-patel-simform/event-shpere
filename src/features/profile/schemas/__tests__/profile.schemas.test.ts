@@ -1,8 +1,9 @@
 /** @jest-environment jsdom */
-import { VALID_PASSWORD } from "../../__fixtures__/profile";
+import { TEST_PROFILE, VALID_PASSWORD } from "../../__fixtures__/profile";
 import {
   changePasswordFormSchema,
   profileFormSchema,
+  profileResponseSchema,
 } from "../profile.schemas";
 
 function messages(result: {
@@ -98,5 +99,57 @@ describe("changePasswordFormSchema", () => {
     expect(messages(result)).toEqual([
       "newPassword: Choose a password that is different from the current one",
     ]);
+  });
+});
+
+describe("profileFormSchema: the email address", () => {
+  it("cannot be changed: an email value is dropped, so it never reaches a save", () => {
+    const parsed = profileFormSchema.parse({
+      firstName: "Ananya",
+      lastName: "Rao",
+      email: "someone.else@example.com",
+    });
+
+    expect(parsed).toEqual({ firstName: "Ananya", lastName: "Rao" });
+    expect(parsed).not.toHaveProperty("email");
+  });
+});
+
+describe("profileResponseSchema", () => {
+  it("accepts a full profile", () => {
+    expect(profileResponseSchema.parse(TEST_PROFILE)).toEqual(TEST_PROFILE);
+  });
+
+  it("accepts an account with no profile details (all four null)", () => {
+    const bare = {
+      ...TEST_PROFILE,
+      phone: null,
+      city: null,
+      postalCode: null,
+      avatarUrl: null,
+    };
+    expect(profileResponseSchema.safeParse(bare).success).toBe(true);
+  });
+
+  it("drops fields it does not know, so nothing else can leak", () => {
+    const parsed = profileResponseSchema.parse({
+      ...TEST_PROFILE,
+      passwordHash: "$argon2id$secret",
+      stripeCustomerId: "cus_123",
+    });
+
+    expect(parsed).not.toHaveProperty("passwordHash");
+    expect(parsed).not.toHaveProperty("stripeCustomerId");
+  });
+
+  it("refuses an unknown role or a missing field", () => {
+    expect(
+      profileResponseSchema.safeParse({ ...TEST_PROFILE, role: "guest" })
+        .success,
+    ).toBe(false);
+    expect(
+      profileResponseSchema.safeParse({ ...TEST_PROFILE, phone: undefined })
+        .success,
+    ).toBe(false);
   });
 });

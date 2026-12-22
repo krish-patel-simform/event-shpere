@@ -1,15 +1,11 @@
-import type { RoleName } from "@/src/db/schemas";
+import type { ProfileDto } from "../schemas/profile.schemas";
 
-/** The signed-in person's own details, as the "Profile & settings" page shows them. */
-export type ProfileDetails = {
-  firstName: string;
-  lastName: string;
-  /** Read-only on this page: changing the email is a separate flow. */
-  email: string;
-  emailVerified: boolean;
-  /** One role per person. */
-  role: RoleName;
-};
+/**
+ * The signed-in person's own details, as the "Profile & settings" page shows them: exactly what
+ * GET /api/me/profile answers. The email address is shown but can never be changed: it is the
+ * login, so there is no field, form value or API field for it.
+ */
+export type ProfileDetails = ProfileDto;
 
 /** One email-notification choice. The switches are shown but not working yet (no API). */
 export type NotificationTopic = {

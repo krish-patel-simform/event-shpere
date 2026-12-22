@@ -1,19 +1,8 @@
-import type {
-  NotificationTopic,
-  ProfileDetails,
-  UnavailableFeature,
-} from "../types/profile";
+import type { NotificationTopic, UnavailableFeature } from "../types/profile";
 
-// TODO(API): sample data for "Profile & settings" until its endpoints exist (GET /api/me,
-// PATCH /api/me, POST /api/me/password, notification preferences). The one place these values
-// live: replace them with the API data, not the components.
-export const PROFILE_SAMPLE: ProfileDetails = {
-  firstName: "Ananya",
-  lastName: "Rao",
-  email: "ananya.rao@example.com",
-  emailVerified: true,
-  role: "speaker",
-};
+// TODO(API): what is still sample data on "Profile & settings". The person's details are real
+// (GET /api/me/profile); the forms still send nothing (PATCH /api/me/profile, POST/PATCH
+// /api/me/password) and the email topics have no API yet (notification preferences).
 
 /** What a form says after a valid submit, until the forms are sent to the server. */
 export const SAMPLE_SAVED_NOTE =

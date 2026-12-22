@@ -108,12 +108,35 @@ export function ProfileDetailsCard({
                       Verified
                     </Badge>
                   )}
-                  Your email cannot be changed here.
+                  Your email address cannot be changed.
                 </>
               }
               className="sm:col-span-2"
             />
+            <TextField
+              label="Phone"
+              type="tel"
+              defaultValue={profile.phone ?? ""}
+              placeholder="Not added"
+              readOnly
+              className="sm:col-span-2"
+            />
+            <TextField
+              label="City"
+              defaultValue={profile.city ?? ""}
+              placeholder="Not added"
+              readOnly
+            />
+            <TextField
+              label="Postal code"
+              defaultValue={profile.postalCode ?? ""}
+              placeholder="Not added"
+              readOnly
+            />
           </div>
+          <p className="text-sm text-muted">
+            Phone, city and postal code cannot be changed here yet.
+          </p>
           {canEdit && (
             <div className="flex justify-end">
               <Button type="submit" isPending={isSubmitting}>

@@ -2,10 +2,17 @@
 import "@testing-library/jest-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { useHasPermission } from "@/src/features/auth";
 import { TEST_PROFILE, VALID_PASSWORD } from "../../__fixtures__/profile";
-import { PROFILE_SAMPLE } from "../../utils/profile.sample";
-import { ProfileSettings } from "../ProfileSettings";
+import { ProfileSettings as LoadedProfileSettings } from "../ProfileSettings";
+
+/** The page needs a loaded profile; most tests do not care whose, so they get TEST_PROFILE. */
+function ProfileSettings(
+  props: Partial<ComponentProps<typeof LoadedProfileSettings>>,
+) {
+  return <LoadedProfileSettings profile={TEST_PROFILE} {...props} />;
+}
 
 // Only the permission hook is replaced: the schemas, forms and cards are the real ones.
 jest.mock("@/src/features/auth", () => ({
@@ -29,23 +36,32 @@ beforeEach(() => {
 });
 
 describe("sections", () => {
-  it("shows the sample person with one role badge and a read-only email", () => {
+  it("shows the person with one role badge, a read-only email and read-only contact details", () => {
     render(<ProfileSettings />);
 
     expect(
       screen.getByRole("heading", { level: 1, name: "Profile & settings" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
-      PROFILE_SAMPLE.firstName,
+      TEST_PROFILE.firstName,
     );
     expect(screen.getByRole("textbox", { name: "Last name" })).toHaveValue(
-      PROFILE_SAMPLE.lastName,
+      TEST_PROFILE.lastName,
     );
     const email = screen.getByRole("textbox", { name: "Email address" });
-    expect(email).toHaveValue(PROFILE_SAMPLE.email);
+    expect(email).toHaveValue(TEST_PROFILE.email);
     expect(email).toHaveAttribute("readonly");
+    for (const [name, value] of [
+      ["Phone", TEST_PROFILE.phone],
+      ["City", TEST_PROFILE.city],
+      ["Postal code", TEST_PROFILE.postalCode],
+    ] as const) {
+      const field = screen.getByRole("textbox", { name });
+      expect(field).toHaveValue(value);
+      expect(field).toHaveAttribute("readonly");
+    }
     expect(screen.getByText("Verified")).toBeInTheDocument();
-    expect(screen.getAllByText("Speaker")).toHaveLength(1);
+    expect(screen.getAllByText("Organizer")).toHaveLength(1);
 
     for (const name of [
       "Profile",
@@ -60,15 +76,35 @@ describe("sections", () => {
   });
 
   it("uses the person it is given", () => {
-    render(<ProfileSettings profile={TEST_PROFILE} />);
+    render(
+      <ProfileSettings
+        profile={{
+          ...TEST_PROFILE,
+          firstName: "Karan",
+          email: "karan.shah@example.com",
+          emailVerified: false,
+          role: "speaker",
+          phone: null,
+          city: null,
+          postalCode: null,
+        }}
+      />,
+    );
 
     expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
-      "Meera",
+      "Karan",
     );
     expect(screen.getByRole("textbox", { name: "Email address" })).toHaveValue(
-      TEST_PROFILE.email,
+      "karan.shah@example.com",
     );
-    expect(screen.getByText("Organizer")).toBeInTheDocument();
+    expect(screen.getByText("Speaker")).toBeInTheDocument();
+    expect(screen.queryByText("Verified")).toBeNull();
+    // Details never filled in are empty, with the placeholder saying so.
+    expect(screen.getByRole("textbox", { name: "Phone" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Phone" })).toHaveAttribute(
+      "placeholder",
+      "Not added",
+    );
   });
 
   it("lists what is not available yet instead of faking it", () => {
@@ -197,9 +233,31 @@ describe("profile form", () => {
     await waitFor(() =>
       expect(onSaveProfile).toHaveBeenCalledWith({
         firstName: "Anaya",
-        lastName: PROFILE_SAMPLE.lastName,
+        lastName: TEST_PROFILE.lastName,
       }),
     );
+  });
+
+  it("cannot change the email address: the box is read-only, typing does nothing and a save never carries it", async () => {
+    const user = userEvent.setup();
+    const onSaveProfile = jest.fn();
+    render(<ProfileSettings onSaveProfile={onSaveProfile} />);
+
+    const email = screen.getByRole("textbox", { name: "Email address" });
+    expect(email).toHaveAttribute("readonly");
+    expect(
+      screen.getByText("Your email address cannot be changed."),
+    ).toBeInTheDocument();
+
+    await user.type(email, "other@example.com");
+    expect(email).toHaveValue(TEST_PROFILE.email);
+
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(onSaveProfile).toHaveBeenCalledTimes(1));
+    expect(onSaveProfile.mock.calls[0][0]).toEqual({
+      firstName: TEST_PROFILE.firstName,
+      lastName: TEST_PROFILE.lastName,
+    });
   });
 
   it("shows an error and no note when saving fails", async () => {
