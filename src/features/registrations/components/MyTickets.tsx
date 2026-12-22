@@ -4,10 +4,12 @@ import { Ticket } from "lucide-react";
 import Link from "next/link";
 import { useLayoutEffect, useState } from "react";
 import { showsStoredCopy } from "@/src/core/api-client/network-error";
+import { useDebouncedValue } from "@/src/core/hooks/use-debounced-value";
 import {
   Alert,
   Button,
   buttonStyles,
+  SearchBox,
   TablePagination,
   tabId,
   Tabs,
@@ -16,6 +18,7 @@ import {
 import { useGetMyTickets } from "../hooks/useGetMyTickets";
 import { REGISTRATION_ROUTES } from "../routes";
 import type { MyTicketDto } from "../schemas/registrations.schemas";
+import { LIST_SEARCH_DELAY_MS } from "./attendee-list-parts";
 import { CancelTicketDialog } from "./CancelTicketDialog";
 import { MyTicketCard } from "./MyTicketCard";
 import { TicketDialog } from "./TicketDialog";
@@ -40,8 +43,9 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-/** The empty state's title, by tab and status. */
-function emptyTitle(when: When, status: StatusFilter): string {
+/** The empty state's title, by search, tab and status. */
+function emptyTitle(when: When, status: StatusFilter, search: string): string {
+  if (search) return `No tickets match "${search}"`;
   const kind =
     status === "registered"
       ? "registered "
@@ -64,8 +68,18 @@ export function MyTickets() {
   const [when, setWhen] = useState<When>("upcoming");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [page, setPage] = useState(1);
+  // The box updates at once; the API is asked once the attendee stops typing.
+  const [searchText, setSearchText] = useState("");
+  const search = useDebouncedValue(searchText.trim(), LIST_SEARCH_DELAY_MS);
 
-  const list = useGetMyTickets({ when, status, page, pageSize: PAGE_SIZE });
+  const list = useGetMyTickets({
+    when,
+    status,
+    page,
+    pageSize: PAGE_SIZE,
+    // Left out when empty, so "no search" is the same query (and stored copy) as before.
+    search: search || undefined,
+  });
 
   // The ticket whose dialog is open; null = closed.
   const [showing, setShowing] = useState<MyTicketDto | null>(null);
@@ -87,6 +101,11 @@ export function MyTickets() {
   }
   function changeStatus(next: StatusFilter) {
     setStatus(next);
+    setPage(1);
+  }
+  // Every change of the search starts again from the first page.
+  function changeSearch(next: string) {
+    setSearchText(next);
     setPage(1);
   }
 
@@ -120,6 +139,14 @@ export function MyTickets() {
           Your session seats were released and the ticket code no longer works.
         </Alert>
       )}
+
+      <div className="flex">
+        <SearchBox
+          label="Search by event, venue or ticket code"
+          value={searchText}
+          onChange={changeSearch}
+        />
+      </div>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs
@@ -184,12 +211,18 @@ export function MyTickets() {
               <Ticket aria-hidden="true" className="size-6" />
             </span>
             <h2 className="text-lg font-semibold">
-              {emptyTitle(when, status)}
+              {emptyTitle(when, status, search)}
             </h2>
             <p className="max-w-xs text-muted">
-              When you register for an event, your ticket shows up here.
+              {search
+                ? "Try another event name, venue or ticket code."
+                : "When you register for an event, your ticket shows up here."}
             </p>
-            {status !== "all" ? (
+            {search ? (
+              <Button variant="secondary" onClick={() => changeSearch("")}>
+                Clear search
+              </Button>
+            ) : status !== "all" ? (
               <Button variant="secondary" onClick={() => changeStatus("all")}>
                 Show all statuses
               </Button>
@@ -218,15 +251,14 @@ export function MyTickets() {
                 />
               ))}
             </ul>
-            {total > PAGE_SIZE && (
-              <TablePagination
-                page={page}
-                pageSize={PAGE_SIZE}
-                total={total}
-                itemCount={tickets.length}
-                onPageChange={setPage}
-              />
-            )}
+            {/* Always shown with rows, so "Showing 1–3 of 3" tells the attendee the whole list. */}
+            <TablePagination
+              page={page}
+              pageSize={PAGE_SIZE}
+              total={total}
+              itemCount={tickets.length}
+              onPageChange={setPage}
+            />
           </>
         )}
       </div>

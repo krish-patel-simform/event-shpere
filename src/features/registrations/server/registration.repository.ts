@@ -436,7 +436,11 @@ export const registrationRepository = {
     offset: number;
     /** Only this event's registration (at most one: a person registers once per event). */
     eventId?: string;
+    /** Event title, ticket code, venue name or city. Escaped here, so % and _ search for themselves. */
+    search?: string;
   }): Promise<{ rows: MyRegistrationRow[]; total: number }> {
+    const pattern = params.search ? `%${escapeLike(params.search)}%` : null;
+
     // The user_id condition must stay: it runs BEFORE the grouping, so only this user's seats are
     // counted. Without it the count per event would include every attendee's seats.
     const bookedSeats = db
@@ -480,6 +484,15 @@ export const registrationRepository = {
         ? undefined
         : eq(eventRegistrationsTable.status, params.status),
       whenCondition(params.when, params.now),
+      // Its own argument of `and`, so the `or` inside can never switch the user_id check off.
+      pattern
+        ? or(
+            ilike(eventsTable.title, pattern),
+            ilike(eventRegistrationsTable.ticketCode, pattern),
+            ilike(venuesTable.name, pattern),
+            ilike(venuesTable.city, pattern),
+          )
+        : undefined,
     );
     // id breaks ties, so paging never shows a row twice or skips one.
     const orderBy =
@@ -539,6 +552,8 @@ export const registrationRepository = {
           eventsTable,
           eq(eventsTable.id, eventRegistrationsTable.eventId),
         )
+        // The search reads the venue, so the total joins it too (as the rows do).
+        .leftJoin(venuesTable, eq(venuesTable.id, eventsTable.venueId))
         .where(where),
     ]);
     return {

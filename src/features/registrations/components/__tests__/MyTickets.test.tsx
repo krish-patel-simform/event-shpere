@@ -221,12 +221,29 @@ describe("MyTickets: the list", () => {
     });
   });
 
-  it("has no pagination for a single page", async () => {
+  it("always shows the pagination with the rows, with both buttons off for a single page", async () => {
     api.listMyTickets.mockResolvedValue(page([ticket()]));
     renderPage();
     await screen.findByRole("link", { name: "Event 1" });
 
-    expect(screen.queryByRole("navigation", { name: "Pagination" })).toBeNull();
+    const nav = within(screen.getByRole("navigation", { name: "Pagination" }));
+    expect(nav.getByText(/Showing 1–1 of 1/)).toBeInTheDocument();
+    expect(nav.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(nav.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
+
+  it("goes to the next page of a longer list", async () => {
+    api.listMyTickets.mockResolvedValue(page([ticket()], 25));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() =>
+      expect(api.listMyTickets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2 }),
+      ),
+    );
   });
 
   it("shows 'Online' for an event without a venue", async () => {
@@ -236,6 +253,78 @@ describe("MyTickets: the list", () => {
     renderPage();
 
     expect(await screen.findByText(/· Online/)).toBeInTheDocument();
+  });
+});
+
+describe("MyTickets: search", () => {
+  const searchBox = () =>
+    screen.getByRole("searchbox", {
+      name: "Search by event, venue or ticket code",
+    });
+
+  it("asks for the typed text once typing stops, back on page 1, with a skeleton", async () => {
+    api.listMyTickets.mockResolvedValueOnce(page([ticket()], 25));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.listMyTickets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2 }),
+      ),
+    );
+
+    api.listMyTickets.mockReturnValue(new Promise(() => {}));
+    await userEvent.type(searchBox(), "  summit ");
+
+    await waitFor(() =>
+      expect(api.listMyTickets).toHaveBeenLastCalledWith({
+        when: "upcoming",
+        status: "all",
+        page: 1,
+        pageSize: 10,
+        search: "summit",
+      }),
+    );
+    expect(
+      screen.getByRole("status", { name: "Loading tickets" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Event 1" })).toBeNull();
+  });
+
+  it("does not ask for every keystroke", async () => {
+    api.listMyTickets.mockResolvedValue(page([ticket()]));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+    api.listMyTickets.mockClear();
+
+    await userEvent.type(searchBox(), "summit");
+    await waitFor(() =>
+      expect(api.listMyTickets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "summit" }),
+      ),
+    );
+
+    expect(api.listMyTickets).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing matched, and Clear search brings the list back", async () => {
+    api.listMyTickets.mockResolvedValue(page([ticket()]));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    api.listMyTickets.mockResolvedValue(page([]));
+    await userEvent.type(searchBox(), "zzz");
+    expect(
+      await screen.findByText('No tickets match "zzz"'),
+    ).toBeInTheDocument();
+
+    api.listMyTickets.mockResolvedValue(page([ticket()]));
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(searchBox()).toHaveValue("");
+    expect(
+      await screen.findByRole("link", { name: "Event 1" }),
+    ).toBeInTheDocument();
   });
 });
 

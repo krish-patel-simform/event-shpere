@@ -101,6 +101,9 @@ export const myRegistrationListQuerySchema = z.object({
   status: z.enum(myRegistrationStatusFilters).default("all"),
   // "upcoming" lists the soonest event first; "past" and "all" the most recent first.
   when: z.enum(myRegistrationWhenFilters).default("upcoming"),
+  // Searches the event's title, the ticket code and the venue's name or city. Trimmed and capped,
+  // so a pasted essay never reaches the database; empty means "no search".
+  search: z.string().trim().max(100).optional(),
 });
 export type MyRegistrationListQuery = z.infer<
   typeof myRegistrationListQuerySchema

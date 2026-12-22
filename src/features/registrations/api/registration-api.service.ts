@@ -110,6 +110,7 @@ export const registrationApiService = {
     pageSize,
     status,
     when,
+    search,
   }: ListMyTicketsParams): Promise<{
     items: MyTicketDto[];
     meta: PageMeta;
@@ -118,7 +119,8 @@ export const registrationApiService = {
       {
         method: "GET",
         url: "/me/registrations",
-        params: { page, pageSize, status, when },
+        // An empty search is left out, so the server's "no search" applies.
+        params: { page, pageSize, status, when, search: search || undefined },
       },
       myTicketListResponseSchema,
     );

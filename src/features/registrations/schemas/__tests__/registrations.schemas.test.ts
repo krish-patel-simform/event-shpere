@@ -119,6 +119,20 @@ describe("myRegistrationListQuerySchema", () => {
     });
   });
 
+  it("trims the search, and refuses one over 100 characters", () => {
+    expect(
+      myRegistrationListQuerySchema.parse({ search: "  keynote  " }).search,
+    ).toBe("keynote");
+    expect(
+      myRegistrationListQuerySchema.safeParse({ search: "a".repeat(101) })
+        .success,
+    ).toBe(false);
+    expect(
+      myRegistrationListQuerySchema.safeParse({ search: "a".repeat(100) })
+        .success,
+    ).toBe(true);
+  });
+
   it("turns the query-string numbers into numbers", () => {
     expect(
       myRegistrationListQuerySchema.parse({ page: "2", pageSize: "25" }),

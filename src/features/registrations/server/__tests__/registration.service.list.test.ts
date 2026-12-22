@@ -36,6 +36,19 @@ describe("registrationService.listMyRegistrations", () => {
     });
   });
 
+  it("hands the search text to the repository, which searches only this user's rows", async () => {
+    const { service, repo } = setupRegistrationService();
+
+    await service.listMyRegistrations(
+      { ...defaultQuery, search: "pune" },
+      actor,
+    );
+
+    expect(repo.listOwnRegistrations).toHaveBeenCalledWith(
+      expect.objectContaining({ userId, search: "pune" }),
+    );
+  });
+
   it("only ever asks for the signed-in user, whatever the query holds", async () => {
     const { service, repo } = setupRegistrationService();
 
