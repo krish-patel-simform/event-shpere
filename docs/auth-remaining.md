@@ -25,8 +25,9 @@ Tick an item when its API, UI and tests are done; then update its status in
 
 - [ ] **AUTH-3** Update profile: `GET` + `PATCH /api/me/profile` (first/last name in `users`;
       phone, city, postal code in `user_profiles`). Email change is out of scope.
-- [ ] **AUTH-4** Profile image: `POST` + `DELETE /api/me/profile/avatar` → Vercel Blob,
-      `user_profiles.avatar_url`. Reuse the speaker photo upload (type/size checks, delete old blob).
+- [ ] **AUTH-4** Profile image: `POST` + `DELETE /api/me/profile/avatar` → Cloudinary (decided
+      2026-12-22, not Vercel Blob), only the public id is stored in
+      `user_profiles.avatar_public_id`. Upload new, save, then delete the old one.
 - [ ] **AUTH-5** Change password: `PATCH /api/me/password` with `currentPassword`, `newPassword`,
       `confirmPassword`. Verify the current password, hash the new one, and in one transaction
       update it and revoke the user's other sessions (keep the current one).
@@ -129,10 +130,10 @@ Tick an item when its API, UI and tests are done; then update its status in
 Each takes its data as a prop with the sample as default, so wiring replaces the default, not the
 screen. Event pages (browse, detail, admin events) are not built yet.
 
-- [ ] **Profile & settings** `/profile` (`features/profile`): name form, change password, theme.
-      Needs AUTH-3 (`GET` + `PATCH /api/me/profile`), AUTH-5 (`PATCH /api/me/password`), a
-      notification-preferences API. Shown as "not available yet": photo upload (AUTH-4), time zone,
-      two-step verification, device list, delete account.
+- [x] **Profile & settings** `/profile` (`features/profile`): name form, photo, change password,
+      theme. Done 2026-12-22 (AUTH-3, AUTH-4, AUTH-5). The cards for things that are not built
+      (email notification preferences, time zone, two-step verification, device list, delete
+      account) were removed from the page on request; they come back with their APIs.
 - [ ] **Notifications** `/notifications` (`features/notifications`): day groups, unread, All / Unread
       / topic tabs, mark read, preferences card (disabled). Needs the notifications table + SSE
       (NOTIF-*), the unread badge in the shell and the bell in the top bar.
