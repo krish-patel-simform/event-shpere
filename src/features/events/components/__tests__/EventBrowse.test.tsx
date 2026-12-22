@@ -134,26 +134,22 @@ describe("EventBrowse", () => {
     ).toBeInTheDocument();
   });
 
-  it("marks what the API backs as Live and the rest as Static", async () => {
+  it("offers only the filters the API backs, with no data-source badges", async () => {
     renderWithClient(<EventBrowse />);
     await screen.findByText("Product Engineering Summit 2026");
-    const filters = within(
-      screen.getByRole("complementary", { name: "Filters" }),
-    );
 
-    const group = (name: string) =>
-      within(filters.getByRole("group", { name }));
-    expect(group("Date Live").getByText("Live")).toBeInTheDocument();
-    expect(group("Price Live").getByText("Live")).toBeInTheDocument();
-    expect(group("City Static").getByText("Static")).toBeInTheDocument();
-    expect(
-      group("Availability Static").getByText("Static"),
-    ).toBeInTheDocument();
-    // A control with no API behind it cannot be used.
-    expect(filters.getByRole("checkbox", { name: "Pune" })).toBeDisabled();
-    expect(
-      filters.getByRole("checkbox", { name: "Hide sold-out events" }),
-    ).toBeDisabled();
+    expect(screen.queryByText("Live")).not.toBeInTheDocument();
+    expect(screen.queryByText("Static")).not.toBeInTheDocument();
+    expect(screen.queryByText("City")).not.toBeInTheDocument();
+    expect(screen.queryByText("Hide sold-out events")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upcoming" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Any price" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });
 
@@ -177,7 +173,7 @@ describe("EventBrowse: filtering is the server's job", () => {
     renderWithClient(<EventBrowse />);
     await screen.findByText("Product Engineering Summit 2026");
 
-    await user.click(screen.getByRole("radio", { name: "Free" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
 
     await waitFor(() => expect(lastParams()?.price).toBe("free"));
   });
@@ -187,9 +183,9 @@ describe("EventBrowse: filtering is the server's job", () => {
     renderWithClient(<EventBrowse />);
     await screen.findByText("Product Engineering Summit 2026");
 
-    await user.click(screen.getByRole("radio", { name: "Paid" }));
+    await user.click(screen.getByRole("button", { name: "Paid" }));
     await waitFor(() => expect(lastParams()?.price).toBe("paid"));
-    await user.click(screen.getByRole("radio", { name: "Any price" }));
+    await user.click(screen.getByRole("button", { name: "Any price" }));
 
     await waitFor(() => expect(lastParams()?.price).toBeUndefined());
   });
@@ -199,7 +195,7 @@ describe("EventBrowse: filtering is the server's job", () => {
     renderWithClient(<EventBrowse />);
     await screen.findByText("Product Engineering Summit 2026");
 
-    await user.click(screen.getByRole("radio", { name: "Past events" }));
+    await user.click(screen.getByRole("button", { name: "Past events" }));
 
     await waitFor(() => expect(lastParams()?.when).toBe("past"));
   });
@@ -223,7 +219,7 @@ describe("EventBrowse: filtering is the server's job", () => {
     await screen.findByText("Product Engineering Summit 2026");
     api.listPublic.mockReturnValue(new Promise(() => {}));
 
-    await user.click(screen.getByRole("radio", { name: "Free" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
 
     expect(
       await screen.findByRole("status", { name: "Loading events" }),
@@ -241,7 +237,7 @@ describe("EventBrowse: filtering is the server's job", () => {
 
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(lastParams()?.page).toBe(2));
-    await user.click(screen.getByRole("radio", { name: "Paid" }));
+    await user.click(screen.getByRole("button", { name: "Paid" }));
 
     await waitFor(() =>
       expect(lastParams()).toMatchObject({ page: 1, price: "paid" }),
@@ -274,7 +270,7 @@ describe("EventBrowse: empty, error", () => {
     await screen.findByText("Product Engineering Summit 2026");
     api.listPublic.mockResolvedValue(page([]));
 
-    await user.click(screen.getByRole("radio", { name: "Paid" }));
+    await user.click(screen.getByRole("button", { name: "Paid" }));
     expect(await screen.findByText("No events match.")).toBeInTheDocument();
 
     api.listPublic.mockResolvedValue(page(SAMPLE));
@@ -284,7 +280,10 @@ describe("EventBrowse: empty, error", () => {
 
     await screen.findByText("Product Engineering Summit 2026");
     expect(lastParams()).toMatchObject({ price: undefined, when: "upcoming" });
-    expect(screen.getByRole("radio", { name: "Any price" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Any price" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("shows an error with the server's message and a way to try again", async () => {
