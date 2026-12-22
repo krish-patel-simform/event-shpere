@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { ApiError } from "@/src/core/api-client/base-api.service";
@@ -503,6 +503,54 @@ describe("profile form", () => {
     expect(await screen.findByText(PROFILE_SAVED)).toBeInTheDocument();
     // Saving the profile says nothing about the password form.
     expect(screen.queryByText(PASSWORD_CHANGED)).not.toBeInTheDocument();
+  });
+
+  describe("the saved message", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    async function saveWithNewName(user: ReturnType<typeof userEvent.setup>) {
+      const first = screen.getByRole("textbox", { name: "First name" });
+      await user.clear(first);
+      await user.type(first, "Anaya");
+      await user.click(screen.getByRole("button", { name: "Save profile" }));
+      expect(await screen.findByText(PROFILE_SAVED)).toBeInTheDocument();
+    }
+
+    it("goes away on its own after a few seconds, not before", async () => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      render(<ProfileSettings />);
+      await saveWithNewName(user);
+
+      act(() => jest.advanceTimersByTime(4900));
+      expect(screen.getByText(PROFILE_SAVED)).toBeInTheDocument();
+
+      act(() => jest.advanceTimersByTime(200));
+      expect(screen.queryByText(PROFILE_SAVED)).not.toBeInTheDocument();
+    });
+
+    it("starts a fresh countdown when the profile is saved again", async () => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      const onSaveProfile = jest.fn();
+      render(<ProfileSettings onSaveProfile={onSaveProfile} />);
+      await saveWithNewName(user);
+      act(() => jest.advanceTimersByTime(3000));
+
+      const last = screen.getByRole("textbox", { name: "Last name" });
+      await user.clear(last);
+      await user.type(last, "Mehta");
+      await user.click(screen.getByRole("button", { name: "Save profile" }));
+      // The first message is still on screen, so wait for the SECOND save itself, then let it finish.
+      await waitFor(() => expect(onSaveProfile).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      expect(screen.getByText(PROFILE_SAVED)).toBeInTheDocument();
+
+      // 3 s after the first save would have been 6 s in total: the second save restarted it.
+      act(() => jest.advanceTimersByTime(3000));
+      expect(screen.getByText(PROFILE_SAVED)).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(2100));
+      expect(screen.queryByText(PROFILE_SAVED)).not.toBeInTheDocument();
+    });
   });
 
   it("hands every field, trimmed, to onSaveProfile, and shows the trimmed text afterwards", async () => {

@@ -13,6 +13,9 @@ import type { ProfileDetails, ProfilePhoto } from "../types/profile";
 import { toProfileFormValues } from "../utils/profile-form";
 import { AvatarControls } from "./AvatarControls";
 
+/** How long "Your profile was saved" stays on screen. */
+const SAVED_MESSAGE_MS = 5000;
+
 type ProfileDetailsCardProps = {
   profile: ProfileDetails;
   /** False when the person may only look (no PROFILE_MANAGE): fields are read-only, no button. */
@@ -40,7 +43,9 @@ export function ProfileDetailsCard({
   photo,
   showPersonalDetails,
 }: ProfileDetailsCardProps) {
-  const [saved, setSaved] = useState(false);
+  // Not a boolean: every successful save stores a NEW object, so saving again while the message is
+  // still showing is seen as a change and restarts its countdown (`true` → `true` would not be).
+  const [saved, setSaved] = useState<object | null>(null);
   const [failed, setFailed] = useState(false);
   const {
     register,
@@ -64,16 +69,24 @@ export function ProfileDetailsCard({
     reset(toProfileFormValues(profile));
   }, [profile, isDirty, reset]);
 
+  // The "saved" message goes away on its own. The timer belongs to this effect: a new save starts a
+  // fresh countdown, and leaving the page cancels it.
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(null), SAVED_MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [saved]);
+
   const fullName = `${profile.firstName} ${profile.lastName}`;
 
   const submit = handleSubmit(async (values) => {
-    setSaved(false);
+    setSaved(null);
     setFailed(false);
     try {
       await onSubmit(values);
       // The boxes now show what was saved (trimmed), and "not changed" is measured from here.
       reset(values);
-      setSaved(true);
+      setSaved({});
     } catch {
       setFailed(true);
     }
