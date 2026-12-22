@@ -7,7 +7,8 @@ export const TEST_PROFILE: ProfileDetails = {
   email: "meera.iyer@example.com",
   emailVerified: true,
   role: "organizer",
-  phone: "+91 98765 43210",
+  // A number the phone rule accepts (the same rule as signup), so saving it unchanged is valid.
+  phone: "+919876543210",
   city: "Pune",
   postalCode: "411001",
   avatarUrl: null,

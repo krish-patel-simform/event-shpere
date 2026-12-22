@@ -37,6 +37,46 @@ export const profileRepository = {
       .limit(1);
     return row ?? null;
   },
+
+  /**
+   * Saves what changed, in ONE transaction: the names in `users` and the contact details in
+   * `user_profiles`, both or neither. Only the keys that are set are written (an undefined one is
+   * left alone, null clears it). The users row is always touched, so a missing account is found
+   * here (returns false, nothing written) and `updated_at` moves on every save. The
+   * `user_profiles` row may not exist (accounts made by an admin or organizer): the first save
+   * creates it (upsert). The email, role and status are not parameters on purpose.
+   */
+  async updateProfile(
+    userId: string,
+    changes: {
+      account: { firstName?: string; lastName?: string };
+      details: {
+        phone?: string | null;
+        city?: string | null;
+        postalCode?: string | null;
+      };
+    },
+  ): Promise<boolean> {
+    return db.transaction(async (tx) => {
+      const [user] = await tx
+        .update(usersTable)
+        .set({ ...changes.account, updatedAt: new Date() })
+        .where(eq(usersTable.id, userId))
+        .returning({ id: usersTable.id });
+      if (!user) return false;
+
+      if (Object.values(changes.details).some((value) => value !== undefined)) {
+        await tx
+          .insert(userProfilesTable)
+          .values({ userId, ...changes.details })
+          .onConflictDoUpdate({
+            target: userProfilesTable.userId,
+            set: changes.details,
+          });
+      }
+      return true;
+    });
+  },
 };
 
 export type ProfileRepository = typeof profileRepository;

@@ -20,7 +20,8 @@ import { UnavailableSettingsCard } from "./UnavailableSettingsCard";
 type ProfileSettingsProps = {
   /** The signed-in person, already loaded (MyProfile fetches it). */
   profile: ProfileDetails;
-  onSaveProfile?: (values: ProfileFormValues) => void | Promise<void>;
+  /** Saves the profile form (MyProfile sends it to the API). */
+  onSaveProfile: (values: ProfileFormValues) => void | Promise<void>;
   onChangePassword?: (values: ChangePasswordFormValues) => void | Promise<void>;
 };
 
@@ -36,8 +37,8 @@ const SECTIONS = [
  * "Profile & settings": one page for every role, with one role badge. What differs is chosen by
  * permission, never by role name: editing needs PROFILE_MANAGE, the email topics depend on
  * ORGANIZER_VERIFY (platform topics) or not (event topics), and the card needs NOTIFICATION_MANAGE.
- * The details are real (read in MyProfile); saving the name and changing the password send nothing
- * to a server yet.
+ * The details are real (read and saved by MyProfile); changing the password sends nothing to a
+ * server yet.
  */
 export function ProfileSettings({
   profile,

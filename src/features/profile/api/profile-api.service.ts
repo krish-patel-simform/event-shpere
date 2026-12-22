@@ -5,6 +5,7 @@ import { apiRequest } from "../../../core/api-client/base-api.service";
 import {
   profileResponseSchema,
   type ProfileDto,
+  type UpdateProfileBody,
 } from "../schemas/profile.schemas";
 
 export const profileApiService = {
@@ -12,6 +13,17 @@ export const profileApiService = {
   getMyProfile(): Promise<ProfileDto> {
     return apiRequest(
       { method: "GET", url: "/me/profile" },
+      profileResponseSchema,
+    );
+  },
+
+  /**
+   * Saves the fields in `body` (PATCH /api/me/profile) and answers the profile as it is now. There
+   * is no email in the body: the email address cannot be changed.
+   */
+  updateMyProfile(body: UpdateProfileBody): Promise<ProfileDto> {
+    return apiRequest(
+      { method: "PATCH", url: "/me/profile", data: body },
       profileResponseSchema,
     );
   },

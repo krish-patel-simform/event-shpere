@@ -2,6 +2,8 @@
 
 import { Alert, Button } from "@/src/core/ui";
 import { useGetMyProfile } from "../hooks/useGetMyProfile";
+import { useUpdateMyProfile } from "../hooks/useUpdateMyProfile";
+import { toUpdateProfileBody } from "../utils/profile-form";
 import { ProfileSettings } from "./ProfileSettings";
 
 /** The title shared by the loading and error views (the loaded page draws its own). */
@@ -26,6 +28,7 @@ function PageFrame({ children }: { children: React.ReactNode }) {
  */
 export function MyProfile() {
   const query = useGetMyProfile();
+  const update = useUpdateMyProfile();
 
   if (query.isPending) {
     return (
@@ -66,5 +69,13 @@ export function MyProfile() {
     );
   }
 
-  return <ProfileSettings profile={query.data} />;
+  return (
+    <ProfileSettings
+      profile={query.data}
+      // The card shows "saved" or "couldn't save" from whether this resolves or throws.
+      onSaveProfile={async (values) => {
+        await update.mutateAsync(toUpdateProfileBody(values));
+      }}
+    />
+  );
 }

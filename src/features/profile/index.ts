@@ -4,5 +4,7 @@ export { ProfileSettings } from "./components/ProfileSettings";
 export { PROFILE_ROUTES } from "./routes";
 export {
   profileResponseSchema,
+  updateProfileBodySchema,
   type ProfileDto,
+  type UpdateProfileBody,
 } from "./schemas/profile.schemas";

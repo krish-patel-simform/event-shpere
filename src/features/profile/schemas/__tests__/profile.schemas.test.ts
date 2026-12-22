@@ -4,6 +4,7 @@ import {
   changePasswordFormSchema,
   profileFormSchema,
   profileResponseSchema,
+  updateProfileBodySchema,
 } from "../profile.schemas";
 
 function messages(result: {
@@ -15,19 +16,32 @@ function messages(result: {
   );
 }
 
+// The contact details left empty: they are optional.
+const noContact = { phone: "", city: "", postalCode: "" };
+
 describe("profileFormSchema", () => {
-  it("trims the names", () => {
+  it("trims every field", () => {
     const result = profileFormSchema.parse({
       firstName: "  Ananya ",
       lastName: " Rao  ",
+      phone: " +919876543210 ",
+      city: "  Pune ",
+      postalCode: " 411001  ",
     });
-    expect(result).toEqual({ firstName: "Ananya", lastName: "Rao" });
+    expect(result).toEqual({
+      firstName: "Ananya",
+      lastName: "Rao",
+      phone: "+919876543210",
+      city: "Pune",
+      postalCode: "411001",
+    });
   });
 
   it("requires both names, and a blank name counts as empty", () => {
     const result = profileFormSchema.safeParse({
       firstName: "   ",
       lastName: "",
+      ...noContact,
     });
     expect(messages(result)).toEqual([
       "firstName: First name is required",
@@ -39,9 +53,116 @@ describe("profileFormSchema", () => {
     const result = profileFormSchema.safeParse({
       firstName: "a".repeat(101),
       lastName: "Rao",
+      ...noContact,
     });
     expect(messages(result)).toEqual(["firstName: Use at most 100 characters"]);
   });
+
+  it("lets the phone, city and postal code be empty", () => {
+    expect(
+      profileFormSchema.safeParse({
+        firstName: "Ananya",
+        lastName: "Rao",
+        ...noContact,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("checks the phone number (the signup rule) and the city and postal code lengths", () => {
+    const result = profileFormSchema.safeParse({
+      firstName: "Ananya",
+      lastName: "Rao",
+      phone: "not a number",
+      city: "a".repeat(101),
+      postalCode: "1".repeat(21),
+    });
+    expect(messages(result)).toEqual([
+      expect.stringMatching(/^phone: .*valid phone number/),
+      "city: Use at most 100 characters",
+      "postalCode: Use at most 20 characters",
+    ]);
+  });
+});
+
+describe("profileFormSchema: the email address", () => {
+  it("cannot be changed: an email value is dropped, so it never reaches a save", () => {
+    const parsed = profileFormSchema.parse({
+      firstName: "Ananya",
+      lastName: "Rao",
+      ...noContact,
+      email: "someone.else@example.com",
+    });
+
+    expect(parsed).not.toHaveProperty("email");
+  });
+});
+
+describe("updateProfileBodySchema", () => {
+  it("accepts only the fields that are sent", () => {
+    expect(updateProfileBodySchema.parse({ firstName: "Ananya" })).toEqual({
+      firstName: "Ananya",
+    });
+  });
+
+  it("trims, and turns an empty contact detail into null (clear it)", () => {
+    expect(
+      updateProfileBodySchema.parse({
+        lastName: "  Rao ",
+        phone: "",
+        city: "   ",
+        postalCode: null,
+      }),
+    ).toEqual({ lastName: "Rao", phone: null, city: null, postalCode: null });
+  });
+
+  it("keeps a valid contact detail", () => {
+    expect(
+      updateProfileBodySchema.parse({
+        phone: " +919876543210 ",
+        city: "Pune",
+        postalCode: "411001",
+      }),
+    ).toEqual({ phone: "+919876543210", city: "Pune", postalCode: "411001" });
+  });
+
+  it("refuses a body with nothing to change", () => {
+    const result = updateProfileBodySchema.safeParse({});
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toBe(
+      "Send at least one field to change",
+    );
+  });
+
+  it("never clears a name: an empty one is refused", () => {
+    expect(updateProfileBodySchema.safeParse({ firstName: " " }).success).toBe(
+      false,
+    );
+    expect(updateProfileBodySchema.safeParse({ lastName: null }).success).toBe(
+      false,
+    );
+  });
+
+  it("applies the same limits as the form", () => {
+    for (const body of [
+      { firstName: "a".repeat(101) },
+      { phone: "not a number" },
+      { city: "a".repeat(101) },
+      { postalCode: "1".repeat(21) },
+    ]) {
+      expect(updateProfileBodySchema.safeParse(body).success).toBe(false);
+    }
+  });
+
+  it.each(["email", "role", "status", "id", "userId", "passwordHash"])(
+    "refuses a `%s` field: this body cannot change it (the email address is never editable)",
+    (key) => {
+      const result = updateProfileBodySchema.safeParse({
+        firstName: "Ananya",
+        [key]: "x",
+      });
+      expect(result.success).toBe(false);
+    },
+  );
 });
 
 describe("changePasswordFormSchema", () => {
@@ -99,19 +220,6 @@ describe("changePasswordFormSchema", () => {
     expect(messages(result)).toEqual([
       "newPassword: Choose a password that is different from the current one",
     ]);
-  });
-});
-
-describe("profileFormSchema: the email address", () => {
-  it("cannot be changed: an email value is dropped, so it never reaches a save", () => {
-    const parsed = profileFormSchema.parse({
-      firstName: "Ananya",
-      lastName: "Rao",
-      email: "someone.else@example.com",
-    });
-
-    expect(parsed).toEqual({ firstName: "Ananya", lastName: "Rao" });
-    expect(parsed).not.toHaveProperty("email");
   });
 });
 

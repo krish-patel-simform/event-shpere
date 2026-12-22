@@ -10,31 +10,35 @@ import {
   type ProfileFormValues,
 } from "../schemas/profile.schemas";
 import type { ProfileDetails } from "../types/profile";
-import { SAMPLE_SAVED_NOTE } from "../utils/profile.sample";
+import { toProfileFormValues } from "../utils/profile-form";
 
 type ProfileDetailsCardProps = {
   profile: ProfileDetails;
   /** False when the person may only look (no PROFILE_MANAGE): fields are read-only, no button. */
   canEdit: boolean;
-  /** Gets the checked values. The default does nothing: nothing is sent to a server yet. */
-  onSubmit?: (values: ProfileFormValues) => void | Promise<void>;
+  /** Saves the checked values. If it throws, the card says the save failed. */
+  onSubmit: (values: ProfileFormValues) => void | Promise<void>;
 };
 
-/** Name, role and email of the signed-in person, and the form to change their name. */
+/**
+ * Name, role and email of the signed-in person, and the form to change their name, phone, city
+ * and postal code. The email address is shown but disabled: it cannot be changed.
+ */
 export function ProfileDetailsCard({
   profile,
   canEdit,
-  onSubmit = () => undefined,
+  onSubmit,
 }: ProfileDetailsCardProps) {
   const [saved, setSaved] = useState(false);
   const [failed, setFailed] = useState(false);
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
-    defaultValues: { firstName: profile.firstName, lastName: profile.lastName },
+    defaultValues: toProfileFormValues(profile),
   });
 
   const fullName = `${profile.firstName} ${profile.lastName}`;
@@ -44,6 +48,8 @@ export function ProfileDetailsCard({
     setFailed(false);
     try {
       await onSubmit(values);
+      // The boxes now show what was saved (trimmed), and "not changed" is measured from here.
+      reset(values);
       setSaved(true);
     } catch {
       setFailed(true);
@@ -69,8 +75,8 @@ export function ProfileDetailsCard({
 
         <form noValidate onSubmit={submit} className="space-y-4">
           {saved && (
-            <Alert tone="success" title={SAMPLE_SAVED_NOTE}>
-              Your name stays as you typed it until you leave this page.
+            <Alert tone="success" title="Your profile was saved">
+              The new details are used across the app.
             </Alert>
           )}
           {failed && (
@@ -96,11 +102,13 @@ export function ProfileDetailsCard({
               readOnly={!canEdit || isSubmitting}
               {...register("lastName")}
             />
+            {/* Disabled, not just read-only: the email address is the login and is never changed.
+                It is not a form field, so it is never part of what is saved. */}
             <TextField
               label="Email address"
               type="email"
               defaultValue={profile.email}
-              readOnly
+              disabled
               hint={
                 <>
                   {profile.emailVerified && (
@@ -116,27 +124,30 @@ export function ProfileDetailsCard({
             <TextField
               label="Phone"
               type="tel"
-              defaultValue={profile.phone ?? ""}
-              placeholder="Not added"
-              readOnly
+              autoComplete="tel"
+              placeholder="Optional"
+              error={errors.phone?.message}
+              readOnly={!canEdit || isSubmitting}
               className="sm:col-span-2"
+              {...register("phone")}
             />
             <TextField
               label="City"
-              defaultValue={profile.city ?? ""}
-              placeholder="Not added"
-              readOnly
+              autoComplete="address-level2"
+              placeholder="Optional"
+              error={errors.city?.message}
+              readOnly={!canEdit || isSubmitting}
+              {...register("city")}
             />
             <TextField
               label="Postal code"
-              defaultValue={profile.postalCode ?? ""}
-              placeholder="Not added"
-              readOnly
+              autoComplete="postal-code"
+              placeholder="Optional"
+              error={errors.postalCode?.message}
+              readOnly={!canEdit || isSubmitting}
+              {...register("postalCode")}
             />
           </div>
-          <p className="text-sm text-muted">
-            Phone, city and postal code cannot be changed here yet.
-          </p>
           {canEdit && (
             <div className="flex justify-end">
               <Button type="submit" isPending={isSubmitting}>

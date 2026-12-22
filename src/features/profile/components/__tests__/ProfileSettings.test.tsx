@@ -8,10 +8,18 @@ import { TEST_PROFILE, VALID_PASSWORD } from "../../__fixtures__/profile";
 import { ProfileSettings as LoadedProfileSettings } from "../ProfileSettings";
 
 /** The page needs a loaded profile; most tests do not care whose, so they get TEST_PROFILE. */
-function ProfileSettings(
-  props: Partial<ComponentProps<typeof LoadedProfileSettings>>,
-) {
-  return <LoadedProfileSettings profile={TEST_PROFILE} {...props} />;
+function ProfileSettings({
+  profile = TEST_PROFILE,
+  onSaveProfile = jest.fn(),
+  ...rest
+}: Partial<ComponentProps<typeof LoadedProfileSettings>>) {
+  return (
+    <LoadedProfileSettings
+      profile={profile}
+      onSaveProfile={onSaveProfile}
+      {...rest}
+    />
+  );
 }
 
 // Only the permission hook is replaced: the schemas, forms and cards are the real ones.
@@ -21,7 +29,9 @@ jest.mock("@/src/features/auth", () => ({
 }));
 const hasPermission = jest.mocked(useHasPermission);
 
+// The password form still shows the sample note; the profile form says it was really saved.
 const SAVED_NOTE = "Saved (sample data, not sent to the server yet)";
+const PROFILE_SAVED = "Your profile was saved";
 const fetchMock = jest.fn();
 
 /** The permissions of the signed-in person, whatever role they have. */
@@ -36,7 +46,7 @@ beforeEach(() => {
 });
 
 describe("sections", () => {
-  it("shows the person with one role badge, a read-only email and read-only contact details", () => {
+  it("shows the person with one role badge, a disabled email and editable contact details", () => {
     render(<ProfileSettings />);
 
     expect(
@@ -50,7 +60,7 @@ describe("sections", () => {
     );
     const email = screen.getByRole("textbox", { name: "Email address" });
     expect(email).toHaveValue(TEST_PROFILE.email);
-    expect(email).toHaveAttribute("readonly");
+    expect(email).toBeDisabled();
     for (const [name, value] of [
       ["Phone", TEST_PROFILE.phone],
       ["City", TEST_PROFILE.city],
@@ -58,7 +68,8 @@ describe("sections", () => {
     ] as const) {
       const field = screen.getByRole("textbox", { name });
       expect(field).toHaveValue(value);
-      expect(field).toHaveAttribute("readonly");
+      expect(field).not.toHaveAttribute("readonly");
+      expect(field).toBeEnabled();
     }
     expect(screen.getByText("Verified")).toBeInTheDocument();
     expect(screen.getAllByText("Organizer")).toHaveLength(1);
@@ -103,7 +114,7 @@ describe("sections", () => {
     expect(screen.getByRole("textbox", { name: "Phone" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "Phone" })).toHaveAttribute(
       "placeholder",
-      "Not added",
+      "Optional",
     );
   });
 
@@ -204,23 +215,23 @@ describe("profile form", () => {
       "true",
     );
     expect(onSaveProfile).not.toHaveBeenCalled();
-    expect(screen.queryByText(SAVED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(PROFILE_SAVED)).not.toBeInTheDocument();
   });
 
-  it("shows the sample note after a valid save and sends nothing", async () => {
+  it("says the profile was saved after a valid save", async () => {
     const user = userEvent.setup();
     render(<ProfileSettings />);
 
     const first = screen.getByRole("textbox", { name: "First name" });
     await user.clear(first);
-    await user.type(first, "  Anaya ");
+    await user.type(first, "Anaya");
     await user.click(screen.getByRole("button", { name: "Save profile" }));
 
-    expect(await screen.findByText(SAVED_NOTE)).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await screen.findByText(PROFILE_SAVED)).toBeInTheDocument();
+    expect(screen.queryByText(SAVED_NOTE)).not.toBeInTheDocument();
   });
 
-  it("hands the trimmed values to onSaveProfile", async () => {
+  it("hands every field, trimmed, to onSaveProfile, and shows the trimmed text afterwards", async () => {
     const user = userEvent.setup();
     const onSaveProfile = jest.fn();
     render(<ProfileSettings onSaveProfile={onSaveProfile} />);
@@ -228,23 +239,74 @@ describe("profile form", () => {
     const first = screen.getByRole("textbox", { name: "First name" });
     await user.clear(first);
     await user.type(first, "  Anaya ");
+    const city = screen.getByRole("textbox", { name: "City" });
+    await user.clear(city);
+    await user.type(city, " Mumbai ");
     await user.click(screen.getByRole("button", { name: "Save profile" }));
 
     await waitFor(() =>
       expect(onSaveProfile).toHaveBeenCalledWith({
         firstName: "Anaya",
         lastName: TEST_PROFILE.lastName,
+        phone: TEST_PROFILE.phone,
+        city: "Mumbai",
+        postalCode: TEST_PROFILE.postalCode,
+      }),
+    );
+    expect(await screen.findByText(PROFILE_SAVED)).toBeInTheDocument();
+    expect(first).toHaveValue("Anaya");
+    expect(city).toHaveValue("Mumbai");
+  });
+
+  it("lets the contact details be emptied (they are optional), but not the names", async () => {
+    const user = userEvent.setup();
+    const onSaveProfile = jest.fn();
+    render(<ProfileSettings onSaveProfile={onSaveProfile} />);
+
+    await user.clear(screen.getByRole("textbox", { name: "Phone" }));
+    await user.clear(screen.getByRole("textbox", { name: "City" }));
+    await user.clear(screen.getByRole("textbox", { name: "Postal code" }));
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+
+    await waitFor(() =>
+      expect(onSaveProfile).toHaveBeenCalledWith({
+        firstName: TEST_PROFILE.firstName,
+        lastName: TEST_PROFILE.lastName,
+        phone: "",
+        city: "",
+        postalCode: "",
       }),
     );
   });
 
-  it("cannot change the email address: the box is read-only, typing does nothing and a save never carries it", async () => {
+  it("checks the phone number, the city and the postal code before saving", async () => {
+    const user = userEvent.setup();
+    const onSaveProfile = jest.fn();
+    render(<ProfileSettings onSaveProfile={onSaveProfile} />);
+
+    const phone = screen.getByRole("textbox", { name: "Phone" });
+    await user.clear(phone);
+    await user.type(phone, "not a number");
+    const postal = screen.getByRole("textbox", { name: "Postal code" });
+    await user.clear(postal);
+    await user.type(postal, "1".repeat(21));
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+
+    expect(
+      await screen.findByText(/Please enter a valid phone number/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Use at most 20 characters")).toBeInTheDocument();
+    expect(phone).toHaveAttribute("aria-invalid", "true");
+    expect(onSaveProfile).not.toHaveBeenCalled();
+  });
+
+  it("cannot change the email address: the box is disabled, and a save never carries it", async () => {
     const user = userEvent.setup();
     const onSaveProfile = jest.fn();
     render(<ProfileSettings onSaveProfile={onSaveProfile} />);
 
     const email = screen.getByRole("textbox", { name: "Email address" });
-    expect(email).toHaveAttribute("readonly");
+    expect(email).toBeDisabled();
     expect(
       screen.getByText("Your email address cannot be changed."),
     ).toBeInTheDocument();
@@ -254,23 +316,24 @@ describe("profile form", () => {
 
     await user.click(screen.getByRole("button", { name: "Save profile" }));
     await waitFor(() => expect(onSaveProfile).toHaveBeenCalledTimes(1));
-    expect(onSaveProfile.mock.calls[0][0]).toEqual({
-      firstName: TEST_PROFILE.firstName,
-      lastName: TEST_PROFILE.lastName,
-    });
+    expect(onSaveProfile.mock.calls[0][0]).not.toHaveProperty("email");
   });
 
-  it("shows an error and no note when saving fails", async () => {
+  it("shows an error and no note when saving fails, and keeps what was typed", async () => {
     const user = userEvent.setup();
     const onSaveProfile = jest.fn().mockRejectedValue(new Error("boom"));
     render(<ProfileSettings onSaveProfile={onSaveProfile} />);
 
+    const city = screen.getByRole("textbox", { name: "City" });
+    await user.clear(city);
+    await user.type(city, "Mumbai");
     await user.click(screen.getByRole("button", { name: "Save profile" }));
 
     expect(
       await screen.findByText("We couldn't save your profile"),
     ).toBeInTheDocument();
-    expect(screen.queryByText(SAVED_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(PROFILE_SAVED)).not.toBeInTheDocument();
+    expect(city).toHaveValue("Mumbai");
   });
 });
 

@@ -21,10 +21,13 @@ const found = {
   avatarUrl: null as string | null,
 };
 
-function setup(row: typeof found | null = found) {
+function setup(row: typeof found | null = found, saved = true) {
   const findByUserId = jest.fn().mockResolvedValue(row);
-  const deps: ProfileServiceDeps = { profileRepository: { findByUserId } };
-  return { service: createProfileService(deps), findByUserId };
+  const updateProfile = jest.fn().mockResolvedValue(saved);
+  const deps: ProfileServiceDeps = {
+    profileRepository: { findByUserId, updateProfile },
+  };
+  return { service: createProfileService(deps), findByUserId, updateProfile };
 }
 
 describe("profileService.getMyProfile", () => {
@@ -87,5 +90,65 @@ describe("profileService.getMyProfile", () => {
     await expect(service.getMyProfile(userId)).rejects.toBeInstanceOf(
       NotFoundError,
     );
+  });
+});
+
+describe("profileService.updateMyProfile", () => {
+  it("saves the names and the contact details for the given user, then answers the saved profile", async () => {
+    const { service, updateProfile, findByUserId } = setup({
+      ...found,
+      firstName: "Anaya",
+      city: "Mumbai",
+    });
+
+    const profile = await service.updateMyProfile(userId, {
+      firstName: "Anaya",
+      phone: null,
+      city: "Mumbai",
+    });
+
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    expect(updateProfile).toHaveBeenCalledWith(userId, {
+      account: { firstName: "Anaya", lastName: undefined },
+      details: { phone: null, city: "Mumbai", postalCode: undefined },
+    });
+    // Read again after the save, so the answer is what is stored.
+    expect(findByUserId).toHaveBeenCalledWith(userId);
+    expect(profile).toMatchObject({ firstName: "Anaya", city: "Mumbai" });
+  });
+
+  it("only ever writes the account and contact fields: there is no way to pass an email, role or status", async () => {
+    const { service, updateProfile } = setup();
+
+    await service.updateMyProfile(userId, {
+      firstName: "Meera",
+      // Even a stray key that got past the schema must not reach the repository.
+      ...({
+        email: "someone.else@example.com",
+        role: "admin",
+        status: "active",
+      } as object),
+    });
+
+    const [, changes] = updateProfile.mock.calls[0];
+    expect(Object.keys(changes).sort()).toEqual(["account", "details"]);
+    expect(Object.keys(changes.account).sort()).toEqual([
+      "firstName",
+      "lastName",
+    ]);
+    expect(Object.keys(changes.details).sort()).toEqual([
+      "city",
+      "phone",
+      "postalCode",
+    ]);
+  });
+
+  it("is a 404 when the account is gone, and reads nothing back", async () => {
+    const { service, findByUserId } = setup(found, false);
+
+    await expect(
+      service.updateMyProfile(userId, { firstName: "Meera" }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(findByUserId).not.toHaveBeenCalled();
   });
 });
