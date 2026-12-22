@@ -14,6 +14,30 @@ describe("meResponseSchema", () => {
     expect(meResponseSchema.parse(valid)).toEqual(valid);
   });
 
+  describe("the profile photo (avatarUrl)", () => {
+    it("is optional: a copy kept on the device before photos existed still reads", () => {
+      expect(meResponseSchema.safeParse(valid).success).toBe(true);
+      expect(meResponseSchema.parse(valid)).not.toHaveProperty("avatarUrl");
+    });
+
+    it("accepts a URL, or null for no photo", () => {
+      const url = "https://res.cloudinary.com/demo/image/upload/c_fill/photo";
+
+      expect(
+        meResponseSchema.parse({ ...valid, avatarUrl: url }).avatarUrl,
+      ).toBe(url);
+      expect(
+        meResponseSchema.parse({ ...valid, avatarUrl: null }).avatarUrl,
+      ).toBeNull();
+    });
+
+    it("refuses something that is not text", () => {
+      expect(
+        meResponseSchema.safeParse({ ...valid, avatarUrl: 42 }).success,
+      ).toBe(false);
+    });
+  });
+
   it("drops fields that are not part of the contract (nothing sensitive can leak)", () => {
     const parsed = meResponseSchema.parse({
       ...valid,

@@ -27,7 +27,7 @@ const profile: ProfileDto = {
   lastName: "Iyer",
   email: "meera.iyer@example.com",
   emailVerified: true,
-  role: "organizer",
+  role: "user",
   phone: "+91 98765 43210",
   city: "Pune",
   postalCode: "411001",
@@ -36,7 +36,8 @@ const profile: ProfileDto = {
 
 beforeEach(() => {
   resetRouteMocks();
-  signInAs(users.organizer);
+  // An attendee: the one role that has phone, city, postal code and a photo.
+  signInAs(users.user);
   service.getMyProfile.mockResolvedValue(profile);
   service.updateMyProfile.mockResolvedValue(profile);
 });
@@ -61,7 +62,7 @@ describe("GET /api/me/profile", () => {
     await call(GET, "GET", PATH, { query: { userId: users.admin.id } });
 
     expect(service.getMyProfile).toHaveBeenCalledTimes(1);
-    expect(service.getMyProfile).toHaveBeenCalledWith(users.organizer.id);
+    expect(service.getMyProfile).toHaveBeenCalledWith(users.user.id);
   });
 
   it("never lets a column the service returned by mistake out (password hash)", async () => {
@@ -120,10 +121,7 @@ describe("GET /api/me/profile", () => {
   it("counts the caller against the read limit", async () => {
     await call(GET, "GET", PATH);
 
-    expect(assertRateLimit).toHaveBeenCalledWith(
-      "user-read",
-      users.organizer.id,
-    );
+    expect(assertRateLimit).toHaveBeenCalledWith("user-read", users.user.id);
   });
 
   it("answers 429 with Retry-After when the read limit is reached", async () => {
@@ -150,7 +148,7 @@ describe("PATCH /api/me/profile", () => {
     expect(res.status).toBe(200);
     expect(await body(res)).toEqual({ data: profile });
     expect(service.updateMyProfile).toHaveBeenCalledTimes(1);
-    expect(service.updateMyProfile).toHaveBeenCalledWith(users.organizer.id, {
+    expect(service.updateMyProfile).toHaveBeenCalledWith(users.user.id, {
       firstName: "Meera",
       phone: "+919876543210",
       city: "Pune",
@@ -165,7 +163,7 @@ describe("PATCH /api/me/profile", () => {
       postalCode: "  ",
     });
 
-    expect(service.updateMyProfile).toHaveBeenCalledWith(users.organizer.id, {
+    expect(service.updateMyProfile).toHaveBeenCalledWith(users.user.id, {
       firstName: "Meera",
       phone: null,
       city: null,
@@ -271,10 +269,7 @@ describe("PATCH /api/me/profile", () => {
   it("counts the caller against the write limit", async () => {
     await save({ firstName: "Meera" });
 
-    expect(assertRateLimit).toHaveBeenCalledWith(
-      "user-write",
-      users.organizer.id,
-    );
+    expect(assertRateLimit).toHaveBeenCalledWith("user-write", users.user.id);
   });
 
   it("answers 429 when the write limit is reached, without saving", async () => {
@@ -284,5 +279,139 @@ describe("PATCH /api/me/profile", () => {
 
     expect(res.status).toBe(429);
     expect(service.updateMyProfile).not.toHaveBeenCalled();
+  });
+});
+
+// Phone, city, postal code and the photo are an attendee's (PROFILE_PERSONAL_MANAGE). The page
+// does not show them to anyone else, and the API says the same: it neither shows nor saves them.
+describe("/api/me/profile: personal details belong to attendees only", () => {
+  const others = [
+    ["a speaker", users.speaker],
+    ["an organizer", users.organizer],
+    ["an admin", users.admin],
+  ] as const;
+
+  // A row that holds details anyway (an old test photo, a city saved before this rule).
+  const withDetails: ProfileDto = {
+    ...profile,
+    avatarUrl: "https://res.cloudinary.com/demo/image/upload/c_fill/photo",
+  };
+
+  it("shows an attendee all of their details, photo included", async () => {
+    service.getMyProfile.mockResolvedValue(withDetails);
+
+    const res = await call(GET, "GET", PATH);
+
+    expect(await body(res)).toEqual({ data: withDetails });
+  });
+
+  it.each(others)(
+    "shows %s their name, email and role only: no phone, city, postal code or photo",
+    async (_name, who) => {
+      signInAs(who);
+      service.getMyProfile.mockResolvedValue(withDetails);
+
+      const res = await call(GET, "GET", PATH);
+
+      const { data } = await body<{ data: ProfileDto }>(res);
+      expect(data).toEqual({
+        ...withDetails,
+        phone: null,
+        city: null,
+        postalCode: null,
+        avatarUrl: null,
+      });
+      // The rest of their profile is untouched.
+      expect(data.firstName).toBe("Meera");
+      expect(data.email).toBe("meera.iyer@example.com");
+    },
+  );
+
+  it.each(others)(
+    "hides the details in the answer to %s's own save too",
+    async (_name, who) => {
+      signInAs(who);
+      service.updateMyProfile.mockResolvedValue(withDetails);
+
+      const res = await call(PATCH, "PATCH", PATH, {
+        body: { firstName: "Meera" },
+      });
+
+      expect(res.status).toBe(200);
+      const { data } = await body<{ data: ProfileDto }>(res);
+      expect(data).toMatchObject({
+        phone: null,
+        city: null,
+        postalCode: null,
+        avatarUrl: null,
+      });
+    },
+  );
+
+  it.each(others)("lets %s save their name", async (_name, who) => {
+    signInAs(who);
+
+    const res = await call(PATCH, "PATCH", PATH, {
+      body: { firstName: "Meera", lastName: "Iyer" },
+    });
+
+    expect(res.status).toBe(200);
+    expect(service.updateMyProfile).toHaveBeenCalledWith(who.id, {
+      firstName: "Meera",
+      lastName: "Iyer",
+    });
+  });
+
+  it.each(others)(
+    "refuses %s who sends a phone, city or postal code (403), and saves nothing",
+    async (_name, who) => {
+      for (const field of [
+        { phone: "+919876543210" },
+        { city: "Pune" },
+        { postalCode: "411001" },
+        // Clearing one is also a change to a detail they do not have.
+        { phone: null },
+        { city: "" },
+      ]) {
+        signInAs(who);
+
+        const res = await call(PATCH, "PATCH", PATH, {
+          body: { firstName: "Meera", ...field },
+        });
+
+        expect(res.status).toBe(403);
+        expect((await body<{ error: { code: string } }>(res)).error.code).toBe(
+          "PERSONAL_DETAILS_NOT_ALLOWED",
+        );
+      }
+      expect(service.updateMyProfile).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets an attendee save phone, city and postal code", async () => {
+    const res = await call(PATCH, "PATCH", PATH, {
+      body: { phone: "+919876543210", city: "Pune", postalCode: "411001" },
+    });
+
+    expect(res.status).toBe(200);
+    expect(service.updateMyProfile).toHaveBeenCalledWith(users.user.id, {
+      phone: "+919876543210",
+      city: "Pune",
+      postalCode: "411001",
+    });
+  });
+
+  it("decides by the permission, not by the role's name", async () => {
+    signInAs(userWith(["PROFILE_VIEW", "PROFILE_MANAGE"]));
+    service.getMyProfile.mockResolvedValue(withDetails);
+
+    const hidden = await call(GET, "GET", PATH);
+    expect((await body<{ data: ProfileDto }>(hidden)).data.city).toBeNull();
+
+    signInAs(
+      userWith(["PROFILE_VIEW", "PROFILE_MANAGE", "PROFILE_PERSONAL_MANAGE"]),
+    );
+    const shown = await call(GET, "GET", PATH);
+    expect((await body<{ data: ProfileDto }>(shown)).data.city).toBe("Pune");
   });
 });

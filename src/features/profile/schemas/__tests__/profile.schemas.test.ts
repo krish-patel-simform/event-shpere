@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { TEST_PROFILE, VALID_PASSWORD } from "../../__fixtures__/profile";
 import {
+  avatarResponseSchema,
   changePasswordBodySchema,
   changePasswordFormSchema,
   changePasswordResponseSchema,
@@ -256,6 +257,29 @@ describe("changePasswordBodySchema", () => {
       );
       expect(changePasswordBodySchema.safeParse(without).success).toBe(false);
     }
+  });
+});
+
+describe("avatarResponseSchema", () => {
+  it("accepts a photo URL, or null for no photo", () => {
+    expect(
+      avatarResponseSchema.parse({
+        avatarUrl: "https://res.cloudinary.com/demo/image/upload/x",
+      }),
+    ).toEqual({ avatarUrl: "https://res.cloudinary.com/demo/image/upload/x" });
+    expect(avatarResponseSchema.parse({ avatarUrl: null })).toEqual({
+      avatarUrl: null,
+    });
+  });
+
+  it("refuses a missing field, and drops anything else (a public id cannot leak)", () => {
+    expect(avatarResponseSchema.safeParse({}).success).toBe(false);
+    expect(
+      avatarResponseSchema.parse({
+        avatarUrl: null,
+        avatarPublicId: "event-sphere/avatars/abc",
+      }),
+    ).toEqual({ avatarUrl: null });
   });
 });
 

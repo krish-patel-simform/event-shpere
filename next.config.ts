@@ -9,7 +9,7 @@ const strapiOrigin = new URL(process.env.STRAPI_URL ?? "http://localhost:1337")
 
 // Report-only for now: the browser logs what it WOULD block, and blocks nothing. Read the
 // "Content Security Policy" messages in the browser console on every page, add the hosts that
-// are missing (Sentry, Stripe, Vercel Blob once they are installed), then rename the header
+// are missing (Sentry, Stripe once they are installed), then rename the header
 // below to "Content-Security-Policy" to enforce it.
 // 'unsafe-inline' scripts: needed for the inline theme script in app/layout.tsx. A nonce would
 // remove it, but nonces need dynamic rendering, which cacheComponents avoids.
@@ -18,7 +18,8 @@ const contentSecurityPolicy = [
   // 'wasm-unsafe-eval': the QR scanner compiles a WebAssembly decoder (served from /vendor/zxing).
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' blob: data: ${strapiOrigin}`,
+  // res.cloudinary.com: profile photos, and (in production) the images Strapi stores in Cloudinary.
+  `img-src 'self' blob: data: ${strapiOrigin} https://res.cloudinary.com`,
   `connect-src 'self' ${strapiOrigin}${isDev ? " ws:" : ""}`,
   "object-src 'none'",
   "base-uri 'self'",

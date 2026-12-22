@@ -25,6 +25,13 @@ const envSchema = z.object({
   // Strapi API token (Settings → API Tokens, Custom) for the content API, e.g. creating the
   // draft Speaker entry. Optional so the app boots without; the Strapi client checks it.
   STRAPI_API_TOKEN: z.string().min(1).optional(),
+  // Cloudinary, for profile photos (the same account Strapi's media uploads use: Cloudinary
+  // dashboard → Settings → API Keys). Optional so the app boots without them (CI, tests); the
+  // Cloudinary client checks them when it runs and answers 503 AVATAR_UNAVAILABLE. The API secret
+  // is server-only: it signs uploads and deletes, and never reaches the browser.
+  CLOUDINARY_CLOUD_NAME: z.string().trim().min(1).optional(),
+  CLOUDINARY_API_KEY: z.string().trim().min(1).optional(),
+  CLOUDINARY_API_SECRET: z.string().trim().min(1).optional(),
   // How many hours before an event starts the door opens for check-in. Production is always 6
   // unless you set this. Anywhere else (next dev, tests) it defaults to a year, so an event weeks
   // away can be tested; set it to 6 locally to try the real rule.

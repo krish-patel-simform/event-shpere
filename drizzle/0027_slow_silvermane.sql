@@ -1,0 +1,1 @@
+ALTER TABLE "user_profiles" RENAME COLUMN "avatar_url" TO "avatar_public_id";

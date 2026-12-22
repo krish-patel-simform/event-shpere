@@ -900,6 +900,148 @@ describe("speakerService.getOwnProfile", () => {
   });
 });
 
+describe("speakerService.syncOwnNameToCms", () => {
+  it("sends the new full name to the speaker's Strapi entry, and only the name", async () => {
+    const { deps, service } = setup({
+      repo: { findOwnSpeaker: jest.fn().mockResolvedValue(ownRow) },
+      strapi: { updateSpeaker: jest.fn().mockResolvedValue(ankitCms) },
+    });
+
+    await service.syncOwnNameToCms(userId, { firstName: "Ankita" });
+
+    expect(deps.strapiClient.updateSpeaker).toHaveBeenCalledTimes(1);
+    expect(deps.strapiClient.updateSpeaker).toHaveBeenCalledWith("doc-ankit", {
+      name: "Ankita Sharma",
+    });
+  });
+
+  it("changes nothing in Postgres: saving the names there is the caller's job", async () => {
+    const { deps, service } = setup({
+      repo: { findOwnSpeaker: jest.fn().mockResolvedValue(ownRow) },
+      strapi: { updateSpeaker: jest.fn().mockResolvedValue(ankitCms) },
+    });
+
+    await service.syncOwnNameToCms(userId, {
+      firstName: "Ankita",
+      lastName: "Rao",
+    });
+
+    expect(deps.speakerRepository.updateNames).not.toHaveBeenCalled();
+    expect(deps.speakerRepository.setCmsSpeakerId).not.toHaveBeenCalled();
+  });
+
+  it("uses the stored part of the name for the part that was not sent", async () => {
+    const { deps, service } = setup({
+      repo: { findOwnSpeaker: jest.fn().mockResolvedValue(ownRow) },
+      strapi: { updateSpeaker: jest.fn().mockResolvedValue(ankitCms) },
+    });
+
+    await service.syncOwnNameToCms(userId, { lastName: "Rao" });
+
+    expect(deps.strapiClient.updateSpeaker).toHaveBeenCalledWith("doc-ankit", {
+      name: "Ankit Rao",
+    });
+  });
+
+  it("sends nothing when the name is the same, or when no name was sent", async () => {
+    const { deps, service } = setup({
+      repo: { findOwnSpeaker: jest.fn().mockResolvedValue(ownRow) },
+    });
+
+    await service.syncOwnNameToCms(userId, {
+      firstName: "Ankit",
+      lastName: "Sharma",
+    });
+    await service.syncOwnNameToCms(userId, {});
+
+    expect(deps.strapiClient.updateSpeaker).not.toHaveBeenCalled();
+    expect(deps.strapiClient.createSpeaker).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for someone who is not a speaker (no speaker profile)", async () => {
+    const { deps, service } = setup();
+
+    await expect(
+      service.syncOwnNameToCms(userId, { firstName: "Ankita" }),
+    ).resolves.toBeUndefined();
+
+    expect(deps.strapiClient.updateSpeaker).not.toHaveBeenCalled();
+    expect(deps.strapiClient.createSpeaker).not.toHaveBeenCalled();
+  });
+
+  it("does not create a Strapi entry just for a rename when none is linked yet", async () => {
+    const { deps, service } = setup({
+      repo: {
+        findOwnSpeaker: jest
+          .fn()
+          .mockResolvedValue({ ...ownRow, cmsSpeakerId: null }),
+      },
+    });
+
+    await service.syncOwnNameToCms(userId, { firstName: "Ankita" });
+
+    expect(deps.strapiClient.createSpeaker).not.toHaveBeenCalled();
+    expect(deps.strapiClient.updateSpeaker).not.toHaveBeenCalled();
+    expect(deps.speakerRepository.setCmsSpeakerId).not.toHaveBeenCalled();
+  });
+
+  it("looks the speaker up by the given user id only", async () => {
+    const findOwnSpeaker = jest.fn().mockResolvedValue(ownRow);
+    const { service } = setup({
+      repo: { findOwnSpeaker },
+      strapi: { updateSpeaker: jest.fn().mockResolvedValue(ankitCms) },
+    });
+
+    await service.syncOwnNameToCms(userId, { firstName: "Ankita" });
+
+    expect(findOwnSpeaker).toHaveBeenCalledTimes(1);
+    expect(findOwnSpeaker).toHaveBeenCalledWith(userId);
+  });
+
+  it("is a 503 when Strapi is down, so the caller stops before changing anything", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { service } = setup({
+      repo: { findOwnSpeaker: jest.fn().mockResolvedValue(ownRow) },
+      strapi: {
+        updateSpeaker: jest.fn().mockRejectedValue(new Error("timeout")),
+      },
+    });
+
+    const error = await service
+      .syncOwnNameToCms(userId, { firstName: "Ankita" })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableError);
+    expect(error).toMatchObject({ status: 503, code: "CMS_UNAVAILABLE" });
+    log.mockRestore();
+  });
+
+  it("makes a new entry when the linked one was deleted in Strapi, like the speaker profile does", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { deps, service } = setup({
+      repo: { findOwnSpeaker: jest.fn().mockResolvedValue(ownRow) },
+      strapi: {
+        // The first update finds nothing (null), the one after the new entry works.
+        updateSpeaker: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValue(ankitCms),
+        createSpeaker: jest
+          .fn()
+          .mockResolvedValue({ ...ankitCms, documentId: "doc-new" }),
+      },
+    });
+
+    await service.syncOwnNameToCms(userId, { firstName: "Ankita" });
+
+    expect(deps.strapiClient.createSpeaker).toHaveBeenCalledWith({
+      name: "Ankita Sharma",
+    });
+    expect(deps.speakerRepository.setCmsSpeakerId).toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
 describe("speakerService.updateOwnProfile", () => {
   const parse = (body: unknown) =>
     updateOwnSpeakerProfileBodySchema.parse(body);

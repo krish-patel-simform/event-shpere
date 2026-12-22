@@ -22,6 +22,7 @@ import { assertRateLimit } from "@/src/core/http/rate-limit";
 const USER: readonly PermissionCode[] = [
   "PROFILE_VIEW",
   "PROFILE_MANAGE",
+  "PROFILE_PERSONAL_MANAGE",
   "REGISTRATION_CREATE",
   "REGISTRATION_VIEW_OWN",
   "REGISTRATION_MANAGE_OWN",
@@ -36,7 +37,9 @@ const USER: readonly PermissionCode[] = [
 ];
 
 const SPEAKER: readonly PermissionCode[] = [
-  ...USER,
+  // A speaker has everything an attendee has EXCEPT the attendee's personal details (phone, city,
+  // postal code, Cloudinary photo): a speaker's photo is part of the speaker profile.
+  ...USER.filter((code) => code !== "PROFILE_PERSONAL_MANAGE"),
   "SPEAKER_MANAGE_OWN",
   "SESSION_MATERIAL_UPLOAD_ASSIGNED",
   "POLL_CREATE_ASSIGNED",
@@ -166,6 +169,8 @@ type CallOptions<P> = {
   body?: unknown;
   /** Sent as is (for a multipart upload). */
   formData?: FormData;
+  /** Sent as is, as the whole body (for a raw file upload: set its type in `headers`). */
+  rawBody?: Uint8Array<ArrayBuffer>;
   headers?: Record<string, string>;
 };
 
@@ -193,6 +198,8 @@ export function call<P>(
   };
   if (options.formData) {
     init.body = options.formData;
+  } else if (options.rawBody) {
+    init.body = new Blob([options.rawBody]);
   } else if (options.body !== undefined) {
     init.body = JSON.stringify(options.body);
     (init.headers as Record<string, string>)["content-type"] =

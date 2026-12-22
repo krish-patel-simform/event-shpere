@@ -26,6 +26,12 @@ export const profileResponseSchema = z.object({
 });
 export type ProfileDto = z.infer<typeof profileResponseSchema>;
 
+//* POST and DELETE /api/me/profile/avatar: where the photo is now. Null = no photo (initials).
+export const avatarResponseSchema = z.object({
+  avatarUrl: z.string().nullable(),
+});
+export type AvatarResponseDto = z.infer<typeof avatarResponseSchema>;
+
 // The field rules of "Profile & settings", one definition for the form AND the API body. They
 // match the column limits (users.first_name / last_name varchar 100, user_profiles.phone 32,
 // city 100, postal_code 20), so a too long value is an inline error in the form and not a server

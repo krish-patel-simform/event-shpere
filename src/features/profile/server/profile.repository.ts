@@ -27,7 +27,7 @@ export const profileRepository = {
         phone: userProfilesTable.phone,
         city: userProfilesTable.city,
         postalCode: userProfilesTable.postalCode,
-        avatarUrl: userProfilesTable.avatarUrl,
+        avatarPublicId: userProfilesTable.avatarPublicId,
       })
       .from(usersTable)
       .leftJoin(userProfilesTable, eq(userProfilesTable.userId, usersTable.id))
@@ -36,6 +36,57 @@ export const profileRepository = {
       .where(eq(usersTable.id, userId))
       .limit(1);
     return row ?? null;
+  },
+
+  /**
+   * The Cloudinary public id of one person's photo, nothing else. Undefined = no such user; null
+   * = the user has no photo (or no `user_profiles` row yet). Used where only the photo is needed
+   * (the signed-in user's top bar), so that read does not join the role and the account.
+   */
+  async findAvatarPublicId(userId: string): Promise<string | null | undefined> {
+    const [row] = await db
+      .select({ avatarPublicId: userProfilesTable.avatarPublicId })
+      .from(usersTable)
+      .leftJoin(userProfilesTable, eq(userProfilesTable.userId, usersTable.id))
+      .where(eq(usersTable.id, userId))
+      .limit(1);
+    return row ? row.avatarPublicId : undefined;
+  },
+
+  /**
+   * Points the person at a new photo (or at none: `null`) and answers which one it replaced, so the
+   * caller can delete that image from Cloudinary afterwards. In ONE transaction that first locks
+   * the account row: two photo changes by the same person take their turn, and each one sees the
+   * photo the other one left, so no image is lost track of. The `user_profiles` row may not exist
+   * yet (accounts made by an admin or organizer): this creates it. Null = no such user, nothing
+   * written.
+   */
+  async replaceAvatarPublicId(
+    userId: string,
+    publicId: string | null,
+  ): Promise<{ previous: string | null } | null> {
+    return db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: usersTable.id })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId))
+        .for("update");
+      if (!user) return null;
+
+      const [current] = await tx
+        .select({ avatarPublicId: userProfilesTable.avatarPublicId })
+        .from(userProfilesTable)
+        .where(eq(userProfilesTable.userId, userId));
+
+      await tx
+        .insert(userProfilesTable)
+        .values({ userId, avatarPublicId: publicId })
+        .onConflictDoUpdate({
+          target: userProfilesTable.userId,
+          set: { avatarPublicId: publicId },
+        });
+      return { previous: current?.avatarPublicId ?? null };
+    });
   },
 
   /**

@@ -72,6 +72,9 @@ export type AuthUserDto = z.infer<typeof loginResponseSchema>;
 // responding and again in the browser; unknown fields are dropped, so nothing else can leak.
 export const meResponseSchema = loginResponseSchema.extend({
   permissions: z.array(z.string()),
+  // The profile photo's public URL, for the top bar; null = none (initials). Optional so a copy
+  // of this answer kept on the device before the photo existed still reads.
+  avatarUrl: z.string().nullable().optional(),
 });
 export type MeDto = z.infer<typeof meResponseSchema>;
 

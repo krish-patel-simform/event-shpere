@@ -1,5 +1,6 @@
 import { assertRateLimit } from "@/src/core/http/rate-limit";
 import type { MeDto } from "@/src/features/auth";
+import { profileService } from "@/src/features/profile/server";
 import {
   body,
   call,
@@ -12,12 +13,19 @@ import {
 import { GET } from "../route";
 
 // The cookie, session and rate limit mocks are in jest.route.setup.ts (loaded for every route test).
+// Looking up the profile photo is the profile service's job.
+jest.mock("@/src/features/profile/server", () => ({
+  profileService: { getMyAvatarUrl: jest.fn() },
+}));
+const profile = jest.mocked(profileService);
 
 const PATH = "/api/auth/me";
+const PHOTO = "https://res.cloudinary.com/demo/image/upload/c_fill/photo";
 
 beforeEach(() => {
   resetRouteMocks();
   signInAs(users.organizer);
+  profile.getMyAvatarUrl.mockResolvedValue(null);
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -34,7 +42,64 @@ describe("GET /api/auth/me", () => {
         email: users.organizer.email,
         role: "organizer",
         permissions: [...users.organizer.permissions].sort(),
+        avatarUrl: null,
       },
+    });
+  });
+
+  describe("the profile photo (for the top bar): only an attendee has one", () => {
+    beforeEach(() => signInAs(users.user));
+
+    it("answers the attendee's photo URL", async () => {
+      profile.getMyAvatarUrl.mockResolvedValue(PHOTO);
+
+      const res = await call(GET, "GET", PATH);
+
+      expect((await body<{ data: MeDto }>(res)).data.avatarUrl).toBe(PHOTO);
+    });
+
+    it("looks it up for the signed-in user only", async () => {
+      await call(GET, "GET", PATH);
+
+      expect(profile.getMyAvatarUrl).toHaveBeenCalledTimes(1);
+      expect(profile.getMyAvatarUrl).toHaveBeenCalledWith(users.user.id);
+    });
+
+    it.each([
+      ["a speaker", users.speaker],
+      ["an organizer", users.organizer],
+      ["an admin", users.admin],
+    ])(
+      "does not even look it up for %s, and answers no photo whatever is stored",
+      async (_name, who) => {
+        signInAs(who);
+        profile.getMyAvatarUrl.mockResolvedValue(PHOTO);
+
+        const res = await call(GET, "GET", PATH);
+
+        expect(res.status).toBe(200);
+        expect((await body<{ data: MeDto }>(res)).data.avatarUrl).toBeNull();
+        expect(profile.getMyAvatarUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers no photo, and still who is signed in, when the lookup fails", async () => {
+      profile.getMyAvatarUrl.mockRejectedValue(new Error("database is down"));
+
+      const res = await call(GET, "GET", PATH);
+
+      expect(res.status).toBe(200);
+      const { data } = await body<{ data: MeDto }>(res);
+      expect(data.avatarUrl).toBeNull();
+      expect(data.id).toBe(users.user.id);
+    });
+
+    it("is not looked up for a guest", async () => {
+      signInAs(null);
+
+      await call(GET, "GET", PATH);
+
+      expect(profile.getMyAvatarUrl).not.toHaveBeenCalled();
     });
   });
 
