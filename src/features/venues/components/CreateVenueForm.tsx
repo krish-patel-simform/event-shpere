@@ -5,13 +5,19 @@ import { Minus, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { FormProvider, useFieldArray, useForm } from "react-hook-form";
+import {
+  FormProvider,
+  useFieldArray,
+  useForm,
+  useWatch,
+} from "react-hook-form";
 import { Alert, Button, buttonStyles, Card, TextField } from "@/src/core/ui";
 import { useCreateVenue } from "../hooks/useCreateVenue";
 import { adminVenueHref, VENUE_ROUTES } from "../routes";
 import {
   createVenueFormSchema,
   emptyVenueForm,
+  hallFormSchema,
   toCreateVenueBody,
   type CreateVenueFormValues,
 } from "../schemas/venue-form.schemas";
@@ -40,6 +46,11 @@ export function CreateVenueForm() {
     formState: { errors },
   } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "halls" });
+
+  // A new hall row can only be added once the last one is filled in properly (a name and a whole
+  // number of seats above 0, the same rules the form checks on submit), so no empty rows pile up.
+  const halls = useWatch({ control, name: "halls" });
+  const lastHallReady = hallFormSchema.safeParse(halls.at(-1)).success;
 
   // Leaving the page hides it (React <Activity>) instead of unmounting it, so the form would
   // still be filled in when the admin comes back. Start it empty again.
@@ -124,14 +135,26 @@ export function CreateVenueForm() {
                 {hallsError}
               </p>
             )}
-            <Button
-              variant="secondary"
-              disabled={fields.length >= MAX_HALLS || create.isPending}
-              onClick={() => append({ name: "", capacity: "" })}
-            >
-              <Plus aria-hidden="true" className="size-4" />
-              Add another hall
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="secondary"
+                disabled={
+                  fields.length >= MAX_HALLS ||
+                  create.isPending ||
+                  !lastHallReady
+                }
+                aria-describedby={lastHallReady ? undefined : "add-hall-hint"}
+                onClick={() => append({ name: "", capacity: "" })}
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                Add another hall
+              </Button>
+              {!lastHallReady && (
+                <p id="add-hall-hint" className="text-sm text-muted">
+                  Fill in this hall&apos;s name and seats to add another.
+                </p>
+              )}
+            </div>
           </div>
         </Card>
 
