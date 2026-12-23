@@ -1,18 +1,10 @@
 "use client";
 
-import { Download, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
-import { useId, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useDebouncedValue } from "@/src/core/hooks/use-debounced-value";
-import {
-  Alert,
-  Button,
-  buttonStyles,
-  Kpi,
-  SourceBadge,
-  tabId,
-  Tabs,
-} from "@/src/core/ui";
+import { Alert, Button, buttonStyles, Kpi, tabId, Tabs } from "@/src/core/ui";
 import { useCancelEvent } from "../hooks/useCancelEvent";
 import { useDeleteEvent } from "../hooks/useDeleteEvent";
 import { useGetMyEventCounts } from "../hooks/useGetMyEventCounts";
@@ -38,8 +30,6 @@ import { EventsTable, type EventListVariant } from "./EventsTable";
 const PANEL_ID = "events-panel";
 const PAGE_SIZE = 10;
 const SEARCH_DELAY_MS = 300;
-const STATIC_SELECT_CLASS =
-  "rounded-md border border-field bg-surface px-3 py-2 text-sm disabled:text-muted";
 
 /**
  * The organizer's "My events" page: their events by status tab, with a search and a sort.
@@ -148,14 +138,6 @@ function EventList({ variant }: { variant: EventListVariant }) {
               its registrations and sessions.
             </p>
           </div>
-          {/* No export API yet: shown, switched off, and marked Static. */}
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" disabled>
-              <Download aria-hidden="true" className="size-4" />
-              Export CSV
-            </Button>
-            <SourceBadge source="static" />
-          </div>
         </header>
       ) : (
         <header className="flex flex-wrap items-end justify-between gap-4">
@@ -215,9 +197,7 @@ function EventList({ variant }: { variant: EventListVariant }) {
         panelId={PANEL_ID}
       />
 
-      <EventFilters filters={filters} onChange={changeFilters}>
-        {isAdmin && <AdminStaticFilters />}
-      </EventFilters>
+      <EventFilters filters={filters} onChange={changeFilters} />
 
       <div
         id={PANEL_ID}
@@ -292,12 +272,11 @@ function EventList({ variant }: { variant: EventListVariant }) {
 
 /**
  * The admin's count cards, from the same counts as the tabs ("—" while they load or if they
- * failed: the tabs and the list still work). Registrations across every event has no API yet,
- * so that card is marked Static.
+ * failed: the tabs and the list still work).
  */
 function AdminEventKpis({ counts }: { counts: EventTabCounts | undefined }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       <Kpi
         label="Total events"
         value={counts?.all}
@@ -315,44 +294,6 @@ function AdminEventKpis({ counts }: { counts: EventTabCounts | undefined }) {
         value={counts?.cancelled}
         note="Registration closed"
       />
-      <Kpi
-        label="Registrations"
-        value={undefined}
-        note="Across every event"
-        badge={<SourceBadge source="static" />}
-      />
-    </div>
-  );
-}
-
-/**
- * The design's organizer, format and date filters. GET /api/me/events cannot filter by them
- * yet, so they are shown, switched off and marked Static rather than dropped.
- */
-function AdminStaticFilters() {
-  const id = useId();
-  const selects = [
-    { key: "organizer", label: "Organizer", option: "All organizers" },
-    { key: "format", label: "Format", option: "Any format" },
-    { key: "date", label: "Date", option: "Any date" },
-  ] as const;
-  return (
-    <div className="flex flex-wrap items-center gap-2.5">
-      {selects.map((select) => (
-        <span key={select.key}>
-          <label htmlFor={`${id}-${select.key}`} className="sr-only">
-            {select.label}
-          </label>
-          <select
-            id={`${id}-${select.key}`}
-            disabled
-            className={STATIC_SELECT_CLASS}
-          >
-            <option>{select.option}</option>
-          </select>
-        </span>
-      ))}
-      <SourceBadge source="static" />
     </div>
   );
 }

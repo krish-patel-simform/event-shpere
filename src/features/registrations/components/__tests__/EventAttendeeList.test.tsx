@@ -207,13 +207,13 @@ describe("EventAttendeeList: what it shows", () => {
     renderList();
     await screen.findByText("Priya Shah");
 
-    expect(screen.getByLabelText("Session")).toBeDisabled();
-    const exportButton = screen.getByRole("button", { name: "Export CSV" });
-    expect(exportButton).toBeDisabled();
-    // The Static badge sits next to them.
+    const session = screen.getByLabelText("Session");
+    expect(session).toBeDisabled();
+    // The Static badge sits next to it, and there is no CSV export (not a requirement).
     expect(
-      within(exportButton.parentElement!).getByText("Static"),
+      within(session.parentElement!).getByText("Static"),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
   });
 
   it("pages through the results the server counted", async () => {

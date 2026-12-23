@@ -1,6 +1,5 @@
-import { ExternalLink, FileDown } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, PageTabs, RefreshButton } from "@/src/core/ui";
+import { PageTabs, RefreshButton } from "@/src/core/ui";
 import { REVENUE_ROUTES } from "../routes";
 import type { DateRange } from "../utils/revenue-view";
 import { DateRangeControl } from "./DateRangeControl";
@@ -8,10 +7,9 @@ import { DateRangeControl } from "./DateRangeControl";
 type RevenueTabKey = "overview" | "transactions" | "payouts";
 
 /**
- * The frame every Platform revenue page shares: the title, Refresh, the two actions, the tabs (no
- * counts: Stripe cannot count its lists) and the date range. The two actions are switched off
- * because nothing backs them yet (the CSV export and the Stripe dashboard link need the API); the
- * Static badge on the page says so.
+ * The frame every Platform revenue page shares: the title, Refresh, the tabs (no counts: Stripe
+ * cannot count its lists) and the date range. There is no CSV export (not a requirement) and no
+ * "Open Stripe dashboard" button.
  */
 export function RevenueShell({
   current,
@@ -45,22 +43,6 @@ export function RevenueShell({
           {onRefresh && (
             <RefreshButton onRefresh={onRefresh} refreshing={refreshing} />
           )}
-          <Button
-            variant="secondary"
-            disabled
-            title="Needs the export API (not built yet)"
-          >
-            <FileDown aria-hidden="true" className="size-4" />
-            Export CSV
-          </Button>
-          <Button
-            variant="secondary"
-            disabled
-            title="Needs the Stripe dashboard link (not built yet)"
-          >
-            <ExternalLink aria-hidden="true" className="size-4" />
-            Open Stripe dashboard
-          </Button>
         </div>
       </div>
 

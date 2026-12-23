@@ -53,13 +53,9 @@ describe("RevenuePayoutsScreen", () => {
     expect(within(bodyRows()[1]).getByText("Paid")).toBeInTheDocument();
   });
 
-  it("keeps 'View in Stripe' switched off until the dashboard link exists", () => {
+  it("has no 'View in Stripe' button on a payout row", () => {
     render(<RevenuePayoutsScreen />);
-    for (const button of screen.getAllByRole("button", {
-      name: "View in Stripe",
-    })) {
-      expect(button).toBeDisabled();
-    }
+    expect(screen.queryByRole("button", { name: "View in Stripe" })).toBeNull();
   });
 
   it("filters by status", async () => {

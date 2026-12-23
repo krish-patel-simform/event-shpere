@@ -1,11 +1,10 @@
 "use client";
 
-import { Download } from "lucide-react";
 import { useState } from "react";
 import { useDebouncedValue } from "@/src/core/hooks/use-debounced-value";
 import { useLastDefined } from "@/src/core/hooks/use-last-defined";
 import { useNow } from "@/src/core/hooks/use-now";
-import { Alert, Button, SourceBadge, tabId, Tabs } from "@/src/core/ui";
+import { Alert, Button, tabId, Tabs } from "@/src/core/ui";
 import { useGetAdminSessionList } from "../hooks/useGetAdminSessionList";
 import { useGetSessionFilterOptions } from "../hooks/useGetSessionFilterOptions";
 import { listAdminSessionsQuerySchema } from "../schemas/admin-sessions.schemas";
@@ -95,13 +94,6 @@ export function ManageSessions() {
           <p className="max-w-xl text-muted">
             Every session from every event and organizer.
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" disabled>
-            <Download aria-hidden="true" className="size-4" />
-            Export CSV
-          </Button>
-          <SourceBadge source="static" />
         </div>
       </header>
 
