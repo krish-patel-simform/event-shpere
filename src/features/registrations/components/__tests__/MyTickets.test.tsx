@@ -308,7 +308,10 @@ describe("MyTickets: search", () => {
   });
 
   it("says nothing matched, and Clear search brings the list back", async () => {
-    api.listMyTickets.mockResolvedValue(page([ticket()]));
+    // One ticket object for both answers: the page may show the stored copy first and the fresh
+    // one after, and they must be the same ticket.
+    const mine = ticket();
+    api.listMyTickets.mockResolvedValue(page([mine]));
     renderPage();
     await screen.findByRole("link", { name: "Event 1" });
 
@@ -318,13 +321,46 @@ describe("MyTickets: search", () => {
       await screen.findByText('No tickets match "zzz"'),
     ).toBeInTheDocument();
 
-    api.listMyTickets.mockResolvedValue(page([ticket()]));
+    api.listMyTickets.mockResolvedValue(page([mine]));
     await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
 
     expect(searchBox()).toHaveValue("");
     expect(
       await screen.findByRole("link", { name: "Event 1" }),
     ).toBeInTheDocument();
+  });
+
+  it("drops the 'No tickets match' screen the moment the box is emptied, without waiting for the typing delay", async () => {
+    api.listMyTickets.mockResolvedValue(page([ticket()]));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    api.listMyTickets.mockResolvedValue(page([]));
+    await userEvent.type(searchBox(), "zzz");
+    await screen.findByText('No tickets match "zzz"');
+
+    // The next answer never arrives, so only what the click itself changed can be seen.
+    api.listMyTickets.mockReturnValue(new Promise(() => {}));
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+
+    // Checked right away: no timers advanced, no waiting.
+    expect(screen.queryByText(/No tickets match/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
+
+  it("does the same when the box is emptied by deleting the text", async () => {
+    api.listMyTickets.mockResolvedValue(page([ticket()]));
+    renderPage();
+    await screen.findByRole("link", { name: "Event 1" });
+
+    api.listMyTickets.mockResolvedValue(page([]));
+    await userEvent.type(searchBox(), "zzz");
+    await screen.findByText('No tickets match "zzz"');
+
+    api.listMyTickets.mockReturnValue(new Promise(() => {}));
+    await userEvent.clear(searchBox());
+
+    expect(screen.queryByText(/No tickets match/)).toBeNull();
   });
 });
 

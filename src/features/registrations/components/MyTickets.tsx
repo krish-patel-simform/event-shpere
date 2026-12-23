@@ -70,7 +70,13 @@ export function MyTickets() {
   const [page, setPage] = useState(1);
   // The box updates at once; the API is asked once the attendee stops typing.
   const [searchText, setSearchText] = useState("");
-  const search = useDebouncedValue(searchText.trim(), LIST_SEARCH_DELAY_MS);
+  const debouncedSearch = useDebouncedValue(
+    searchText.trim(),
+    LIST_SEARCH_DELAY_MS,
+  );
+  // The delay only applies to typing. An emptied box (Clear search, or backspacing it) takes effect
+  // at once, so the old "No tickets match" screen does not linger for the length of the delay.
+  const search = searchText.trim() === "" ? "" : debouncedSearch;
 
   const list = useGetMyTickets({
     when,
