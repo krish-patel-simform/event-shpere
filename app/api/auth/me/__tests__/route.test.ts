@@ -1,4 +1,5 @@
 import { assertRateLimit } from "@/src/core/http/rate-limit";
+import { reportFailure } from "@/src/core/http/report-failure";
 import type { MeDto } from "@/src/features/auth";
 import { profileService } from "@/src/features/profile/server";
 import {
@@ -18,6 +19,10 @@ jest.mock("@/src/features/profile/server", () => ({
   profileService: { getMyAvatarUrl: jest.fn() },
 }));
 const profile = jest.mocked(profileService);
+// Reporting a handled failure is its own helper's job: here only that it is called is checked.
+jest.mock("@/src/core/http/report-failure", () => ({
+  reportFailure: jest.fn(),
+}));
 
 const PATH = "/api/auth/me";
 const PHOTO = "https://res.cloudinary.com/demo/image/upload/c_fill/photo";
@@ -83,8 +88,9 @@ describe("GET /api/auth/me", () => {
       },
     );
 
-    it("answers no photo, and still who is signed in, when the lookup fails", async () => {
-      profile.getMyAvatarUrl.mockRejectedValue(new Error("database is down"));
+    it("answers no photo, and still who is signed in, when the lookup fails, and reports the failure", async () => {
+      const failure = new Error("database is down");
+      profile.getMyAvatarUrl.mockRejectedValue(failure);
 
       const res = await call(GET, "GET", PATH);
 
@@ -92,6 +98,10 @@ describe("GET /api/auth/me", () => {
       const { data } = await body<{ data: MeDto }>(res);
       expect(data.avatarUrl).toBeNull();
       expect(data.id).toBe(users.user.id);
+      expect(reportFailure).toHaveBeenCalledWith(
+        "[auth] profile photo not read for /me:",
+        failure,
+      );
     });
 
     it("is not looked up for a guest", async () => {

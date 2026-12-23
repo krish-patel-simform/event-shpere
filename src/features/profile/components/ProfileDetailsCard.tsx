@@ -166,7 +166,8 @@ export function ProfileDetailsCard({
             <TextField
               label="Email address"
               type="email"
-              defaultValue={profile.email}
+              value={profile.email}
+              readOnly
               disabled
               hint={
                 <>

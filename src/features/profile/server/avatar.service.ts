@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { CloudinaryClient } from "../../../core/cloudinary/cloudinary";
 import { CloudinaryError } from "../../../core/cloudinary/errors";
 import { createByteLimit } from "../../../core/http/byte-limit";
+import { reportFailure } from "../../../core/http/report-failure";
 // Direct file import: the core/http barrel also pulls in the route wrapper and cookies.
 import {
   NotFoundError,
@@ -56,9 +57,9 @@ export function createAvatarService(deps: AvatarServiceDeps) {
     try {
       await deps.images.destroy(publicId);
     } catch (error) {
-      console.error(
+      reportFailure(
         "[profile] profile photo not deleted from Cloudinary:",
-        error instanceof Error ? error.message : error,
+        error,
       );
     }
   }
@@ -100,10 +101,7 @@ export function createAvatarService(deps: AvatarServiceDeps) {
         if (error instanceof CloudinaryError) {
           if (error.kind === "rejected")
             throw new ValidationError(NOT_AN_IMAGE);
-          console.error(
-            "[profile] profile photo upload failed:",
-            error.message,
-          );
+          reportFailure("[profile] profile photo upload failed:", error);
           // A timed-out upload cannot be cancelled: Cloudinary may still store the file under
           // this new id, and nothing would ever point to it. Delete it (best effort; "not found"
           // is fine when nothing was stored). The person's current photo is never touched here.

@@ -1,4 +1,5 @@
 import { CloudinaryError } from "../../../../core/cloudinary/errors";
+import { reportFailure } from "../../../../core/http/report-failure";
 import {
   NotFoundError,
   ServiceUnavailableError,
@@ -10,6 +11,10 @@ import { createAvatarService, type AvatarServiceDeps } from "../avatar.service";
 // The repository and the Cloudinary client are replaced by fakes: no database, no network.
 jest.mock("../profile.repository", () => ({}));
 jest.mock("../../../../core/cloudinary/cloudinary", () => ({}));
+// Reporting a handled failure is its own helper's job: here only what is reported is checked.
+jest.mock("../../../../core/http/report-failure", () => ({
+  reportFailure: jest.fn(),
+}));
 
 const userId = "8c1f4f6e-2f4b-4c43-9a59-0d6f2a1b7e10";
 const FOLDER = "event-sphere-dev/avatars";
@@ -106,11 +111,7 @@ function setup(options: Setup = {}) {
   };
 }
 
-let errorLog: jest.SpyInstance;
-beforeEach(() => {
-  errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
-});
-afterEach(() => errorLog.mockRestore());
+beforeEach(() => jest.mocked(reportFailure).mockClear());
 
 describe("avatarService.replaceMyAvatar", () => {
   it("streams the photo to a new random id in the avatar folder, in the allowed formats only", async () => {
@@ -186,9 +187,9 @@ describe("avatarService.replaceMyAvatar", () => {
       await expect(
         t.service.replaceMyAvatar(userId, { body: bodyOf([1]) }),
       ).resolves.toEqual({ avatarUrl: URL });
-      expect(errorLog).toHaveBeenCalledWith(
+      expect(reportFailure).toHaveBeenCalledWith(
         "[profile] profile photo not deleted from Cloudinary:",
-        "delete failed",
+        expect.objectContaining({ message: "delete failed" }),
       );
     });
 
@@ -327,9 +328,9 @@ describe("avatarService.replaceMyAvatar", () => {
       expect((error as ServiceUnavailableError).code).toBe(
         "AVATAR_UNAVAILABLE",
       );
-      expect(errorLog).toHaveBeenCalledWith(
+      expect(reportFailure).toHaveBeenCalledWith(
         "[profile] profile photo upload failed:",
-        "Cloudinary timed out",
+        expect.objectContaining({ message: "Cloudinary timed out" }),
       );
     });
 
@@ -433,7 +434,10 @@ describe("avatarService.removeMyAvatar", () => {
     await expect(t.service.removeMyAvatar(userId)).resolves.toEqual({
       avatarUrl: null,
     });
-    expect(errorLog).toHaveBeenCalled();
+    expect(reportFailure).toHaveBeenCalledWith(
+      "[profile] profile photo not deleted from Cloudinary:",
+      expect.objectContaining({ message: "delete failed" }),
+    );
   });
 
   it("never deletes anything outside the avatar folder", async () => {

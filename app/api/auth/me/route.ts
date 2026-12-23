@@ -1,5 +1,6 @@
 import { PERMISSION } from "@/src/core/auth/permission-catalog";
 import { ok, PER_USER_HEADERS, route } from "@/src/core/http";
+import { reportFailure } from "@/src/core/http/report-failure";
 import { meResponseSchema } from "@/src/features/auth";
 import { profileService } from "@/src/features/profile/server";
 
@@ -18,10 +19,7 @@ export const GET = route(
       ? await profileService
           .getMyAvatarUrl(currentUser.id)
           .catch((error: unknown) => {
-            console.error(
-              "[auth] profile photo not read for /me:",
-              error instanceof Error ? error.message : error,
-            );
+            reportFailure("[auth] profile photo not read for /me:", error);
             return null;
           })
       : null;
