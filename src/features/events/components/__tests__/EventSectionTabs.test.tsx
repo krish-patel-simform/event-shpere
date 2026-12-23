@@ -21,9 +21,14 @@ const counts = {
   attendees: 10,
 };
 
-function renderTabs(current: EventSection) {
+function renderTabs(current: EventSection, showAnnouncements = true) {
   render(
-    <EventSectionTabs eventId={eventId} current={current} counts={counts} />,
+    <EventSectionTabs
+      eventId={eventId}
+      current={current}
+      counts={counts}
+      showAnnouncements={showAnnouncements}
+    />,
   );
   return within(screen.getByRole("navigation", { name: "Event sections" }));
 }
@@ -81,6 +86,14 @@ describe("EventSectionTabs", () => {
     );
   });
 
+  it("leaves the Announcements tab out when the viewer may not send announcements", () => {
+    const tabs = renderTabs("overview", false);
+
+    expect(tabs.queryByRole("link", { name: "Announcements" })).toBeNull();
+    // Check-in is the last tab then.
+    expect(tabs.getAllByRole("link").at(-1)).toHaveTextContent(/^Check-in$/);
+  });
+
   it("marks Announcements as the current page when it is", () => {
     const tabs = renderTabs("announcements");
 
@@ -130,6 +143,7 @@ describe("EventSectionTabs", () => {
         eventId={eventId}
         current="overview"
         counts={{ ...counts, unscheduled: 0 }}
+        showAnnouncements
       />,
     );
 

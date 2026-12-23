@@ -1,8 +1,10 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNow } from "@/src/core/hooks/use-now";
 import { useRefresh } from "@/src/core/hooks/use-refresh";
+import { earningsQueryKeys } from "../hooks/earnings-cache";
 import { useGetEarningsBalance } from "../hooks/useGetEarningsBalance";
 import { useGetEarningsOverview } from "../hooks/useGetEarningsOverview";
 import { useGetEarningsPayoutsSummary } from "../hooks/useGetEarningsPayoutsSummary";
@@ -47,7 +49,6 @@ const NOT_READ: EarningsOverview = {
     payoutCount: 0,
   },
   days: [],
-  events: [],
   recentPayouts: [],
   failedPayout: null,
 };
@@ -55,8 +56,8 @@ const NOT_READ: EarningsOverview = {
 /**
  * The routed Earnings overview. Three reads, each wired and shown on its own, so one slow source
  * never hides the others:
- * - LIVE from our database (`useGetEarningsOverview`): sales, refunded, earnings per day and
- *   earnings by event;
+ * - LIVE from our database (`useGetEarningsOverview`): sales, refunded and earnings per day (the
+ *   "Earnings by event" table reads its own pages, searched and paged by the server);
  * - LIVE from Stripe through our server (`useGetEarningsBalance`): available, pending, in transit,
  *   what is owed to the platform, the account's state, the payout schedule and the bank;
  * - LIVE from Stripe through our server (`useGetEarningsPayoutsSummary`): the recent payouts, the
@@ -70,11 +71,15 @@ export function EarningsOverviewScreen() {
   const liveBalance = useGetEarningsBalance();
   const livePayouts = useGetEarningsPayoutsSummary({ period });
   const now = useNow(60_000);
-  // The Refresh button reads all three again and shows the skeleton until they have answered.
+  const queryClient = useQueryClient();
+  // The Refresh button reads all of them again and shows the skeleton until they have answered.
+  // The "Earnings by event" table is its own paged read: refetching its key reads the page on
+  // screen again (the other pages are read when they are next opened).
   const { refreshing, refresh } = useRefresh([
     () => live.refetch(),
     () => liveBalance.refetch(),
     () => livePayouts.refetch(),
+    () => queryClient.invalidateQueries({ queryKey: earningsQueryKeys.events }),
   ]);
 
   const sales = live.data;
@@ -113,7 +118,6 @@ export function EarningsOverviewScreen() {
       payoutCount: payouts?.paidCount ?? 0,
     },
     days: sales?.days ?? NOT_READ.days,
-    events: sales?.events ?? NOT_READ.events,
     recentPayouts: payouts?.recent ?? NOT_READ.recentPayouts,
     failedPayout: payouts?.failedPayout ?? null,
   };

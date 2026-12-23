@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Menu, Search, X } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 import {
@@ -182,7 +182,7 @@ export function DashboardShell({
         {/* h-16 = 4rem. A side panel that sticks while scrolling must stop BELOW this bar:
             `lg:sticky lg:top-20` (4rem for the bar + 1rem of space). A smaller top (top-4) slides the
             panel under the bar. A test checks every sticky panel. The side padding is the same as
-            <main>'s (px-4, sm:px-8), so the search box and the avatar line up with the content. */}
+            <main>'s (px-4, sm:px-8), so the avatar lines up with the content. */}
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 sm:px-8">
           <button
             type="button"
@@ -193,26 +193,8 @@ export function DashboardShell({
             <Menu aria-hidden="true" className="size-5" />
           </button>
 
-          {/* TODO(DISC-2): wire to the events/speakers/sessions search. */}
-          <form
-            role="search"
-            onSubmit={(event) => event.preventDefault()}
-            className="relative max-w-xl flex-1"
-          >
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
-            />
-            <input
-              type="search"
-              aria-label="Search events, speakers, sessions"
-              placeholder="Search events, speakers, sessions"
-              className="w-full rounded-md border border-field bg-surface py-2 pl-9 pr-3 text-sm placeholder:text-muted/70"
-            />
-          </form>
-
           <div className="ml-auto flex items-center gap-3">
-            {/* Below `lg` these two live in the menu drawer, so the bar keeps room for the search. */}
+            {/* Below `lg` these two live in the menu drawer, so the bar stays uncluttered. */}
             <div className="hidden items-center gap-3 lg:flex">
               <InstallButton />
               <ThemeToggle />

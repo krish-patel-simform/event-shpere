@@ -1,15 +1,15 @@
-import { ExternalLink, FileDown } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, PageTabs, RefreshButton } from "@/src/core/ui";
+import { PageTabs, RefreshButton } from "@/src/core/ui";
+import { OpenStripeDashboardButton } from "@/src/features/payments";
 import { EARNINGS_ROUTES } from "../routes";
 
 type EarningsTabKey = "overview" | "transactions" | "payouts";
 
 /**
- * The frame every Earnings page shares: the title, Refresh, the two actions, and the tabs. The two
- * actions are switched off because nothing backs them yet (the CSV export and the Stripe dashboard
- * link need the API); the Static badge on the page says so. The page tells which tab it is and,
- * when it reads live figures, hands over `onRefresh` to show the Refresh button.
+ * The frame every Earnings page shares: the title, Refresh, "Open Stripe dashboard", and the tabs.
+ * The dashboard button calls the same API as the Payout account page (the payments feature owns
+ * it). There is no CSV export (not a requirement). The page tells which tab it is and, when it
+ * reads live figures, hands over `onRefresh` to show the Refresh button.
  */
 export function EarningsShell({
   current,
@@ -38,22 +38,7 @@ export function EarningsShell({
           {onRefresh && (
             <RefreshButton onRefresh={onRefresh} refreshing={refreshing} />
           )}
-          <Button
-            variant="secondary"
-            disabled
-            title="Needs the export API (not built yet)"
-          >
-            <FileDown aria-hidden="true" className="size-4" />
-            Export CSV
-          </Button>
-          <Button
-            variant="secondary"
-            disabled
-            title="Needs the Stripe dashboard link (not built yet)"
-          >
-            <ExternalLink aria-hidden="true" className="size-4" />
-            Open Stripe dashboard
-          </Button>
+          <OpenStripeDashboardButton />
         </div>
       </div>
 

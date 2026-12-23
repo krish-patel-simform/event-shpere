@@ -40,7 +40,10 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("GET /api/admin/platform-fee", () => {
-  const list = { current: fee, history: [fee] };
+  const list = {
+    items: [fee],
+    meta: { page: 1, pageSize: 5, total: 1, current: fee, next: null },
+  };
   beforeEach(() => service.listPlatformFees.mockResolvedValue(list));
 
   it("answers a guest 401 and never reads the fees", async () => {
@@ -62,14 +65,52 @@ describe("GET /api/admin/platform-fee", () => {
     },
   );
 
-  it("answers an admin the fee in force and the history, in a response no cache may keep", async () => {
+  it("answers an admin a page of the history with the fee in force in its meta, in a response no cache may keep", async () => {
     signInAs(users.admin);
 
     const res = await call(GET, "GET", PATH);
 
     expect(res.status).toBe(200);
-    expect(await body(res)).toEqual({ data: list });
+    expect(await body(res)).toEqual({ data: list.items, meta: list.meta });
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("asks for the first page of five when no page is given", async () => {
+    signInAs(users.admin);
+
+    await call(GET, "GET", PATH);
+
+    expect(service.listPlatformFees).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 5,
+    });
+  });
+
+  it("passes the page and the page size it was asked for", async () => {
+    signInAs(users.admin);
+
+    await call(GET, "GET", `${PATH}?page=3&pageSize=25`);
+
+    expect(service.listPlatformFees).toHaveBeenCalledWith({
+      page: 3,
+      pageSize: 25,
+    });
+  });
+
+  it.each([
+    "page=0",
+    "page=-1",
+    "page=abc",
+    "pageSize=7",
+    "pageSize=100",
+    "pageSize=0",
+  ])("answers 400 for ?%s and reads nothing", async (query) => {
+    signInAs(users.admin);
+
+    const res = await call(GET, "GET", `${PATH}?${query}`);
+
+    expect(res.status).toBe(400);
+    expect(service.listPlatformFees).not.toHaveBeenCalled();
   });
 
   it("lets a user with only PLATFORM_FEE_MANAGE in", async () => {

@@ -11,6 +11,7 @@ import {
   type DataSource,
 } from "@/src/core/ui";
 import { formatMoney } from "@/src/features/payments";
+import { isOverviewPeriod } from "../schemas/earnings-overview.schemas";
 import type { EarningsOverview } from "../types/earnings";
 import {
   formatCalendarDay,
@@ -241,10 +242,14 @@ export function EarningsOverviewView({
                 formatAmount={formatMoney}
                 ariaLabel={`Earnings per day, ${rangeLabel}`}
               />
-              <EarningsByEventTable
-                events={overview.events}
-                rangeLabel={rangeLabel}
-              />
+              {/* A new period is a new card, so its page and search start over. */}
+              {isOverviewPeriod(period) && (
+                <EarningsByEventTable
+                  key={period}
+                  period={period}
+                  rangeLabel={rangeLabel}
+                />
+              )}
             </>
           )}
 

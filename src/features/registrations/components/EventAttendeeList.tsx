@@ -4,7 +4,6 @@ import { useId, useState } from "react";
 import { formatCount } from "@/src/core/format/format-number";
 import { formatZonedDateTime } from "@/src/core/format/format-zoned";
 import { useDebouncedValue } from "@/src/core/hooks/use-debounced-value";
-import { Download } from "lucide-react";
 import {
   Avatar,
   Badge,
@@ -224,7 +223,7 @@ export function EventAttendeeList({ event }: { event: AttendeeListEvent }) {
           onChange={(sort) => change({ sort })}
         />
         {/* In the design, not in route 5 yet: shown switched off and marked Static until the API
-            can filter by session and export. */}
+            can filter by session. */}
         <label htmlFor={sessionSelectId} className="sr-only">
           Session
         </label>
@@ -235,10 +234,6 @@ export function EventAttendeeList({ event }: { event: AttendeeListEvent }) {
         >
           <option>All sessions</option>
         </select>
-        <Button variant="secondary" disabled>
-          <Download aria-hidden="true" className="size-4" />
-          Export CSV
-        </Button>
         <SourceBadge source="static" />
         <RefreshButton
           eventId={event.id}

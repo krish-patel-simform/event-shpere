@@ -52,10 +52,17 @@ export function EventSectionTabs({
   eventId,
   current,
   counts,
+  showAnnouncements,
 }: {
   eventId: string;
   /** The tab of the page being shown. */
   current: EventSection;
+  /**
+   * Whether the Announcements tab is listed. Only someone who may send an event announcement
+   * (NOTIFICATION_SEND_EVENT, the organizer) gets it: an admin does not hold that permission, so
+   * the tab would only lead to "no access".
+   */
+  showAnnouncements: boolean;
   counts: {
     sessions: number;
     unscheduled: number;
@@ -102,11 +109,15 @@ export function EventSectionTabs({
       key: "check-in",
       href: eventCheckInHref(eventId),
     },
-    {
-      label: EVENT_SECTION_LABELS.announcements,
-      key: "announcements",
-      href: eventAnnouncementsHref(eventId),
-    },
+    ...(showAnnouncements
+      ? [
+          {
+            label: EVENT_SECTION_LABELS.announcements,
+            key: "announcements" as const,
+            href: eventAnnouncementsHref(eventId),
+          },
+        ]
+      : []),
   ];
 
   return (

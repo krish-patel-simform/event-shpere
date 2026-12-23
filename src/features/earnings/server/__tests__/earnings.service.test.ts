@@ -4,7 +4,12 @@ import {
   ForbiddenError,
   ServiceUnavailableError,
 } from "../../../../core/http/errors";
-import type { PayoutAccountRow, RefundRow } from "../earnings.repository";
+import type { EarningsEventsQuery } from "../../schemas/earnings-events.schemas";
+import type {
+  EventSalesRow,
+  PayoutAccountRow,
+  RefundRow,
+} from "../earnings.repository";
 import {
   createEarningsService,
   type EarningsServiceDeps,
@@ -145,7 +150,145 @@ describe("earningsService.getOverview", () => {
     expect(
       overview.days.find((d) => d.date === "2026-11-30")?.amountCents,
     ).toBe(0);
-    expect(overview.events).toEqual([
+  });
+
+  it("never takes the platform fee off the organizer when the organizer cancels", async () => {
+    const { service } = setup({
+      // The whole total went back: 10,500 = price 10,000 + fee 500. The organizer's loss is 10,000.
+      listRefunds: jest.fn().mockResolvedValue([refund({ amount: 10_500 })]),
+    });
+
+    const overview = await service.getOverview(USER, { period: "7_days" });
+
+    expect(overview.summary.refundedCents).toBe(10_000);
+  });
+
+  it("does not read the per-event sales (the table is its own paged read)", async () => {
+    const { service, repository } = setup();
+
+    const overview = await service.getOverview(USER, { period: "30_days" });
+
+    expect(repository.listSalesByEvent).not.toHaveBeenCalled();
+    expect(overview).not.toHaveProperty("events");
+  });
+
+  it("returns zeros and quiet days (not an error) for an organizer with no sales", async () => {
+    const { service } = setup();
+
+    const overview = await service.getOverview(USER, { period: "7_days" });
+
+    expect(overview.summary).toEqual({
+      salesCents: 0,
+      paymentCount: 0,
+      refundedCents: 0,
+      refundCount: 0,
+    });
+    expect(overview.days).toHaveLength(7);
+  });
+
+  it("returns no days for all time when there is no data at all", async () => {
+    const { service } = setup();
+
+    const overview = await service.getOverview(USER, { period: "all_time" });
+
+    expect(overview.days).toEqual([]);
+  });
+});
+
+// ---- listEventEarnings ------------------------------------------------------------------------
+
+const sales = (over: Partial<EventSalesRow> = {}): EventSalesRow => ({
+  eventId: EVENT_A,
+  title: "Event A",
+  tickets: 1,
+  seats: 0,
+  salesCents: 5_000,
+  ...over,
+});
+
+/** `count` events, "Event 01" ... , each with 2 tickets and $100, so the order is by title. */
+const manySales = (count: number): EventSalesRow[] =>
+  Array.from({ length: count }, (_, index) => {
+    const number = String(index + 1).padStart(2, "0");
+    return sales({
+      eventId: `eeeeeeee-eeee-4eee-8eee-${number.padStart(12, "0")}`,
+      title: `Event ${number}`,
+      tickets: 2,
+      salesCents: 10_000,
+    });
+  });
+
+describe("earningsService.listEventEarnings", () => {
+  const query = (
+    over: Partial<EarningsEventsQuery> = {},
+  ): EarningsEventsQuery => ({
+    period: "30_days",
+    page: 1,
+    pageSize: 10,
+    ...over,
+  });
+
+  it("answers 403 for a user with no organizer profile and reads nothing else", async () => {
+    const { service, repository } = setup({
+      findOrganizerId: jest.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.listEventEarnings(USER, query()),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(repository.listSalesByEvent).not.toHaveBeenCalled();
+    expect(repository.listRefunds).not.toHaveBeenCalled();
+  });
+
+  it("reads only this organizer's rows, from the start of the period, and passes the search down to both reads", async () => {
+    const { service, repository } = setup();
+
+    await service.listEventEarnings(
+      USER,
+      query({ period: "7_days", search: "summit" }),
+    );
+
+    const from = new Date("2026-11-26T18:30:00.000Z");
+    expect(repository.findOrganizerId).toHaveBeenCalledWith(USER.id);
+    expect(repository.listSalesByEvent).toHaveBeenCalledWith(
+      ORGANIZER_ID,
+      from,
+      null,
+      "summit",
+    );
+    expect(repository.listRefunds).toHaveBeenCalledWith(
+      ORGANIZER_ID,
+      from,
+      null,
+      "summit",
+    );
+  });
+
+  it("sends no search when none was typed, and no start date for all time", async () => {
+    const { service, repository } = setup();
+
+    await service.listEventEarnings(USER, query({ period: "all_time" }));
+
+    expect(repository.listSalesByEvent).toHaveBeenCalledWith(
+      ORGANIZER_ID,
+      null,
+      null,
+      undefined,
+    );
+  });
+
+  it("adds the price part of each refund to its event, and the net follows", async () => {
+    const { service } = setup({
+      listSalesByEvent: jest
+        .fn()
+        .mockResolvedValue([sales({ tickets: 3, salesCents: 30_000 })]),
+      // A buyer's own cancel: 4,000 back, inside the price, so no fee goes back.
+      listRefunds: jest.fn().mockResolvedValue([refund()]),
+    });
+
+    const { items } = await service.listEventEarnings(USER, query());
+
+    expect(items).toEqual([
       {
         id: EVENT_A,
         title: "Event A",
@@ -160,64 +303,119 @@ describe("earningsService.getOverview", () => {
 
   it("never takes the platform fee off the organizer when the organizer cancels", async () => {
     const { service } = setup({
-      // The whole total went back: 10,500 = price 10,000 + fee 500. The organizer's loss is 10,000.
+      listSalesByEvent: jest.fn().mockResolvedValue([sales()]),
+      // 10,500 = price 10,000 + fee 500: the organizer's loss is 10,000.
       listRefunds: jest.fn().mockResolvedValue([refund({ amount: 10_500 })]),
     });
 
-    const overview = await service.getOverview(USER, { period: "7_days" });
+    const { items } = await service.listEventEarnings(USER, query());
 
-    expect(overview.summary.refundedCents).toBe(10_000);
-    expect(overview.events[0]?.refundedCents).toBe(10_000);
+    expect(items[0]?.refundedCents).toBe(10_000);
   });
 
-  it("lists an event that only had refunds in the period, and orders events by net", async () => {
+  it("lists an event that only had refunds in the period, and orders events by net, then title", async () => {
     const { service } = setup({
-      listSalesByEvent: jest.fn().mockResolvedValue([
-        {
-          eventId: EVENT_A,
-          title: "Event A",
-          tickets: 1,
-          seats: 0,
-          salesCents: 5_000,
-        },
-      ]),
-      listRefunds: jest
+      listSalesByEvent: jest
         .fn()
         .mockResolvedValue([
-          refund({ eventId: EVENT_B, eventTitle: "Event B", amount: 2_000 }),
+          sales({ eventId: EVENT_B, title: "Event B", salesCents: 5_000 }),
+          sales({ eventId: EVENT_A, title: "Event A", salesCents: 5_000 }),
         ]),
+      listRefunds: jest.fn().mockResolvedValue([
+        refund({
+          eventId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          eventTitle: "Event C",
+          amount: 2_000,
+        }),
+      ]),
     });
 
-    const overview = await service.getOverview(USER, { period: "30_days" });
+    const { items, meta } = await service.listEventEarnings(USER, query());
 
-    expect(overview.events.map((e) => [e.title, e.netCents])).toEqual([
+    // Equal nets sort by title; the refund-only event is last, below zero.
+    expect(items.map((event) => [event.title, event.netCents])).toEqual([
       ["Event A", 5_000],
-      ["Event B", -2_000],
+      ["Event B", 5_000],
+      ["Event C", -2_000],
     ]);
-    expect(overview.events[1]).toMatchObject({ tickets: 0, salesCents: 0 });
+    expect(items[2]).toMatchObject({ tickets: 0, salesCents: 0 });
+    expect(meta.total).toBe(3);
   });
 
-  it("returns zeros and quiet days (not an error) for an organizer with no sales", async () => {
-    const { service } = setup();
-
-    const overview = await service.getOverview(USER, { period: "7_days" });
-
-    expect(overview.summary).toEqual({
-      salesCents: 0,
-      paymentCount: 0,
-      refundedCents: 0,
-      refundCount: 0,
+  it("cuts one page, and counts and totals every matching event, not only the page", async () => {
+    const { service } = setup({
+      listSalesByEvent: jest.fn().mockResolvedValue(manySales(12)),
     });
-    expect(overview.events).toEqual([]);
-    expect(overview.days).toHaveLength(7);
+
+    const first = await service.listEventEarnings(USER, query());
+    const second = await service.listEventEarnings(USER, query({ page: 2 }));
+
+    expect(first.items).toHaveLength(10);
+    expect(first.items[0]?.title).toBe("Event 01");
+    expect(second.items.map((event) => event.title)).toEqual([
+      "Event 11",
+      "Event 12",
+    ]);
+    for (const { meta } of [first, second]) {
+      expect(meta.total).toBe(12);
+      expect(meta.totals).toEqual({
+        tickets: 24,
+        seats: 0,
+        salesCents: 120_000,
+        refundedCents: 0,
+        netCents: 120_000,
+      });
+    }
+    expect(second.meta).toMatchObject({ page: 2, pageSize: 10 });
   });
 
-  it("returns no days for all time when there is no data at all", async () => {
+  it("honours the page size", async () => {
+    const { service } = setup({
+      listSalesByEvent: jest.fn().mockResolvedValue(manySales(12)),
+    });
+
+    const { items, meta } = await service.listEventEarnings(
+      USER,
+      query({ page: 3, pageSize: 5 }),
+    );
+
+    expect(items.map((event) => event.title)).toEqual(["Event 11", "Event 12"]);
+    expect(meta).toMatchObject({ page: 3, pageSize: 5, total: 12 });
+  });
+
+  it("answers an empty page, with the true total, for a page past the end", async () => {
+    const { service } = setup({
+      listSalesByEvent: jest.fn().mockResolvedValue(manySales(3)),
+    });
+
+    const { items, meta } = await service.listEventEarnings(
+      USER,
+      query({ page: 9 }),
+    );
+
+    expect(items).toEqual([]);
+    expect(meta).toMatchObject({ page: 9, total: 3 });
+    expect(meta.totals.salesCents).toBe(30_000);
+  });
+
+  it("answers an empty list and zero totals for an organizer with no sales", async () => {
     const { service } = setup();
 
-    const overview = await service.getOverview(USER, { period: "all_time" });
+    const { items, meta } = await service.listEventEarnings(USER, query());
 
-    expect(overview.days).toEqual([]);
+    expect(items).toEqual([]);
+    expect(meta).toEqual({
+      page: 1,
+      pageSize: 10,
+      total: 0,
+      totals: {
+        tickets: 0,
+        seats: 0,
+        salesCents: 0,
+        refundedCents: 0,
+        netCents: 0,
+      },
+    });
   });
 });
 

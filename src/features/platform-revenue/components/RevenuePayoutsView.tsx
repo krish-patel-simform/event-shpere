@@ -82,21 +82,7 @@ const COLUMNS: DataColumn<PlatformPayout>[] = [
   {
     key: "payout",
     header: "Payout",
-    cell: (row) => (
-      <>
-        <code className="text-xs">{row.id.slice(0, 10)}…</code>
-        <div>
-          <button
-            type="button"
-            disabled
-            title="Needs the Stripe dashboard link (not built yet)"
-            className="text-sm font-semibold text-brand disabled:cursor-not-allowed disabled:text-muted"
-          >
-            View in Stripe
-          </button>
-        </div>
-      </>
-    ),
+    cell: (row) => <code className="text-xs">{row.id.slice(0, 10)}…</code>,
   },
   {
     key: "sent",

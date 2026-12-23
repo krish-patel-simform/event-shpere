@@ -554,6 +554,23 @@ negative-number fix.
 | 4b-4 | Dropped 2026-12-02                                                                                                    | The "Matches Stripe" card and the "records differ" notice were built and then removed on the user's request (the earlier mismatch was the INR to USD change; the two match now). Nothing compares our records with Stripe's on screen                                                                        | n/a                                                                                                                                                                                                                   |
 | 5    | Dropped 2026-12-02                                                                                                    | No new table. The user decided to read Stripe live (D5). Re-open only if 4b-3 proves too slow or too limited.                                                                                                                                                                                                |                                                                                                                                                                                                                       |
 
+### Server-side search and paging (2026-12-23)
+
+- **`GET /api/organizer/earnings/overview?period`** no longer returns `events`: it answers
+  `summary` and `days` only. "Earnings by event" is its own read (step 1's table moved here).
+- **`GET /api/organizer/earnings/events?period&search&page&pageSize`** (permission
+  `PAYMENT_VIEW_EVENT`, our DB, no Stripe). `search` matches the event title (contains, ignoring
+  case; `%` and `_` escaped), `pageSize` is 5, 10 or 25 (default 10). Answer:
+  `{ data: [{ id, title, tickets, seats, salesCents, refundedCents, netCents }], meta: { page,
+pageSize, total, totals } }`. `meta.total` counts every matching event and `meta.totals` is the
+  Total row over all of them, not just the page. Sorted by net (highest first), then title, then id.
+  The organizer comes from the session; a page past the end is empty.
+- **`GET /api/admin/platform-fee?page&pageSize`** (permission `PLATFORM_FEE_MANAGE`) now answers one
+  page of the fee history, newest first: `{ data: [fee rows], meta: { page, pageSize, total,
+current, next } }`. `current` is the fee in force and `next` the scheduled change that starts
+  first (both null when there is none), whatever page was asked for. `pageSize` is 5, 10 or 25
+  (default 5). It replaces the old `{ current, history }` body.
+
 ### Course correction (2026-12-02, user review of Step 4)
 
 **What was wrong.** The rule in section 2 ("what is OURS comes from our tables") was applied to the admin's money

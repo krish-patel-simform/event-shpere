@@ -220,8 +220,40 @@ describe("CreateVenueForm", () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it("adds another hall only once the last hall has a name and seats", async () => {
+    renderForm();
+    const add = screen.getByRole("button", { name: "Add another hall" });
+
+    expect(add).toBeDisabled();
+    expect(
+      screen.getByText("Fill in this hall's name and seats to add another."),
+    ).toBeInTheDocument();
+
+    await type("Hall name", "Main Auditorium");
+    expect(add).toBeDisabled();
+    await type("Seats", "0");
+    expect(add).toBeDisabled(); // seats must be above 0
+
+    await userEvent.clear(screen.getByLabelText("Seats"));
+    await type("Seats", "300");
+    expect(add).toBeEnabled();
+    expect(
+      screen.queryByText("Fill in this hall's name and seats to add another."),
+    ).toBeNull();
+
+    // The new row is empty, so the button is off again until it is filled in.
+    await userEvent.click(add);
+    expect(screen.getAllByLabelText("Hall name")).toHaveLength(2);
+    expect(add).toBeDisabled();
+    await type("Hall name", "Workshop Room 1", 1);
+    await type("Seats", "80", 1);
+    expect(add).toBeEnabled();
+  });
+
   it("removes a hall row, but never the last one", async () => {
     renderForm();
+    await type("Hall name", "Main Auditorium");
+    await type("Seats", "300");
 
     await userEvent.click(
       screen.getByRole("button", { name: "Add another hall" }),

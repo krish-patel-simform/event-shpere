@@ -73,10 +73,11 @@ describe("RevenueOverviewView: the normal overview", () => {
       screen.getByRole("link", { name: "Transactions" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Payouts" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+    // No CSV export (not a requirement) and no Stripe dashboard button.
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Open Stripe dashboard" }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: /Open Stripe dashboard/ }),
+    ).toBeNull();
   });
 
   it("shows net revenue and how it adds up", () => {

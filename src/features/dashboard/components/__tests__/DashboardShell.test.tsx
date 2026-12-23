@@ -139,7 +139,7 @@ describe("DashboardShell", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows the user, the page content, search and notifications", () => {
+  it("shows the user, the page content and notifications, and has no search box in the top bar", () => {
     render(
       <DashboardShell user={user} {...idle}>
         <p>Page content</p>
@@ -151,7 +151,8 @@ describe("DashboardShell", () => {
       screen.getAllByText("Attendee · organizer pending").length,
     ).toBeGreaterThan(0);
     expect(screen.getByText("Page content")).toBeInTheDocument();
-    expect(screen.getByRole("search")).toBeInTheDocument();
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
     // The bell in the top bar (the side menu has a "Notifications" link too).
     expect(
       within(screen.getByRole("banner")).getByRole("link", {

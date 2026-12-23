@@ -1,4 +1,7 @@
-import { apiRequest } from "../../../../core/api-client/base-api.service";
+import {
+  apiRequest,
+  apiRequestPage,
+} from "../../../../core/api-client/base-api.service";
 import {
   paymentIntentResponseSchema,
   paymentStatusResponseSchema,
@@ -6,6 +9,7 @@ import {
 import {
   createPlatformFeeResponseSchema,
   currentPlatformFeeResponseSchema,
+  platformFeeListMetaSchema,
   platformFeeListResponseSchema,
 } from "../../schemas/platform-fee.schemas";
 import {
@@ -22,6 +26,7 @@ import { paymentApiService } from "../payment-api.service";
 
 jest.mock("../../../../core/api-client/base-api.service", () => ({
   apiRequest: jest.fn(),
+  apiRequestPage: jest.fn(),
 }));
 
 beforeEach(() => jest.clearAllMocks());
@@ -90,12 +95,17 @@ describe("paymentApiService: my payout account", () => {
 });
 
 describe("paymentApiService", () => {
-  it("listPlatformFees reads the fee in force and the history, and parses the answer", () => {
-    paymentApiService.listPlatformFees();
+  it("listPlatformFees asks for one page, and parses the rows and the meta with the fee in force", () => {
+    paymentApiService.listPlatformFees({ page: 2, pageSize: 10 });
 
-    expect(apiRequest).toHaveBeenCalledWith(
-      { method: "GET", url: "/admin/platform-fee" },
+    expect(apiRequestPage).toHaveBeenCalledWith(
+      {
+        method: "GET",
+        url: "/admin/platform-fee",
+        params: { page: 2, pageSize: 10 },
+      },
       platformFeeListResponseSchema,
+      platformFeeListMetaSchema,
     );
   });
 

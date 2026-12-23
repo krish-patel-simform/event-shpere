@@ -1,6 +1,9 @@
 // Calls to the payments API, built on the shared axios instance. React Query hooks (../hooks)
 // wrap these; components use the hooks.
-import { apiRequest } from "../../../core/api-client/base-api.service";
+import {
+  apiRequest,
+  apiRequestPage,
+} from "../../../core/api-client/base-api.service";
 import {
   myPayoutAccountResponseSchema,
   payoutAccountListResponseSchema,
@@ -12,10 +15,12 @@ import {
   createPlatformFeeResponseSchema,
   currentPlatformFeeResponseSchema,
   type CurrentPlatformFeeDto,
+  platformFeeListMetaSchema,
   platformFeeListResponseSchema,
   type CreatePlatformFeeBody,
   type PlatformFeeDto,
   type PlatformFeeListDto,
+  type PlatformFeeListQuery,
 } from "../schemas/platform-fee.schemas";
 
 import {
@@ -118,11 +123,19 @@ export const paymentApiService = {
     );
   },
 
-  /** The fee in force (null before the first one) and the whole history, newest first. Admin only. */
-  listPlatformFees(): Promise<PlatformFeeListDto> {
-    return apiRequest(
-      { method: "GET", url: "/admin/platform-fee" },
+  /**
+   * One page of the fee history, newest first. The meta also holds the fee in force (null before
+   * the first one) and the next scheduled change. Admin only.
+   */
+  listPlatformFees(query: PlatformFeeListQuery): Promise<PlatformFeeListDto> {
+    return apiRequestPage(
+      {
+        method: "GET",
+        url: "/admin/platform-fee",
+        params: { page: query.page, pageSize: query.pageSize },
+      },
       platformFeeListResponseSchema,
+      platformFeeListMetaSchema,
     );
   },
 

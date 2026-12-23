@@ -3,10 +3,7 @@ import {
   zonedParts,
   zoneLabel,
 } from "@/src/core/format/format-zoned";
-import type {
-  PlatformFeeDto,
-  PlatformFeeStatus,
-} from "../schemas/platform-fee.schemas";
+import type { PlatformFeeStatus } from "../schemas/platform-fee.schemas";
 
 /** The fee is set and shown in India Standard Time, the zone every event of this POC uses. */
 export const FEE_TIME_ZONE = "Asia/Kolkata";
@@ -30,21 +27,6 @@ export function formatFeeDay(iso: string): string {
 export function formatFeeRecorded(iso: string): string {
   const p = zonedParts(iso, FEE_TIME_ZONE);
   return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}`;
-}
-
-/** The change that will happen first: the scheduled row with the earliest start, or null. */
-export function findNextChange(
-  history: readonly PlatformFeeDto[],
-): PlatformFeeDto | null {
-  const [firstScheduled, ...otherScheduled] = history.filter(
-    (fee) => fee.status === "scheduled",
-  );
-  if (!firstScheduled) return null;
-  // The first row is the explicit starting value, so the reduce can never run on an empty list.
-  return otherScheduled.reduce(
-    (first, fee) => (fee.effectiveFrom < first.effectiveFrom ? fee : first),
-    firstScheduled,
-  );
 }
 
 export const STATUS_BADGE: Record<

@@ -23,6 +23,7 @@ jest.mock("@/src/core/charts/EChart", () => ({
 jest.mock("../../api/earnings-api.service", () => ({
   earningsApiService: {
     getOverview: jest.fn(),
+    listEventEarnings: jest.fn(),
     getBalance: jest.fn(),
     getPayoutsSummary: jest.fn(),
     updatePayoutSchedule: jest.fn(),
@@ -44,7 +45,11 @@ const LIVE: EarningsOverviewDto = {
     { date: "2026-12-01", count: 5, amountCents: 100_000 },
     { date: "2026-12-02", count: 2, amountCents: 3_400 },
   ],
-  events: [
+};
+
+/** The "Earnings by event" page the API answers (its own request, searched and paged by the server). */
+const LIVE_EVENTS = {
+  items: [
     {
       id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
       title: "Live Event From The API",
@@ -55,6 +60,18 @@ const LIVE: EarningsOverviewDto = {
       netCents: 103_400,
     },
   ],
+  meta: {
+    page: 1,
+    pageSize: 10,
+    total: 1,
+    totals: {
+      tickets: 7,
+      seats: 0,
+      salesCents: 123_400,
+      refundedCents: 20_000,
+      netCents: 103_400,
+    },
+  },
 };
 
 /** Stripe's answer. `asOf` is "now" so the "numbers are a few minutes old" notice stays away. */
@@ -120,6 +137,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   hasPermission.mockReturnValue(true);
   api.getOverview.mockResolvedValue(LIVE);
+  api.listEventEarnings.mockResolvedValue(LIVE_EVENTS);
   api.getBalance.mockResolvedValue(balanceDto());
   api.getPayoutsSummary.mockResolvedValue(summaryDto());
 });
@@ -143,6 +161,8 @@ describe("EarningsOverviewScreen: Refresh", () => {
     expect(api.getOverview).toHaveBeenCalledTimes(2);
     expect(api.getBalance).toHaveBeenCalledTimes(2);
     expect(api.getPayoutsSummary).toHaveBeenCalledTimes(2);
+    // The per-event table is its own read: Refresh reads its page again too.
+    expect(api.listEventEarnings).toHaveBeenCalledTimes(2);
 
     answer();
     expect(
@@ -309,7 +329,9 @@ describe("EarningsOverviewScreen: balance (Stripe)", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Available to pay out")).not.toBeInTheDocument();
     expect(screen.queryByText("$0")).not.toBeInTheDocument();
-    expect(screen.getByText("Live Event From The API")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Live Event From The API"),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
@@ -324,7 +346,9 @@ describe("EarningsOverviewScreen: balance (Stripe)", () => {
     expect(
       await screen.findByText("We could not load your balance"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Live Event From The API")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Live Event From The API"),
+    ).toBeInTheDocument();
   });
 
   it("uses the real account: one Stripe holds back says payouts are paused", async () => {
@@ -725,7 +749,9 @@ describe("EarningsOverviewScreen: payouts (Stripe)", () => {
       within(tile("Paid to your bank")).getByText("—"),
     ).toBeInTheDocument();
     // The sales and the balance are unaffected.
-    expect(screen.getByText("Live Event From The API")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Live Event From The API"),
+    ).toBeInTheDocument();
     expect(screen.getByText("Available to pay out")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Try again" }));

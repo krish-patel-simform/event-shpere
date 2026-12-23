@@ -1,6 +1,17 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  ilike,
+  isNotNull,
+  lt,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { db } from "../../../db/dbClient";
+import { escapeLike } from "../../../db/escape-like";
 import {
   eventRegistrationsTable,
   eventsTable,
@@ -124,11 +135,24 @@ async function listSalesByDay(
     .orderBy(sql`1`);
 }
 
-/** Payments per event: tickets and seats sold and the sum of their prices. */
+/**
+ * "The event's title contains what was typed", ignoring case. `%` and `_` in the text are escaped,
+ * so searching "50%" means "50%". Nothing typed = no condition.
+ */
+function titleMatches(search: string | undefined): SQL | undefined {
+  const text = search?.trim();
+  return text ? ilike(eventsTable.title, `%${escapeLike(text)}%`) : undefined;
+}
+
+/**
+ * Payments per event: tickets and seats sold and the sum of their prices. `search` keeps only the
+ * events whose title contains it.
+ */
 async function listSalesByEvent(
   organizerId: string,
   from: Date | null,
   to: Date | null,
+  search?: string,
 ): Promise<EventSalesRow[]> {
   return db
     .select({
@@ -161,18 +185,20 @@ async function listSalesByEvent(
       eq(sessionsTable.id, sessionRegistrationsTable.sessionId),
     )
     .innerJoin(eventsTable, eq(eventsTable.id, itemEventId))
-    .where(paidIn(organizerId, from, to))
+    .where(and(paidIn(organizerId, from, to), titleMatches(search)))
     .groupBy(eventsTable.id, eventsTable.title);
 }
 
 /**
  * Every confirmed refund made inside the period, one row each. The service splits each into price
- * and fee with `splitRefund` (one rule for the whole app), so the SQL does not repeat it.
+ * and fee with `splitRefund` (one rule for the whole app), so the SQL does not repeat it. `search`
+ * keeps only the refunds of events whose title contains it.
  */
 async function listRefunds(
   organizerId: string,
   from: Date | null,
   to: Date | null,
+  search?: string,
 ): Promise<RefundRow[]> {
   const rows = await db
     .select({
@@ -206,6 +232,7 @@ async function listRefunds(
         isNotNull(refundsTable.refundedAt),
         from ? gte(refundsTable.refundedAt, from) : undefined,
         to ? lt(refundsTable.refundedAt, to) : undefined,
+        titleMatches(search),
       ),
     );
   return rows.flatMap((row) =>

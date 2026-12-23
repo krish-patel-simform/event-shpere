@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 // The organizer's Earnings overview, the part that comes from OUR database (no Stripe):
-// GET /api/organizer/earnings/overview?period=30_days. Money is whole cents and is the price the
+// GET /api/organizer/earnings/overview?period=30_days (the summary and the per-day chart; the
+// per-event table is earnings-events.schemas.ts). Money is whole cents and is the price the
 // organizer set (the platform fee is never part of it). Only the signed-in organizer's own
 // payments and refunds are counted; no organizer id, user id or Stripe id travels in or out.
 
@@ -45,17 +46,7 @@ export const earningsOverviewResponseSchema = z.object({
       amountCents: cents,
     }),
   ),
-  events: z.array(
-    z.object({
-      id: z.uuid(),
-      title: z.string(),
-      tickets: count,
-      seats: count,
-      salesCents: cents,
-      refundedCents: cents,
-      netCents: cents,
-    }),
-  ),
+  // The per-event table is its own paged read: GET /api/organizer/earnings/events.
 });
 export type EarningsOverviewDto = z.infer<
   typeof earningsOverviewResponseSchema

@@ -235,11 +235,11 @@ describe("ManageSessions: reading every session", () => {
     expect(within(row).getByText("Completed")).toBeInTheDocument();
   });
 
-  it("keeps Export CSV switched off and marked Static (it has no API yet)", async () => {
+  it("has no Export CSV (it is not a requirement) and nothing marked Static", async () => {
     await setup();
 
-    expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
-    expect(screen.getByText("Static")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+    expect(screen.queryByText("Static")).toBeNull();
   });
 });
 

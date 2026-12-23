@@ -12,6 +12,7 @@ import {
   type CurrentPlatformFeeDto,
   type PlatformFeeDto,
   type PlatformFeeListDto,
+  type PlatformFeeListQuery,
   type PlatformFeeStatus,
 } from "../schemas/platform-fee.schemas";
 import { toCurrentPlatformFeeDto, toPlatformFeeDto } from "./payment.dto";
@@ -24,7 +25,8 @@ export type PaymentServiceDeps = {
   paymentRepository: Pick<
     PaymentRepository,
     | "findFeeInForce"
-    | "listFees"
+    | "listFeesPage"
+    | "findNextScheduledFee"
     | "insertFee"
     | "getFeeById"
     | "deleteScheduledFee"
@@ -51,14 +53,24 @@ export function createPaymentService({
     },
 
     /**
-     * The fee in force and the whole history, newest first. The permission
-     * (PLATFORM_FEE_MANAGE) is checked by the route wrapper.
+     * One page of the fee history, newest first, with how many rows there are in all. The meta
+     * also carries the fee in force and the next scheduled change, whatever page was asked for, so
+     * the admin's summary never needs the whole history. The permission (PLATFORM_FEE_MANAGE) is
+     * checked by the route wrapper. A page past the end is an empty page (the total says so).
      */
-    async listPlatformFees(): Promise<PlatformFeeListDto> {
+    async listPlatformFees(
+      query: PlatformFeeListQuery,
+    ): Promise<PlatformFeeListDto> {
       const at = now();
-      const [inForce, rows] = await Promise.all([
+      const { page, pageSize } = query;
+      const [inForce, next, { rows, total }] = await Promise.all([
         paymentRepository.findFeeInForce(PLATFORM_FEE_CURRENCY, at),
-        paymentRepository.listFees(PLATFORM_FEE_CURRENCY),
+        paymentRepository.findNextScheduledFee(PLATFORM_FEE_CURRENCY, at),
+        paymentRepository.listFeesPage(PLATFORM_FEE_CURRENCY, {
+          // page/pageSize (what the caller asks) -> limit/offset (what SQL needs).
+          limit: pageSize,
+          offset: (page - 1) * pageSize,
+        }),
       ]);
 
       const statusOf = (row: { id: string; effectiveFrom: Date }) =>
@@ -69,8 +81,14 @@ export function createPaymentService({
             : "past";
 
       return {
-        current: inForce ? toPlatformFeeDto(inForce, "current") : null,
-        history: rows.map((row) => toPlatformFeeDto(row, statusOf(row))),
+        items: rows.map((row) => toPlatformFeeDto(row, statusOf(row))),
+        meta: {
+          page,
+          pageSize,
+          total,
+          current: inForce ? toPlatformFeeDto(inForce, "current") : null,
+          next: next ? toPlatformFeeDto(next, "scheduled") : null,
+        },
       };
     },
 

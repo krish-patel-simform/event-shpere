@@ -46,14 +46,60 @@ export const switchedOffFee: PlatformFeeDto = {
   createdByName: null,
 };
 
-export const FULL_HISTORY: PlatformFeeListDto = {
-  current: currentFee,
-  history: [scheduledFee, currentFee, pastFee, switchedOffFee],
-};
+/** A whole history, newest first. The server pages it: see `pageOfFees`. */
+export const FULL_HISTORY: readonly PlatformFeeDto[] = [
+  scheduledFee,
+  currentFee,
+  pastFee,
+  switchedOffFee,
+];
 
-export const NO_FEE_YET: PlatformFeeListDto = { current: null, history: [] };
+/**
+ * What the server answers for one page of `history` (newest first): that page's rows, the total,
+ * the fee in force and the next scheduled change (the earliest scheduled row), as in the real API.
+ */
+export function pageOfFees(
+  history: readonly PlatformFeeDto[],
+  query: { page: number; pageSize: number },
+): PlatformFeeListDto {
+  const { page, pageSize } = query;
+  const scheduled = history
+    .filter((fee) => fee.status === "scheduled")
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  return {
+    items: history.slice((page - 1) * pageSize, page * pageSize),
+    meta: {
+      page,
+      pageSize,
+      total: history.length,
+      current: history.find((fee) => fee.status === "current") ?? null,
+      next: scheduled[0] ?? null,
+    },
+  };
+}
 
-export const ONLY_CURRENT: PlatformFeeListDto = {
-  current: currentFee,
-  history: [currentFee],
-};
+/**
+ * A long history, newest first: the scheduled change, the fee in force, then `pastCount` replaced
+ * fees ($1.00, $2.00 ... counted up from the oldest so each row is easy to tell apart).
+ */
+export function longHistory(pastCount: number): readonly PlatformFeeDto[] {
+  const past: PlatformFeeDto[] = Array.from(
+    { length: pastCount },
+    (_, index) => ({
+      id: `55555555-5555-4555-8555-${String(index).padStart(12, "0")}`,
+      currency: "INR",
+      feeAmount: (pastCount - index) * 100,
+      effectiveFrom: new Date(
+        Date.UTC(2025, 0, pastCount - index),
+      ).toISOString(),
+      status: "past",
+      createdAt: new Date(Date.UTC(2024, 11, pastCount - index)).toISOString(),
+      createdByName: "Admin User",
+    }),
+  );
+  return [scheduledFee, currentFee, ...past];
+}
+
+export const NO_FEE_YET: readonly PlatformFeeDto[] = [];
+
+export const ONLY_CURRENT: readonly PlatformFeeDto[] = [currentFee];

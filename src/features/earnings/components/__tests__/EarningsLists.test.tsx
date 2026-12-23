@@ -1,7 +1,8 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderWithClient as render } from "../../__fixtures__/render";
 import { samplePayouts } from "../../utils/earnings.sample";
 import {
   SamplePayoutDetailHarness,
@@ -225,11 +226,11 @@ describe("PayoutDetailView", () => {
     expect(screen.getByText("Showing 11–15 of 15")).toBeInTheDocument();
   });
 
-  it("keeps Export switched off until the export API exists", () => {
+  it("has no Export button (an export is not a requirement)", () => {
     render(<SamplePayoutDetailHarness payoutId={samplePayouts[0].id} />);
     expect(
-      screen.getByRole("button", { name: "Export transactions" }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: "Export transactions" }),
+    ).toBeNull();
   });
 
   it("says it can't find a payout that is not there, and goes back", () => {

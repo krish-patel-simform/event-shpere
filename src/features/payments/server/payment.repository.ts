@@ -1,5 +1,14 @@
 import "server-only";
-import { and, desc, DrizzleQueryError, eq, gt, lte } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  DrizzleQueryError,
+  eq,
+  gt,
+  lte,
+} from "drizzle-orm";
 import { db } from "../../../db/dbClient";
 import {
   platformFeeSettingsTable,
@@ -82,18 +91,60 @@ export const paymentRepository = {
     return row ? withName(row) : null;
   },
 
-  /** Every fee row of the currency, newest first, scheduled ones included. A short list. */
-  async listFees(currency: string): Promise<PlatformFeeRow[]> {
-    const rows = await db
+  /**
+   * One page of the fee rows of the currency, newest first (scheduled ones included), and how many
+   * rows there are in all. The page and the count are read together.
+   */
+  async listFeesPage(
+    currency: string,
+    paging: { limit: number; offset: number },
+  ): Promise<{ rows: PlatformFeeRow[]; total: number }> {
+    const inCurrency = eq(platformFeeSettingsTable.currency, currency);
+    const [rows, [counted]] = await Promise.all([
+      db
+        .select(feeColumns)
+        .from(platformFeeSettingsTable)
+        .leftJoin(
+          usersTable,
+          eq(usersTable.id, platformFeeSettingsTable.createdBy),
+        )
+        .where(inCurrency)
+        // The start time is unique per currency, so this order is stable between pages.
+        .orderBy(desc(platformFeeSettingsTable.effectiveFrom))
+        .limit(paging.limit)
+        .offset(paging.offset),
+      db
+        .select({ total: count() })
+        .from(platformFeeSettingsTable)
+        .where(inCurrency),
+    ]);
+    return { rows: rows.map(withName), total: counted?.total ?? 0 };
+  },
+
+  /**
+   * The scheduled change that starts first: the earliest row that has not started at `at`. Null
+   * when nothing is scheduled.
+   */
+  async findNextScheduledFee(
+    currency: string,
+    at: Date,
+  ): Promise<PlatformFeeRow | null> {
+    const [row] = await db
       .select(feeColumns)
       .from(platformFeeSettingsTable)
       .leftJoin(
         usersTable,
         eq(usersTable.id, platformFeeSettingsTable.createdBy),
       )
-      .where(eq(platformFeeSettingsTable.currency, currency))
-      .orderBy(desc(platformFeeSettingsTable.effectiveFrom));
-    return rows.map(withName);
+      .where(
+        and(
+          eq(platformFeeSettingsTable.currency, currency),
+          gt(platformFeeSettingsTable.effectiveFrom, at),
+        ),
+      )
+      .orderBy(asc(platformFeeSettingsTable.effectiveFrom))
+      .limit(1);
+    return row ? withName(row) : null;
   },
 
   /**

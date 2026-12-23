@@ -4,7 +4,8 @@ import {
   ValidationError,
 } from "../../../../core/http/errors";
 import {
-  platformFeeListSchema,
+  platformFeeListMetaSchema,
+  platformFeeListResponseSchema,
   platformFeeSchema,
 } from "../../schemas/platform-fee.schemas";
 import type { PlatformFeeRow } from "../payment.repository";
@@ -36,7 +37,8 @@ function feeRow(overrides: Partial<PlatformFeeRow> = {}): PlatformFeeRow {
 function setup(repo: Partial<PaymentServiceDeps["paymentRepository"]> = {}) {
   const paymentRepository = {
     findFeeInForce: jest.fn().mockResolvedValue(null),
-    listFees: jest.fn().mockResolvedValue([]),
+    findNextScheduledFee: jest.fn().mockResolvedValue(null),
+    listFeesPage: jest.fn().mockResolvedValue({ rows: [], total: 0 }),
     insertFee: jest.fn().mockResolvedValue({ ok: true, id: "new-id" }),
     getFeeById: jest.fn().mockResolvedValue(feeRow()),
     deleteScheduledFee: jest.fn().mockResolvedValue(true),
@@ -47,12 +49,72 @@ function setup(repo: Partial<PaymentServiceDeps["paymentRepository"]> = {}) {
 }
 
 describe("paymentService.listPlatformFees", () => {
-  it("answers no current fee and an empty history before the first fee is set", async () => {
+  const FIRST_PAGE = { page: 1, pageSize: 5 };
+
+  it("answers no current fee, no next change and an empty page before the first fee is set", async () => {
     const { service } = setup();
 
-    const result = await service.listPlatformFees();
+    const result = await service.listPlatformFees(FIRST_PAGE);
 
-    expect(result).toEqual({ current: null, history: [] });
+    expect(result).toEqual({
+      items: [],
+      meta: { page: 1, pageSize: 5, total: 0, current: null, next: null },
+    });
+  });
+
+  it("asks the repository for the page the caller wants, as a limit and an offset", async () => {
+    const { service, paymentRepository } = setup();
+
+    await service.listPlatformFees({ page: 3, pageSize: 10 });
+
+    expect(paymentRepository.listFeesPage).toHaveBeenCalledWith("USD", {
+      limit: 10,
+      offset: 20,
+    });
+  });
+
+  it("answers the total of all rows, not of the page", async () => {
+    const row = feeRow();
+    const { service } = setup({
+      findFeeInForce: jest.fn().mockResolvedValue(row),
+      listFeesPage: jest.fn().mockResolvedValue({ rows: [row], total: 14 }),
+    });
+
+    const result = await service.listPlatformFees({ page: 3, pageSize: 5 });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.meta).toMatchObject({ page: 3, pageSize: 5, total: 14 });
+  });
+
+  it("answers the fee in force and the next change whatever page was asked for", async () => {
+    const current = feeRow({ id: "11111111-1111-4111-8111-111111111111" });
+    const later = feeRow({
+      id: "33333333-3333-4333-8333-333333333333",
+      feeAmount: 6000,
+      effectiveFrom: new Date("2026-12-01T00:00:00.000Z"),
+    });
+    const { service, paymentRepository } = setup({
+      findFeeInForce: jest.fn().mockResolvedValue(current),
+      findNextScheduledFee: jest.fn().mockResolvedValue(later),
+      // The page asked for holds neither of them.
+      listFeesPage: jest.fn().mockResolvedValue({ rows: [feeRow()], total: 9 }),
+    });
+
+    const result = await service.listPlatformFees({ page: 2, pageSize: 5 });
+
+    expect(paymentRepository.findNextScheduledFee).toHaveBeenCalledWith(
+      "USD",
+      NOW,
+    );
+    expect(result.meta.current).toMatchObject({
+      id: current.id,
+      status: "current",
+    });
+    expect(result.meta.next).toMatchObject({
+      id: later.id,
+      feeAmount: 6000,
+      status: "scheduled",
+    });
   });
 
   it("marks the row in force as current, an older one as past and a later one as scheduled", async () => {
@@ -69,14 +131,16 @@ describe("paymentService.listPlatformFees", () => {
     });
     const { service, paymentRepository } = setup({
       findFeeInForce: jest.fn().mockResolvedValue(current),
-      listFees: jest.fn().mockResolvedValue([later, current, older]),
+      listFeesPage: jest
+        .fn()
+        .mockResolvedValue({ rows: [later, current, older], total: 3 }),
     });
 
-    const result = await service.listPlatformFees();
+    const result = await service.listPlatformFees(FIRST_PAGE);
 
     expect(paymentRepository.findFeeInForce).toHaveBeenCalledWith("USD", NOW);
-    expect(result.current?.id).toBe(current.id);
-    expect(result.history.map((fee) => [fee.feeAmount, fee.status])).toEqual([
+    expect(result.meta.current?.id).toBe(current.id);
+    expect(result.items.map((fee) => [fee.feeAmount, fee.status])).toEqual([
       [6000, "scheduled"],
       [5000, "current"],
       [4000, "past"],
@@ -87,13 +151,16 @@ describe("paymentService.listPlatformFees", () => {
     const current = feeRow();
     const { service } = setup({
       findFeeInForce: jest.fn().mockResolvedValue(current),
-      listFees: jest.fn().mockResolvedValue([current]),
+      listFeesPage: jest.fn().mockResolvedValue({ rows: [current], total: 1 }),
     });
 
-    const result = await service.listPlatformFees();
+    const result = await service.listPlatformFees(FIRST_PAGE);
 
-    expect(platformFeeListSchema.parse(result)).toEqual(result);
-    expect(Object.keys(result.history[0]).sort()).toEqual(
+    expect(platformFeeListResponseSchema.parse(result.items)).toEqual(
+      result.items,
+    );
+    expect(platformFeeListMetaSchema.parse(result.meta)).toEqual(result.meta);
+    expect(Object.keys(result.items[0]).sort()).toEqual(
       [
         "createdAt",
         "createdByName",

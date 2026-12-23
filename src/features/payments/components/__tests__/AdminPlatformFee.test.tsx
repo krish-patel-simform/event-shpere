@@ -13,11 +13,14 @@ import { ApiError } from "@/src/core/api-client/base-api.service";
 import {
   currentFee,
   FULL_HISTORY,
+  longHistory,
   NO_FEE_YET,
   ONLY_CURRENT,
+  pageOfFees,
   scheduledFee,
 } from "../../__fixtures__/platform-fees";
 import { paymentApiService } from "../../api/payment-api.service";
+import type { PlatformFeeDto } from "../../schemas/platform-fee.schemas";
 import { AdminPlatformFee } from "../AdminPlatformFee";
 
 // Only the API layer is replaced: the hooks, the cache and the screens are the real ones.
@@ -29,6 +32,13 @@ jest.mock("../../api/payment-api.service", () => ({
   },
 }));
 const api = jest.mocked(paymentApiService);
+
+/** The server: answers each request with the page of `history` that was asked for. */
+function serve(history: readonly PlatformFeeDto[]) {
+  api.listPlatformFees.mockImplementation((query) =>
+    Promise.resolve(pageOfFees(history, query)),
+  );
+}
 
 function renderPage() {
   const client = new QueryClient({
@@ -58,7 +68,7 @@ async function review(
 
 beforeEach(() => {
   jest.resetAllMocks();
-  api.listPlatformFees.mockResolvedValue(FULL_HISTORY);
+  serve(FULL_HISTORY);
 });
 
 describe("loading and failing", () => {
@@ -98,7 +108,7 @@ describe("loading and failing", () => {
 });
 
 describe("what the admin sees", () => {
-  it("shows the fee in force, the scheduled change, and a Static figure for fees collected", async () => {
+  it("shows the fee in force and the scheduled change, with no sample figure for fees collected", async () => {
     renderPage();
 
     expect(
@@ -109,10 +119,8 @@ describe("what the admin sees", () => {
       screen.getByText(/Fee change scheduled: \$60 from/),
     ).toBeInTheDocument();
     expect(screen.getByText(/· scheduled$/)).toBeInTheDocument();
-    const collected = screen
-      .getByText("Fees collected this month")
-      .closest("div")!;
-    expect(within(collected).getByText("Static")).toBeInTheDocument();
+    expect(screen.queryByText("Fees collected this month")).toBeNull();
+    expect(screen.queryByText("Static")).toBeNull();
   });
 
   it("lists every change newest first, with its status and who set it", async () => {
@@ -129,7 +137,159 @@ describe("what the admin sees", () => {
     // The admin who set the oldest row was deleted.
     expect(within(rows[3]).getByText("$0.00")).toBeInTheDocument();
     expect(within(rows[3]).getByText("—")).toBeInTheDocument();
-    expect(screen.getByText("4 changes")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–4 of 4")).toBeInTheDocument();
+  });
+
+  describe("paging the history", () => {
+    // 2 + 12 = 14 changes, newest first; five rows a page to start with.
+    const rowsOfTable = () =>
+      within(screen.getByRole("table")).getAllByRole("row").slice(1);
+
+    it("shows five changes at a time, with the total, and moves between pages", async () => {
+      const user = userEvent.setup();
+      serve(longHistory(12));
+      renderPage();
+      await screen.findByRole("table");
+
+      expect(rowsOfTable()).toHaveLength(5);
+      expect(screen.getByText("Showing 1–5 of 14")).toBeInTheDocument();
+      expect(within(rowsOfTable()[0]).getByText("$60.00")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+
+      await user.click(screen.getByRole("button", { name: "Next" }));
+      expect(screen.getByText("Showing 6–10 of 14")).toBeInTheDocument();
+      // Row 6 is the 4th replaced fee: $12.00 is the newest of them, so $9.00 is the 4th.
+      expect(within(rowsOfTable()[0]).getByText("$9.00")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Page 3" }));
+      expect(screen.getByText("Showing 11–14 of 14")).toBeInTheDocument();
+      expect(rowsOfTable()).toHaveLength(4);
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    });
+
+    it("changes how many rows a page holds and goes back to the first page", async () => {
+      const user = userEvent.setup();
+      serve(longHistory(12));
+      renderPage();
+      await screen.findByRole("table");
+      await user.click(screen.getByRole("button", { name: "Page 2" }));
+
+      await user.selectOptions(screen.getByLabelText("Rows per page"), "10");
+
+      expect(rowsOfTable()).toHaveLength(10);
+      expect(screen.getByText("Showing 1–10 of 14")).toBeInTheDocument();
+    });
+
+    it("keeps Cancel change working on the first page", async () => {
+      const user = userEvent.setup();
+      serve(longHistory(12));
+      renderPage();
+      await screen.findByRole("table");
+
+      await user.click(screen.getByRole("button", { name: /^Cancel change/ }));
+
+      expect(
+        within(screen.getByRole("dialog")).getByText(
+          "Cancel the scheduled change?",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("asks the server for each page, and for the size picked, instead of slicing in the browser", async () => {
+      const user = userEvent.setup();
+      serve(longHistory(12));
+      renderPage();
+      await screen.findByRole("table");
+      expect(api.listPlatformFees).toHaveBeenLastCalledWith({
+        page: 1,
+        pageSize: 5,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Page 3" }));
+      await waitFor(() =>
+        expect(api.listPlatformFees).toHaveBeenLastCalledWith({
+          page: 3,
+          pageSize: 5,
+        }),
+      );
+
+      await user.selectOptions(screen.getByLabelText("Rows per page"), "25");
+      await waitFor(() =>
+        expect(api.listPlatformFees).toHaveBeenLastCalledWith({
+          page: 1,
+          pageSize: 25,
+        }),
+      );
+    });
+
+    it("shows a skeleton for the table, never the previous page's rows, and keeps the summary", async () => {
+      const user = userEvent.setup();
+      serve(longHistory(12));
+      renderPage();
+      await screen.findByRole("table");
+      // Page 2 never answers.
+      api.listPlatformFees.mockReturnValue(new Promise(() => {}));
+
+      await user.click(screen.getByRole("button", { name: "Page 2" }));
+
+      expect(
+        await screen.findByRole("status", { name: "Loading the fee history" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("table")).toBeNull();
+      // The figures and the form do not go back to a skeleton.
+      expect(screen.getByText("Current fee")).toBeInTheDocument();
+      expect(screen.getByLabelText(/fee amount/i)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("status", { name: "Loading the platform fee" }),
+      ).toBeNull();
+    });
+
+    it("says a page failed, keeps the summary, and loads that page again on Try again", async () => {
+      const user = userEvent.setup();
+      serve(longHistory(12));
+      renderPage();
+      await screen.findByRole("table");
+      api.listPlatformFees.mockRejectedValueOnce(
+        new ApiError(503, "SERVICE_UNAVAILABLE", "Busy"),
+      );
+
+      await user.click(screen.getByRole("button", { name: "Page 2" }));
+
+      expect(
+        await screen.findByText("We couldn't load the fee history"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Current fee")).toBeInTheDocument();
+      serve(longHistory(12));
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("table")).toBeInTheDocument();
+      expect(screen.getByText("Showing 6–10 of 14")).toBeInTheDocument();
+    });
+
+    it("goes to the last page that exists when the page being shown is gone", async () => {
+      const user = userEvent.setup();
+      // 14 fees on screen (3 pages)...
+      serve(longHistory(12));
+      renderPage();
+      await screen.findByRole("table");
+      // ...then the server has only 10 (2 pages): page 3 comes back empty, with the new total.
+      serve(longHistory(8));
+
+      await user.click(screen.getByRole("button", { name: "Page 3" }));
+
+      // The screen steps back to the last page that exists instead of showing an empty table.
+      expect(await screen.findByText("Showing 6–10 of 10")).toBeInTheDocument();
+      expect(screen.getAllByRole("row")).toHaveLength(6);
+    });
+
+    it("shows no pager when no fee has been set", async () => {
+      serve(NO_FEE_YET);
+      renderPage();
+
+      expect(await screen.findByText(/No fee has been set yet/)).toBeVisible();
+      expect(
+        screen.queryByRole("navigation", { name: "Pagination" }),
+      ).toBeNull();
+    });
   });
 
   it("offers Cancel change only on a scheduled row", async () => {
@@ -142,16 +302,16 @@ describe("what the admin sees", () => {
   });
 
   it("with no scheduled change shows no banner and 'No change scheduled'", async () => {
-    api.listPlatformFees.mockResolvedValue(ONLY_CURRENT);
+    serve(ONLY_CURRENT);
     renderPage();
 
     expect(await screen.findByText("No change scheduled")).toBeInTheDocument();
     expect(screen.queryByText(/Fee change scheduled/)).not.toBeInTheDocument();
-    expect(screen.getByText("1 change")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–1 of 1")).toBeInTheDocument();
   });
 
   it("tells the admin payments are blocked until the first fee is set", async () => {
-    api.listPlatformFees.mockResolvedValue(NO_FEE_YET);
+    serve(NO_FEE_YET);
     renderPage();
 
     expect(

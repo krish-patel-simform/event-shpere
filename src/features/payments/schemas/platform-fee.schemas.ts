@@ -61,13 +61,46 @@ export const currentPlatformFeeResponseSchema =
   currentPlatformFeeSchema.nullable();
 export type CurrentPlatformFeeDto = z.infer<typeof currentPlatformFeeSchema>;
 
-//* GET /api/admin/platform-fee: the fee in force and the whole history, newest first.
-export const platformFeeListSchema = z.object({
+//* GET /api/admin/platform-fee?page&pageSize: one page of the fee history, newest first. The
+// answer is `{ data: [fee rows of the page], meta }`; `meta` also carries the two fees the page's
+// summary needs whatever page is shown (the one in force, and the next scheduled change), so the
+// summary never has to read the whole history.
+
+/** The page sizes the history offers. */
+export const PLATFORM_FEE_PAGE_SIZES = [5, 10, 25] as const;
+
+export const platformFeeListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine(
+      (size) => PLATFORM_FEE_PAGE_SIZES.some((allowed) => allowed === size),
+      { message: "Page size must be 5, 10 or 25" },
+    )
+    .default(PLATFORM_FEE_PAGE_SIZES[0]),
+});
+export type PlatformFeeListQuery = z.infer<typeof platformFeeListQuerySchema>;
+
+/** The rows of the page. */
+export const platformFeeListResponseSchema = z.array(platformFeeSchema);
+
+export const platformFeeListMetaSchema = z.object({
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1),
+  /** Every fee row there is, not just this page. */
+  total: z.number().int().min(0),
   // Null before the first fee is set: until then, paying for a ticket is refused.
   current: platformFeeSchema.nullable(),
-  history: z.array(platformFeeSchema),
+  /** The scheduled change that starts first; null when none is scheduled. */
+  next: platformFeeSchema.nullable(),
 });
-export type PlatformFeeListDto = z.infer<typeof platformFeeListSchema>;
+export type PlatformFeeListMeta = z.infer<typeof platformFeeListMetaSchema>;
 
-export const platformFeeListResponseSchema = platformFeeListSchema;
+/** What the service answers and the client receives: the page's rows and their meta. */
+export type PlatformFeeListDto = {
+  items: PlatformFeeDto[];
+  meta: PlatformFeeListMeta;
+};
+
 export const createPlatformFeeResponseSchema = platformFeeSchema;

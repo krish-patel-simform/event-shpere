@@ -75,18 +75,18 @@ beforeEach(() => {
 });
 
 describe("ManageEvents (admin)", () => {
-  it("is the admin's page: its own heading, no Create event (only organizers create), Export CSV off and Static", async () => {
+  it("is the admin's page: its own heading, no Create event (only organizers create) and no Export CSV", async () => {
     renderWithClient(<ManageEvents />);
 
     expect(
       screen.getByRole("heading", { level: 1, name: "Manage events" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Create event" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
     await screen.findByRole("table");
   });
 
-  it("shows the count cards from the same counts as the tabs; registrations across events is Static", async () => {
+  it("shows the count cards from the same counts as the tabs, with no Registrations card", async () => {
     renderWithClient(<ManageEvents />);
 
     await waitFor(() => expect(kpi("Total events")).toHaveTextContent("103"));
@@ -94,8 +94,8 @@ describe("ManageEvents (admin)", () => {
     expect(kpi("Completed")).toHaveTextContent("31");
     expect(kpi("Drafts")).toHaveTextContent("14");
     expect(kpi("Cancelled")).toHaveTextContent("6");
-    expect(kpi("Registrations")).toHaveTextContent("—");
-    expect(kpi("Registrations")).toHaveTextContent("Static");
+    // "Registrations" is still a table column; it is just not a count card any more.
+    expect(() => kpi("Registrations")).toThrow('no card "Registrations"');
     // One counts request feeds both the cards and the tabs.
     expect(api.countMine).toHaveBeenCalledTimes(1);
   });
@@ -137,14 +137,15 @@ describe("ManageEvents (admin)", () => {
     );
   });
 
-  it("asks the server for the search and the sort; organizer, format and date are switched off and Static", async () => {
+  it("asks the server for the search and the sort; no switched-off filters are shown", async () => {
     const user = userEvent.setup();
     renderWithClient(<ManageEvents />);
     await screen.findByRole("table");
 
     for (const name of ["Organizer", "Format", "Date"]) {
-      expect(screen.getByRole("combobox", { name })).toBeDisabled();
+      expect(screen.queryByRole("combobox", { name })).toBeNull();
     }
+    expect(screen.queryByText("Static")).toBeNull();
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Sort" }),
       "latest",

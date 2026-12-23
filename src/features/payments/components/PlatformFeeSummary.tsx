@@ -1,25 +1,21 @@
-import { Alert, Kpi, SourceBadge } from "@/src/core/ui";
+import { Alert, Kpi } from "@/src/core/ui";
 import type { PlatformFeeDto } from "../schemas/platform-fee.schemas";
-import {
-  findNextChange,
-  formatFeeDay,
-  formatFeeStart,
-} from "../utils/platform-fee-display";
+import { formatFeeDay, formatFeeStart } from "../utils/platform-fee-display";
 import { formatMoney } from "../utils/platform-fee-money";
 
 /**
- * The banner and the three figures at the top: the fee in force, the next change, and what the fee
- * earned. Everything but the last figure is worked out from the history the API answers.
+ * The banner and the two figures at the top: the fee in force and the next change. The API says
+ * both (they come with every page of the history). What the fee earned lives on the Platform
+ * revenue pages.
  */
 export function PlatformFeeSummary({
   current,
-  history,
+  next,
 }: {
   current: PlatformFeeDto | null;
-  history: readonly PlatformFeeDto[];
+  /** The scheduled change that starts first (the server says which), or null. */
+  next: PlatformFeeDto | null;
 }) {
-  const next = findNextChange(history);
-
   return (
     <div className="space-y-4">
       {current === null ? (
@@ -60,13 +56,6 @@ export function PlatformFeeSummary({
               ? `from ${formatFeeStart(next.effectiveFrom)} · scheduled`
               : "No change scheduled"
           }
-        />
-        {/* No API behind this figure yet (it needs the payments report), so it stays as sample data. */}
-        <Kpi
-          label="Fees collected this month"
-          value="$6,400"
-          note="from 128 paid tickets · before Stripe's fee"
-          badge={<SourceBadge source="static" />}
         />
       </div>
     </div>

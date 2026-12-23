@@ -23,22 +23,6 @@ describe("the sample data adds up", () => {
     expect(sampleDays.some((day) => day.amountCents < 0)).toBe(true);
   });
 
-  it("lists the event table so it adds up to the overview's sales and refunds", () => {
-    const sales = sampleOverview.events.reduce(
-      (sum, e) => sum + e.salesCents,
-      0,
-    );
-    const refunded = sampleOverview.events.reduce(
-      (sum, e) => sum + e.refundedCents,
-      0,
-    );
-    expect(sales).toBe(sampleOverview.summary.salesCents);
-    expect(refunded).toBe(sampleOverview.summary.refundedCents);
-    for (const event of sampleOverview.events) {
-      expect(event.netCents).toBe(event.salesCents - event.refundedCents);
-    }
-  });
-
   it("has 13 payouts, newest first, with one in transit and one failed", () => {
     expect(samplePayouts).toHaveLength(13);
     const times = samplePayouts.map((p) => new Date(p.sentAt).getTime());

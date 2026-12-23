@@ -1,3 +1,4 @@
+import type { EarningsEventsQuery } from "../schemas/earnings-events.schemas";
 import type { OverviewPeriod } from "../schemas/earnings-overview.schemas";
 import type { EarningsTransactionsQuery } from "../schemas/earnings-transactions.schemas";
 import type {
@@ -11,6 +12,11 @@ export const earningsQueryKeys = {
   /** The period is in the key: a new period is a new read. */
   overview: (period: OverviewPeriod) =>
     ["earnings", "overview", period] as const,
+  /** Every "Earnings by event" page of every search and period (to read them all again). */
+  events: ["earnings", "events"] as const,
+  /** The whole query is in the key: a new period, search, page or page size is a new read. */
+  eventsPage: (query: EarningsEventsQuery) =>
+    ["earnings", "events", query] as const,
   /** The balance does not depend on a period. */
   balance: ["earnings", "balance"] as const,
   /** The whole query is in the key: a new filter or page is a new read. */

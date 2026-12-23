@@ -13,6 +13,12 @@ import {
 } from "../../../core/stripe/payout-schedule.schemas";
 import type { EarningsBalanceDto } from "../schemas/earnings-balance.schemas";
 import type {
+  EarningsEventsMeta,
+  EarningsEventsQuery,
+  EventEarningsDto,
+  EventEarningsTotalsDto,
+} from "../schemas/earnings-events.schemas";
+import type {
   EarningsOverviewDto,
   EarningsOverviewQuery,
 } from "../schemas/earnings-overview.schemas";
@@ -52,8 +58,8 @@ export function createEarningsService({
   now = () => new Date(),
 }: EarningsServiceDeps) {
   /**
-   * What the signed-in organizer sold and refunded in a period, per day and per event, from OUR
-   * payments and refunds. The organizer is found from the session, never from the request, so the
+   * What the signed-in organizer sold and refunded in a period, in total and per day, from OUR
+   * payments and refunds (the per-event table is `listEventEarnings`). The organizer is found from the session, never from the request, so the
    * caller can only ever read their own money. A user who has the permission but no organizer
    * profile gets 403, the same as having no permission.
    *
@@ -71,17 +77,14 @@ export function createEarningsService({
     const moment = now();
     const from = periodStart(query.period, moment);
 
-    const [salesByDay, salesByEvent, refunds] = await Promise.all([
+    const [salesByDay, refunds] = await Promise.all([
       repository.listSalesByDay(organizerId, from, null),
-      repository.listSalesByEvent(organizerId, from, null),
       repository.listRefunds(organizerId, from, null),
     ]);
 
-    // Each refund: its India day, its event, and only the price part.
+    // Each refund: its India day and only the price part.
     const refundParts = refunds.map((refund) => ({
       day: indiaDay(refund.refundedAt),
-      eventId: refund.eventId,
-      eventTitle: refund.eventTitle,
       price: splitRefund(refund.amount, refund.itemAmount, refund.feeAmount)
         .priceRefunded,
     }));
@@ -108,35 +111,6 @@ export function createEarningsService({
       dayMap.set(part.day, day);
     }
 
-    // Per event: what was sold, what was refunded, and the net. An event with only refunds in the
-    // period (sold earlier) still gets a row, so the table adds up to the summary.
-    const eventMap = new Map<string, EarningsOverviewDto["events"][number]>();
-    for (const row of salesByEvent) {
-      eventMap.set(row.eventId, {
-        id: row.eventId,
-        title: row.title,
-        tickets: row.tickets,
-        seats: row.seats,
-        salesCents: row.salesCents,
-        refundedCents: 0,
-        netCents: row.salesCents,
-      });
-    }
-    for (const part of refundParts) {
-      const event = eventMap.get(part.eventId) ?? {
-        id: part.eventId,
-        title: part.eventTitle,
-        tickets: 0,
-        seats: 0,
-        salesCents: 0,
-        refundedCents: 0,
-        netCents: 0,
-      };
-      event.refundedCents += part.price;
-      event.netCents -= part.price;
-      eventMap.set(part.eventId, event);
-    }
-
     const salesCents = salesByDay.reduce((sum, d) => sum + d.salesCents, 0);
     const paymentCount = salesByDay.reduce((sum, d) => sum + d.count, 0);
     const refundedCents = refundParts.reduce((sum, p) => sum + p.price, 0);
@@ -153,9 +127,96 @@ export function createEarningsService({
         from ? indiaDay(from) : null,
         indiaDay(moment),
       ),
-      events: [...eventMap.values()].sort(
-        (a, b) => b.netCents - a.netCents || a.title.localeCompare(b.title),
-      ),
+    };
+  }
+
+  /**
+   * One page of "Earnings by event" for a period, from OUR payments and refunds, with the totals of
+   * every event that matches the search. The organizer is found from the session, never from the
+   * request; a user who has the permission but no organizer profile gets 403.
+   *
+   * What each event earned: what was sold, what was refunded (the price part only, `splitRefund`)
+   * and the net. An event with only refunds in the period (sold earlier) still gets a row, so the
+   * table adds up to the overview's summary. The search narrows both database reads by title.
+   *
+   * The page is cut here, after the two reads are merged, and not in SQL: the net (and so the order)
+   * depends on both reads, and the rule that splits a refund into price and fee lives in code, once
+   * for the whole app, not repeated in a query. The total and the totals row need every matching
+   * event anyway. A page past the end is simply empty.
+   */
+  async function listEventEarnings(
+    actor: Actor,
+    query: EarningsEventsQuery,
+  ): Promise<{ items: EventEarningsDto[]; meta: EarningsEventsMeta }> {
+    const organizerId = await repository.findOrganizerId(actor.id);
+    if (!organizerId) throw new ForbiddenError();
+
+    const from = periodStart(query.period, now());
+    const search = query.search || undefined;
+
+    const [salesByEvent, refunds] = await Promise.all([
+      repository.listSalesByEvent(organizerId, from, null, search),
+      repository.listRefunds(organizerId, from, null, search),
+    ]);
+
+    const eventMap = new Map<string, EventEarningsDto>();
+    for (const row of salesByEvent) {
+      eventMap.set(row.eventId, {
+        id: row.eventId,
+        title: row.title,
+        tickets: row.tickets,
+        seats: row.seats,
+        salesCents: row.salesCents,
+        refundedCents: 0,
+        netCents: row.salesCents,
+      });
+    }
+    for (const refund of refunds) {
+      const price = splitRefund(
+        refund.amount,
+        refund.itemAmount,
+        refund.feeAmount,
+      ).priceRefunded;
+      const event = eventMap.get(refund.eventId) ?? {
+        id: refund.eventId,
+        title: refund.eventTitle,
+        tickets: 0,
+        seats: 0,
+        salesCents: 0,
+        refundedCents: 0,
+        netCents: 0,
+      };
+      event.refundedCents += price;
+      event.netCents -= price;
+      eventMap.set(refund.eventId, event);
+    }
+
+    const events = [...eventMap.values()].sort(
+      (a, b) =>
+        b.netCents - a.netCents ||
+        a.title.localeCompare(b.title) ||
+        a.id.localeCompare(b.id),
+    );
+    const totals = events.reduce<EventEarningsTotalsDto>(
+      (sum, event) => ({
+        tickets: sum.tickets + event.tickets,
+        seats: sum.seats + event.seats,
+        salesCents: sum.salesCents + event.salesCents,
+        refundedCents: sum.refundedCents + event.refundedCents,
+        netCents: sum.netCents + event.netCents,
+      }),
+      { tickets: 0, seats: 0, salesCents: 0, refundedCents: 0, netCents: 0 },
+    );
+
+    const start = (query.page - 1) * query.pageSize;
+    return {
+      items: events.slice(start, start + query.pageSize),
+      meta: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total: events.length,
+        totals,
+      },
     };
   }
 
@@ -323,7 +384,7 @@ export function createEarningsService({
     };
   }
 
-  return { getOverview, getBalance, updatePayoutSchedule };
+  return { getOverview, listEventEarnings, getBalance, updatePayoutSchedule };
 }
 
 export type EarningsService = ReturnType<typeof createEarningsService>;

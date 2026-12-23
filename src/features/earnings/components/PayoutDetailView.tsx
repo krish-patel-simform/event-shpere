@@ -1,6 +1,6 @@
 "use client";
 
-import { FileDown, Landmark } from "lucide-react";
+import { Landmark } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
@@ -224,14 +224,6 @@ function PayoutDetailBody({
             Sent {formatLongDay(payout.sentAt)} · {payout.bankLabel}
           </p>
         </div>
-        <Button
-          variant="secondary"
-          disabled
-          title="Needs the export API (not built yet)"
-        >
-          <FileDown aria-hidden="true" className="size-4" />
-          Export transactions
-        </Button>
       </div>
 
       {payout.status === "failed" && (
