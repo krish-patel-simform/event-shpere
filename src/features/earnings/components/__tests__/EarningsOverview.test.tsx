@@ -1,8 +1,10 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
+import { renderWithClient as render } from "../../__fixtures__/render";
+import { earningsApiService } from "../../api/earnings-api.service";
 import {
   overviewFor,
   SAMPLE_NOW,
@@ -17,6 +19,62 @@ jest.mock("@/src/core/charts/EChart", () => ({
     <div role="img" aria-label={ariaLabel} />
   ),
 }));
+
+// The "Earnings by event" card reads its own page from the server.
+jest.mock("../../api/earnings-api.service", () => ({
+  earningsApiService: { listEventEarnings: jest.fn() },
+}));
+const api = jest.mocked(earningsApiService);
+
+/** What the API answers for the sample figures of the old design: three events, with the Total. */
+const SAMPLE_EVENT_PAGE = {
+  items: [
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "DevFest Gujarat 2027",
+      tickets: 25,
+      seats: 14,
+      salesCents: 4_448_600,
+      refundedCents: 320_000,
+      netCents: 4_128_600,
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      title: "Ahmedabad Web Summit 2026",
+      tickets: 12,
+      seats: 0,
+      salesCents: 958_800,
+      refundedCents: 0,
+      netCents: 958_800,
+    },
+    {
+      id: "33333333-3333-4333-8333-333333333333",
+      title: "Surat Dev Meetup #14",
+      tickets: 10,
+      seats: 0,
+      salesCents: 299_000,
+      refundedCents: 20_000,
+      netCents: 279_000,
+    },
+  ],
+  meta: {
+    page: 1,
+    pageSize: 10,
+    total: 3,
+    totals: {
+      tickets: 47,
+      seats: 14,
+      salesCents: 5_706_400,
+      refundedCents: 340_000,
+      netCents: 5_366_400,
+    },
+  },
+};
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  api.listEventEarnings.mockResolvedValue(SAMPLE_EVENT_PAGE);
+});
 
 type Props = ComponentProps<typeof EarningsOverviewView>;
 
@@ -43,7 +101,7 @@ function setup(
 }
 
 describe("EarningsOverviewView: the normal overview", () => {
-  it("has the title, the tabs without counts, and actions switched off for now", () => {
+  it("has the title, the tabs without counts, the dashboard button and no CSV export", () => {
     setup();
 
     expect(
@@ -68,10 +126,11 @@ describe("EarningsOverviewView: the normal overview", () => {
     expect(screen.getByRole("link", { name: /Payouts/ })).toHaveTextContent(
       /^Payouts$/,
     );
-    expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+    // The dashboard button is live (the same API as the Payout account page).
     expect(
       screen.getByRole("button", { name: "Open Stripe dashboard" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
   });
 
   it("says payouts are on, with the schedule and the bank", () => {
@@ -140,18 +199,35 @@ describe("EarningsOverviewView: the normal overview", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows earnings per event, without the platform fee", () => {
+  // The table is its own paged read (EarningsByEventTable.test.tsx tests it in depth).
+  it("shows earnings per event, read from the server for the chosen period, without the platform fee", async () => {
     setup();
     const card = screen.getByRole("region", { name: "Earnings by event" });
     expect(
       within(card).getByText(/what you receive, without the platform fee/),
     ).toBeInTheDocument();
-    expect(within(card).getByText("DevFest Gujarat 2027")).toBeInTheDocument();
+    expect(
+      await within(card).findByText("DevFest Gujarat 2027"),
+    ).toBeInTheDocument();
     expect(within(card).getByText("−$3,200")).toBeInTheDocument();
     const total = within(card).getByText("Total").closest("tr")!;
     expect(within(total).getByText("47")).toBeInTheDocument();
-    expect(within(total).getByText("14")).toBeInTheDocument();
     expect(within(total).getByText("$53,664")).toBeInTheDocument();
+    expect(api.listEventEarnings).toHaveBeenCalledWith({
+      period: "30_days",
+      search: undefined,
+      page: 1,
+      pageSize: 10,
+    });
+  });
+
+  it("asks for the table of the period the view shows", async () => {
+    setup("normal", { period: "90_days" });
+
+    await screen.findByText("DevFest Gujarat 2027");
+    expect(api.listEventEarnings).toHaveBeenCalledWith(
+      expect.objectContaining({ period: "90_days" }),
+    );
   });
 
   it("lists the latest payouts, each linking to its payments", () => {

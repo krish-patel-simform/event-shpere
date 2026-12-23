@@ -1,7 +1,6 @@
 import type {
   EarningsDay,
   EarningsOverview,
-  EventEarnings,
   PayoutDetail,
   PayoutLine,
   PayoutRow,
@@ -457,36 +456,6 @@ export const sampleDays: readonly EarningsDay[] = DAYS.map(
   ([date, count, amount]) => ({ date, count, amountCents: dollars(amount) }),
 );
 
-export const sampleEventEarnings: readonly EventEarnings[] = [
-  {
-    id: "evt-devfest",
-    title: "DevFest Gujarat 2027",
-    tickets: 25,
-    seats: 14,
-    salesCents: dollars(44486),
-    refundedCents: dollars(3200),
-    netCents: dollars(41286),
-  },
-  {
-    id: "evt-ahmedabad",
-    title: "Ahmedabad Web Summit 2026",
-    tickets: 12,
-    seats: 0,
-    salesCents: dollars(9588),
-    refundedCents: 0,
-    netCents: dollars(9588),
-  },
-  {
-    id: "evt-surat",
-    title: "Surat Dev Meetup #14",
-    tickets: 10,
-    seats: 0,
-    salesCents: dollars(2990),
-    refundedCents: dollars(200),
-    netCents: dollars(2790),
-  },
-];
-
 /** The normal case: weekly payouts on, money in all three places, one failed payout in the list. */
 export const sampleOverview: EarningsOverview = {
   account: {
@@ -513,7 +482,6 @@ export const sampleOverview: EarningsOverview = {
     payoutCount: 3,
   },
   days: sampleDays,
-  events: sampleEventEarnings,
   recentPayouts: samplePayouts.slice(0, 4),
   failedPayout: null,
 };
@@ -555,7 +523,6 @@ export function overviewFor(scenario: OverviewScenario): EarningsOverview {
           payoutCount: 0,
         },
         days: [],
-        events: [],
         recentPayouts: [],
       };
     case "restricted":
@@ -619,7 +586,6 @@ export function overviewFor(scenario: OverviewScenario): EarningsOverview {
           payoutCount: 0,
         },
         days: [],
-        events: [],
       };
     case "stale":
       return {

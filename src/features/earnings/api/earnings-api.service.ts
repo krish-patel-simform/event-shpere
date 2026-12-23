@@ -22,6 +22,13 @@ import {
   type EarningsTransactionsQuery,
 } from "../schemas/earnings-transactions.schemas";
 import {
+  earningsEventsMetaSchema,
+  earningsEventsResponseSchema,
+  type EarningsEventsMeta,
+  type EarningsEventsQuery,
+  type EventEarningsDto,
+} from "../schemas/earnings-events.schemas";
+import {
   earningsOverviewResponseSchema,
   type EarningsOverviewDto,
   type EarningsOverviewQuery,
@@ -40,17 +47,42 @@ import {
 } from "../schemas/earnings-payouts.schemas";
 
 const OVERVIEW_URL = "/organizer/earnings/overview";
+const EVENTS_URL = "/organizer/earnings/events";
 const BALANCE_URL = "/organizer/earnings/balance";
 const PAYOUT_SCHEDULE_URL = "/organizer/earnings/payout-schedule";
 const PAYOUTS_URL = "/organizer/earnings/payouts";
 const TRANSACTIONS_URL = "/organizer/earnings/transactions";
 
 export const earningsApiService = {
-  /** Sales, refunds, earnings per day and per event for a period, from our records. */
+  /** Sales, refunds and earnings per day for a period, from our records. */
   getOverview(query: EarningsOverviewQuery): Promise<EarningsOverviewDto> {
     return apiRequest(
       { method: "GET", url: OVERVIEW_URL, params: { period: query.period } },
       earningsOverviewResponseSchema,
+    );
+  },
+
+  /**
+   * One page of "Earnings by event" for a period, searched by title, from our records. `meta.total`
+   * counts every matching event and `meta.totals` is the Total row over all of them. Only what is
+   * set goes into the URL (an empty search is left out).
+   */
+  listEventEarnings(
+    query: EarningsEventsQuery,
+  ): Promise<{ items: EventEarningsDto[]; meta: EarningsEventsMeta }> {
+    return apiRequestPage(
+      {
+        method: "GET",
+        url: EVENTS_URL,
+        params: {
+          period: query.period,
+          search: query.search || undefined,
+          page: query.page,
+          pageSize: query.pageSize,
+        },
+      },
+      earningsEventsResponseSchema,
+      earningsEventsMetaSchema,
     );
   },
 

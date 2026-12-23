@@ -22,7 +22,6 @@ const overview: EarningsOverviewDto = {
     refundCount: 0,
   },
   days: [],
-  events: [],
 };
 
 beforeEach(() => jest.clearAllMocks());

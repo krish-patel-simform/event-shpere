@@ -22,6 +22,18 @@ export {
   type PayoutRowDto,
 } from "./schemas/earnings-payouts.schemas";
 export {
+  earningsEventsMetaSchema,
+  earningsEventsQuerySchema,
+  earningsEventsResponseSchema,
+  eventEarningsSchema,
+  eventEarningsTotalsSchema,
+  EVENT_EARNINGS_PAGE_SIZES,
+  type EarningsEventsMeta,
+  type EarningsEventsQuery,
+  type EventEarningsDto,
+  type EventEarningsTotalsDto,
+} from "./schemas/earnings-events.schemas";
+export {
   earningsOverviewQuerySchema,
   earningsOverviewResponseSchema,
   isOverviewPeriod,

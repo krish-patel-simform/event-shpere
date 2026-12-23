@@ -86,16 +86,6 @@ export type EarningsDay = {
   amountCents: number;
 };
 
-export type EventEarnings = {
-  id: string;
-  title: string;
-  tickets: number;
-  seats: number;
-  salesCents: number;
-  refundedCents: number;
-  netCents: number;
-};
-
 export type EarningsOverview = {
   account: {
     state: PayoutAccountState;
@@ -126,7 +116,6 @@ export type EarningsOverview = {
     payoutCount: number;
   };
   days: readonly EarningsDay[];
-  events: readonly EventEarnings[];
   recentPayouts: readonly PayoutRow[];
   /** The latest payout that failed and whose money has not gone out again: the banner names it. */
   failedPayout: PayoutRow | null;
