@@ -303,6 +303,44 @@ describe("the profile photo, by who is signed in", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not offer 'Upload photo' to a speaker while their photo is still loading", () => {
+    render(
+      <ProfileSettings
+        photo={{
+          kind: "speaker",
+          url: null,
+          isLoading: true,
+          upload: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Loading photo…" }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Upload photo" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("tells a speaker whose photo could not be loaded, and offers 'Replace photo'", () => {
+    render(
+      <ProfileSettings
+        photo={{
+          kind: "speaker",
+          url: null,
+          isError: true,
+          upload: async () => undefined,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText(/couldn't load your current photo/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace photo" })).toBeEnabled();
+  });
+
   it("sends a speaker's chosen file to the speaker photo upload", async () => {
     const upload = jest.fn().mockResolvedValue(undefined);
     render(<ProfileSettings photo={{ kind: "speaker", url: null, upload }} />);

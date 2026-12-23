@@ -74,6 +74,34 @@ describe("AvatarControls: what is shown", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("waits while the photo is still being read: no upload, no guess about 'Upload' or 'Replace'", () => {
+    renderControls({ photoState: "loading" });
+
+    expect(
+      screen.getByRole("button", { name: "Loading photo…" }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Upload photo" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says so, and uses the safe wording 'Replace photo', when the photo could not be read", () => {
+    renderControls({ photoState: "error", onRemove: undefined });
+
+    expect(
+      screen.getByText(/couldn't load your current photo/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace photo" })).toBeEnabled();
+  });
+
+  it("shows no such note when the photo was read", () => {
+    renderControls({ hasPhoto: true });
+
+    expect(
+      screen.queryByText(/couldn't load your current photo/i),
+    ).not.toBeInTheDocument();
+  });
+
   it("adds the note after the rules when there is one", () => {
     renderControls({ note: "This is also your public speaker photo." });
 

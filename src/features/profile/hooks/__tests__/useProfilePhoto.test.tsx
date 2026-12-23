@@ -142,11 +142,31 @@ describe("useProfilePhoto: a speaker", () => {
   it("shows initials (no url) while the speaker profile loads", () => {
     speakerProfile.mockReturnValue({
       data: undefined,
+      isLoading: true,
     } as unknown as ReturnType<typeof useGetOwnSpeakerProfile>);
 
     expect(setup().result.current).toMatchObject({
       kind: "speaker",
       url: null,
+      isLoading: true,
+    });
+  });
+
+  it("says when the photo is not known: loading, failed, and neither once it is read", () => {
+    speakerProfile.mockReturnValue({
+      data: undefined,
+      isError: true,
+    } as unknown as ReturnType<typeof useGetOwnSpeakerProfile>);
+    expect(setup().result.current).toMatchObject({ isError: true });
+
+    speakerProfile.mockReturnValue({
+      data: { photo: { url: SPEAKER_PHOTO } },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useGetOwnSpeakerProfile>);
+    expect(setup().result.current).toMatchObject({
+      isLoading: false,
+      isError: false,
     });
   });
 

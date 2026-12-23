@@ -109,6 +109,15 @@ export function ProfileDetailsCard({
             {photo.kind !== "none" && (
               <AvatarControls
                 hasPhoto={photo.url !== null}
+                photoState={
+                  photo.kind === "speaker"
+                    ? photo.isLoading
+                      ? "loading"
+                      : photo.isError
+                        ? "error"
+                        : undefined
+                    : undefined
+                }
                 canEdit={canEdit}
                 onUpload={photo.upload}
                 // A speaker's photo has no "remove": it is replaced.

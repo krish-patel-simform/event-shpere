@@ -44,8 +44,11 @@ export function useProfilePhoto(
   if (hasSpeakerPhoto) {
     return {
       kind: "speaker",
-      // While it loads, or when the CMS cannot be reached, the initials are shown.
+      // While it loads, or when the CMS cannot be reached, the initials are shown, and the flags
+      // tell the controls that "no url" does not mean "no photo".
       url: speakerProfile.data?.photo?.url ?? null,
+      isLoading: speakerProfile.isLoading,
+      isError: speakerProfile.isError,
       upload: (file) => uploadSpeakerPhoto.mutateAsync(file),
     };
   }

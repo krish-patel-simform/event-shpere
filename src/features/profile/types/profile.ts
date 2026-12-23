@@ -13,7 +13,9 @@ export type ProfileDetails = ProfileDto;
  * - `speaker`: a speaker's public photo (the speaker profile, stored in the CMS): upload and
  *   replace, there is no remove.
  * - `none`: organizers and admins have no photo: initials, and nothing to change.
- * `url` is null while there is no photo (or the speaker's profile has not loaded yet).
+ * `url` is null while there is no photo (or the speaker's profile has not loaded yet). For a
+ * speaker the photo comes from a separate request, so `isLoading` and `isError` say when null
+ * means "not known" and not "no photo".
  */
 export type ProfilePhoto =
   | { kind: "none" }
@@ -26,5 +28,9 @@ export type ProfilePhoto =
   | {
       kind: "speaker";
       url: string | null;
+      /** The speaker profile is still loading: whether there is a photo is not known yet. */
+      isLoading?: boolean;
+      /** The speaker profile could not be loaded: whether there is a photo is not known. */
+      isError?: boolean;
       upload: (file: File) => Promise<unknown>;
     };

@@ -20,8 +20,14 @@ export function AvatarControls({
   onUpload,
   onRemove,
   note,
+  photoState,
 }: {
   hasPhoto: boolean;
+  /**
+   * Set when `hasPhoto` cannot be trusted because the photo has not been read: "loading" (wait,
+   * the buttons are off) or "error" (it could not be read: the wording is the safe "Replace").
+   */
+  photoState?: "loading" | "error";
   canEdit: boolean;
   /** Sends the photo. If it throws, the controls say why (see avatarErrorMessage). */
   onUpload: (file: File) => Promise<unknown>;
@@ -89,13 +95,15 @@ export function AvatarControls({
           variant="secondary"
           onClick={() => input.current?.click()}
           isPending={busy === "upload"}
-          disabled={busy !== null}
+          disabled={busy !== null || photoState === "loading"}
         >
           {busy === "upload"
             ? "Uploading…"
-            : hasPhoto
-              ? "Replace photo"
-              : "Upload photo"}
+            : photoState === "loading"
+              ? "Loading photo…"
+              : hasPhoto || photoState === "error"
+                ? "Replace photo"
+                : "Upload photo"}
         </Button>
         {hasPhoto && onRemove && (
           <Button
@@ -111,6 +119,12 @@ export function AvatarControls({
           {note ? `${HINT} ${note}` : HINT}
         </span>
       </div>
+      {photoState === "error" && (
+        <Alert tone="info">
+          We couldn&apos;t load your current photo. You can still upload a new
+          one.
+        </Alert>
+      )}
       {outcome && (
         <Alert
           tone={outcome.tone}
