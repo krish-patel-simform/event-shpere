@@ -148,6 +148,18 @@ body {
   background-color: var(--skeleton);
 }
 
+/*
+ * Scrollbars: a thin bar in the theme's colours instead of the browser's wide grey one, for every
+ * scrollable box (side menu, dropdown lists, tables, the page). The thumb uses --field (the
+ * input-border colour, >= 3:1 against the surfaces in both themes) and the track is see-through,
+ * so it follows the light and dark switch. It is still shown, so nobody misses that a list
+ * continues below. `scrollbar-width` is not inherited, which is why this targets every element.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--field) transparent;
+}
+
 /* One visible focus style for every interactive element (keyboard users). */
 :focus-visible {
   outline: 2px solid var(--link);
