@@ -192,7 +192,10 @@ export function createEarningsService({
     }
 
     const events = [...eventMap.values()].sort(
-      (a, b) => b.netCents - a.netCents || a.title.localeCompare(b.title),
+      (a, b) =>
+        b.netCents - a.netCents ||
+        a.title.localeCompare(b.title) ||
+        a.id.localeCompare(b.id),
     );
     const totals = events.reduce<EventEarningsTotalsDto>(
       (sum, event) => ({

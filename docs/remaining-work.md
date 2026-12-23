@@ -106,8 +106,8 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 
 - [x] **Attendees tab** `/organizer/events/[eventId]/attendees`: wired to the API (slice 4,
       `EventAttendeeList`, route 5), with search, filters, the day picker and Refresh.
-      Still open: **Export CSV** is a disabled Static button, and the page's comment in
-      `attendees/page.tsx` still says "sample data" (fix it with the CSV work).
+      Export CSV was dropped (not a requirement; the disabled button is removed). Still open:
+      the page's comment in `attendees/page.tsx` still says "sample data".
 - [ ] **Quick actions** on the event overview (send notification, manage polls, view analytics) are
       switched off (`EventContentCards.tsx`). They come with NOTIF-6, ORG-3, ORG-4 and DASH.
 - [x] **Speaker "My sessions"** `/speaker/sessions` and its detail page are wired to real data
@@ -398,8 +398,9 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
   - The cardholder name is not shown.
 - [ ] **Platform fee page `/admin/platform-fee` (REG-8): try it by hand against Neon** (set a
       fee, schedule one, cancel it, schedule at the same time twice for the 409). The repository
-      SQL has never run against Postgres. "Fees collected this month" on it is a Static figure
-      until the payments report exists.
+      SQL has never run against Postgres, and the history is now paged on the server
+      (`listFeesPage`, `findNextScheduledFee`): try the 5/10/25 page sizes too. The static
+      "Fees collected this month" figure was removed (the Platform revenue pages show it).
 
 ### Personal agenda (AGD-1, 2, 3, 5)
 
