@@ -47,6 +47,18 @@ describe("useUpdateMyProfile", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: authQueryKeys.me });
   });
 
+  it("is done as soon as the save is: it does not wait for the signed-in user to be read again", async () => {
+    update.mockResolvedValue(SAVED);
+    const { result, invalidate } = setup();
+    // The refetch of /me never finishes.
+    invalidate.mockReturnValue(new Promise(() => {}));
+
+    await act(() => result.current.mutateAsync({ firstName: "Anaya" }));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: authQueryKeys.me });
+  });
+
   describe("a speaker has ONE name: the speaker pages read it again when it changes here", () => {
     const outOfDate = (client: QueryClient, key: readonly unknown[]) =>
       client.getQueryState(key)?.isInvalidated;

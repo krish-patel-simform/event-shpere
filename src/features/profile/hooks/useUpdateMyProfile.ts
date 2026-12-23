@@ -28,7 +28,8 @@ export function useUpdateMyProfile() {
       if (body.firstName !== undefined || body.lastName !== undefined) {
         void invalidateSpeakerPages(queryClient);
       }
-      return queryClient.invalidateQueries({ queryKey: authQueryKeys.me });
+      // Not returned: the save is done, so the form must not wait for the /me refetch too.
+      void queryClient.invalidateQueries({ queryKey: authQueryKeys.me });
     },
   });
 }

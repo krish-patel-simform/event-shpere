@@ -14,7 +14,9 @@ import type { ProfileDto } from "../schemas/profile.schemas";
 
 /**
  * After the photo changed: the profile page shows the new one at once (no new request), and the
- * signed-in user (GET /api/auth/me) is read again so the top bar shows it too.
+ * signed-in user (GET /api/auth/me) is read again, in the background, so the top bar shows it too.
+ * That refetch is not waited for: the upload is done, so the button must not keep saying
+ * "Uploading…" until a second request has finished.
  */
 function photoChanged(
   queryClient: QueryClient,
@@ -23,7 +25,7 @@ function photoChanged(
   queryClient.setQueryData<ProfileDto>(profileQueryKeys.me, (profile) =>
     profile ? { ...profile, avatarUrl } : profile,
   );
-  return queryClient.invalidateQueries({ queryKey: authQueryKeys.me });
+  void queryClient.invalidateQueries({ queryKey: authQueryKeys.me });
 }
 
 /**

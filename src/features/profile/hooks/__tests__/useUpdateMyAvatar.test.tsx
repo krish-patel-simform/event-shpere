@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { authQueryKeys } from "@/src/features/auth";
@@ -63,6 +63,18 @@ describe("useReplaceMyAvatar", () => {
 
     await act(() => result.current.mutateAsync(file));
 
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: authQueryKeys.me });
+  });
+
+  it("is done as soon as the upload is: it does not wait for the signed-in user to be read again", async () => {
+    api.replaceMyAvatar.mockResolvedValue({ avatarUrl: PHOTO });
+    const { result, invalidate } = setup(useReplaceMyAvatar);
+    // The refetch of /me never finishes.
+    invalidate.mockReturnValue(new Promise(() => {}));
+
+    await act(() => result.current.mutateAsync(file));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: authQueryKeys.me });
   });
 
