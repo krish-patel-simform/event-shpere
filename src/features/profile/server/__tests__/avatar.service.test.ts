@@ -160,7 +160,7 @@ describe("avatarService.replaceMyAvatar", () => {
       ]);
     });
 
-    it("leaves the person with the old photo when the upload fails (nothing is deleted)", async () => {
+    it("leaves the person with the old photo when the upload fails (only the new id is cleaned up)", async () => {
       const t = setup({
         replaced: { previous: OLD_PUBLIC_ID },
         upload: async () => {
@@ -172,7 +172,9 @@ describe("avatarService.replaceMyAvatar", () => {
         t.service.replaceMyAvatar(userId, { body: bodyOf([1]) }),
       ).rejects.toBeInstanceOf(ServiceUnavailableError);
       expect(t.replaceAvatarPublicId).not.toHaveBeenCalled();
-      expect(t.destroy).not.toHaveBeenCalled();
+      expect(t.destroy).toHaveBeenCalledTimes(1);
+      expect(t.destroy).toHaveBeenCalledWith(NEW_PUBLIC_ID);
+      expect(t.destroy).not.toHaveBeenCalledWith(OLD_PUBLIC_ID);
     });
 
     it("answers fine when the old photo cannot be deleted (it is only logged)", async () => {
@@ -329,6 +331,20 @@ describe("avatarService.replaceMyAvatar", () => {
         "[profile] profile photo upload failed:",
         "Cloudinary timed out",
       );
+    });
+
+    it("deletes the id it tried to upload when Cloudinary times out (the file may still arrive), and is still a 503 if that delete fails", async () => {
+      const t = setup({
+        upload: async () => {
+          throw new CloudinaryError("unavailable", "Cloudinary timed out");
+        },
+        destroyFails: new CloudinaryError("unavailable", "delete failed"),
+      });
+
+      await expect(
+        t.service.replaceMyAvatar(userId, { body: bodyOf([1]) }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableError);
+      expect(t.destroy).toHaveBeenCalledWith(NEW_PUBLIC_ID);
     });
 
     it("passes on an error that is not Cloudinary's (the browser went away)", async () => {

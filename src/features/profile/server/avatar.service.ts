@@ -104,6 +104,10 @@ export function createAvatarService(deps: AvatarServiceDeps) {
             "[profile] profile photo upload failed:",
             error.message,
           );
+          // A timed-out upload cannot be cancelled: Cloudinary may still store the file under
+          // this new id, and nothing would ever point to it. Delete it (best effort; "not found"
+          // is fine when nothing was stored). The person's current photo is never touched here.
+          await discard(publicId);
           throw new ServiceUnavailableError("AVATAR_UNAVAILABLE", UNAVAILABLE);
         }
         // The browser went away in the middle of the upload: there is nobody to answer.
