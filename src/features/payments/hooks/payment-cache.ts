@@ -1,9 +1,14 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { PlatformFeeListQuery } from "../schemas/platform-fee.schemas";
 
 /** One place for the keys, so a change to a fee reloads the screen that shows them. */
 export const paymentQueryKeys = {
   all: ["payments"] as const,
+  /** Every page of the fee history starts with this: one invalidation reloads them all. */
   platformFees: ["payments", "platform-fees"] as const,
+  /** One page of the fee history: the page and its size are in the key. */
+  platformFeeList: (query: PlatformFeeListQuery) =>
+    ["payments", "platform-fees", query] as const,
   currentPlatformFee: ["payments", "current-platform-fee"] as const,
   myPayoutAccount: ["payments", "my-payout-account"] as const,
   adminPayoutAccounts: ["payments", "admin-payout-accounts"] as const,

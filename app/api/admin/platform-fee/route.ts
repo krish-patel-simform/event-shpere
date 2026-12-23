@@ -1,27 +1,35 @@
 import { PERMISSION } from "@/src/core/auth/permission-catalog";
 import {
   created,
-  ok,
+  paginated,
   parseBody,
+  parseQuery,
   PER_USER_HEADERS,
   route,
 } from "@/src/core/http";
 import {
   createPlatformFeeBodySchema,
   createPlatformFeeResponseSchema,
+  platformFeeListMetaSchema,
+  platformFeeListQuerySchema,
   platformFeeListResponseSchema,
 } from "@/src/features/payments";
 import { paymentService } from "@/src/features/payments/server";
 
-// An admin sees the fee in force and the whole history (scheduled fees too). Anyone else gets
-// 401/403 from the wrapper. Admin data, so no cache may keep it.
+// An admin sees one page of the fee history, newest first (scheduled fees too): `?page&pageSize`.
+// The meta also carries the fee in force and the next scheduled change, so the page's summary does
+// not need the whole history. Anyone else gets 401/403 from the wrapper. Admin data, so no cache
+// may keep it.
 export const GET = route(
   { permission: [PERMISSION.PLATFORM_FEE_MANAGE], rateLimit: "user-read" },
-  async () => {
-    const fees = await paymentService.listPlatformFees();
-    return ok(platformFeeListResponseSchema.parse(fees), {
-      headers: PER_USER_HEADERS,
-    });
+  async ({ req }) => {
+    const query = parseQuery(req, platformFeeListQuerySchema);
+    const { items, meta } = await paymentService.listPlatformFees(query);
+    return paginated(
+      platformFeeListResponseSchema.parse(items),
+      platformFeeListMetaSchema.parse(meta),
+      { headers: PER_USER_HEADERS },
+    );
   },
 );
 
