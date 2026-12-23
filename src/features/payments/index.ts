@@ -1,6 +1,7 @@
 // Client-safe public API of the payments feature. Never export anything from ./server here.
 export { AdminPayoutAccounts } from "./components/AdminPayoutAccounts";
 export { AdminPlatformFee } from "./components/AdminPlatformFee";
+export { OpenStripeDashboardButton } from "./components/OpenStripeDashboardButton";
 export { OrganizerPayout } from "./components/OrganizerPayout";
 export { CardBrandMark } from "./components/CardBrandMark";
 export { PaymentCheckout } from "./components/PaymentCheckout";

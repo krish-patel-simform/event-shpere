@@ -181,8 +181,8 @@ describe("PayoutDetailScreen (live)", () => {
       within(crumb).getByRole("link", { name: "Payouts" }),
     ).toHaveAttribute("href", "/organizer/earnings/payouts");
     expect(
-      screen.getByRole("button", { name: "Export transactions" }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: "Export transactions" }),
+    ).toBeNull();
   });
 
   it("has no Preview picker", async () => {
