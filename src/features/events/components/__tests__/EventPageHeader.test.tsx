@@ -44,6 +44,23 @@ describe("EventPageHeader", () => {
     ).toBeInTheDocument();
   });
 
+  it("lists Announcements for the organizer, but not for an admin (no permission to send)", () => {
+    const data = overview();
+    const { unmount } = render(
+      <EventPageHeader overview={data} current="overview" />,
+    );
+    const tabs = () =>
+      within(screen.getByRole("navigation", { name: "Event sections" }));
+    expect(tabs().getByRole("link", { name: "Announcements" })).toBeVisible();
+    unmount();
+
+    hasPermission.mockImplementation(
+      (code) => code !== "NOTIFICATION_SEND_EVENT",
+    );
+    render(<EventPageHeader overview={data} current="overview" />);
+    expect(tabs().queryByRole("link", { name: "Announcements" })).toBeNull();
+  });
+
   it("starts an admin's breadcrumb at Manage events, never My events", () => {
     // An admin holds EVENT_MANAGE_ALL, not the organizer's EVENT_MANAGE_OWN.
     hasPermission.mockImplementation((code) => code !== "EVENT_MANAGE_OWN");

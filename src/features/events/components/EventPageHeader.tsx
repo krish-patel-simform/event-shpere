@@ -33,6 +33,8 @@ export function EventPageHeader({
 }) {
   const { event } = overview;
   const isOrganizer = useHasPermission("EVENT_MANAGE_OWN");
+  // An admin has no permission to send an event's announcements, so the tab is not shown.
+  const canAnnounce = useHasPermission("NOTIFICATION_SEND_EVENT");
   const home = isOrganizer
     ? { label: "My events", href: EVENT_ROUTES.list }
     : { label: "Manage events", href: EVENT_ROUTES.manage };
@@ -74,6 +76,7 @@ export function EventPageHeader({
       <EventSectionTabs
         eventId={event.id}
         current={current}
+        showAnnouncements={canAnnounce}
         counts={{
           sessions: event.sessions.total,
           unscheduled: unscheduledCount(overview),
