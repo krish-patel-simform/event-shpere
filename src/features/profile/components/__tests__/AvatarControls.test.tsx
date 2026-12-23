@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import "@testing-library/jest-dom";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/src/core/api-client/base-api.service";
 import { AVATAR_MAX_BYTES } from "../../constants";
@@ -317,6 +317,55 @@ describe("AvatarControls: choosing a photo", () => {
       expect(screen.queryByText("Photo not changed")).toBeNull();
       expect(onUpload).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe("AvatarControls: the messages", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const timedSetup = () =>
+    userEvent.setup({
+      applyAccept: false,
+      advanceTimers: jest.advanceTimersByTime,
+    });
+
+  it("lets the success message go away on its own after a few seconds, not before", async () => {
+    const { fileBox } = renderControls();
+    await timedSetup().upload(fileBox(), png());
+    expect(
+      await screen.findByText("Your photo was updated."),
+    ).toBeInTheDocument();
+
+    act(() => jest.advanceTimersByTime(4900));
+    expect(screen.getByText("Your photo was updated.")).toBeInTheDocument();
+
+    act(() => jest.advanceTimersByTime(200));
+    expect(screen.queryByText("Your photo was updated.")).toBeNull();
+  });
+
+  it("does the same for 'Your photo was removed.'", async () => {
+    renderControls({ hasPhoto: true });
+    await timedSetup().click(
+      screen.getByRole("button", { name: "Remove photo" }),
+    );
+    expect(
+      await screen.findByText("Your photo was removed."),
+    ).toBeInTheDocument();
+
+    act(() => jest.advanceTimersByTime(5100));
+    expect(screen.queryByText("Your photo was removed.")).toBeNull();
+  });
+
+  it("keeps an error on screen until the person acts again", async () => {
+    const { fileBox } = renderControls({
+      onUpload: jest.fn().mockRejectedValue(new Error("boom")),
+    });
+    await timedSetup().upload(fileBox(), png());
+    expect(await screen.findByText("Photo not changed")).toBeInTheDocument();
+
+    act(() => jest.advanceTimersByTime(60_000));
+    expect(screen.getByText("Photo not changed")).toBeInTheDocument();
   });
 });
 

@@ -1,11 +1,14 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Alert, Button } from "@/src/core/ui";
 import { AVATAR_MAX_BYTES, AVATAR_TYPES } from "../constants";
 import { avatarErrorMessage, checkAvatarFile } from "../utils/avatar-file";
 
 type Outcome = { tone: "success" | "error"; text: string };
+
+/** How long "Your photo was updated." stays, like the saved and password messages. */
+const SUCCESS_MESSAGE_MS = 5000;
 
 const HINT = `JPEG, PNG or WebP, up to ${AVATAR_MAX_BYTES / (1024 * 1024)} MB.`;
 
@@ -39,6 +42,14 @@ export function AvatarControls({
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+
+  // A success message goes away on its own; an error stays until the person acts again. The timer
+  // belongs to this effect: a new result starts a fresh countdown, and leaving the page cancels it.
+  useEffect(() => {
+    if (outcome?.tone !== "success") return;
+    const timer = setTimeout(() => setOutcome(null), SUCCESS_MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [outcome]);
 
   if (!canEdit) return null;
 
