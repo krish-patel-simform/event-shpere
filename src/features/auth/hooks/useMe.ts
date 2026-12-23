@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { accountQueryKeys } from "../../../core/api-client/account-cache";
 import type { ApiError } from "../../../core/api-client/base-api.service";
 import { isNetworkError } from "../../../core/api-client/network-error";
 import { shouldRetryQuery } from "../../../core/api-client/retry-policy";
@@ -9,7 +10,7 @@ import { authApiService } from "../api/auth-api.service";
 import type { MeDto } from "../schemas/auth.schemas";
 
 /** One place for the key, so login/logout can later refresh or clear the signed-in user. */
-export const authQueryKeys = { me: ["auth", "me"] } as const;
+export const authQueryKeys = { me: accountQueryKeys.me } as const;
 
 /** The usual retry rule, except that a failure with no answer at all is not retried (see below). */
 export function retryMe(failureCount: number, error: Error): boolean {

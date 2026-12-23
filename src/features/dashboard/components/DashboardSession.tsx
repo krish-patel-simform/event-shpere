@@ -154,6 +154,7 @@ export function DashboardSession({ children }: { children: ReactNode }) {
               ? {
                   name: `${me.firstName} ${me.lastName}`,
                   roleLabel: roleLabel(me.role),
+                  avatarUrl: me.avatarUrl,
                 }
               : null
           }

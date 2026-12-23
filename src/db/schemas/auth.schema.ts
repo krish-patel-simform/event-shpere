@@ -76,7 +76,9 @@ export const userProfilesTable = pgTable("user_profiles", {
   userId: uuid("user_id")
     .primaryKey()
     .references(() => usersTable.id, { onDelete: "cascade" }),
-  avatarUrl: text("avatar_url"),
+  // The Cloudinary public id of the profile photo ("event-sphere/avatars/<uuid>"), NOT a URL: the
+  // server builds the URL from it. Null = no photo (initials are shown).
+  avatarPublicId: text("avatar_public_id"),
   phone: varchar("phone", { length: 32 }),
   city: varchar("city", { length: 100 }),
   postalCode: varchar("postal_code", { length: 20 }),

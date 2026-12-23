@@ -99,6 +99,26 @@ describe("DashboardSession", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  it("shows the profile photo the user's /me answer carries, in the shell", async () => {
+    const photo = "https://res.cloudinary.com/demo/image/upload/c_fill/photo";
+    getMe.mockResolvedValue({ ...me, avatarUrl: photo });
+    renderSession();
+
+    await screen.findByText("Page content");
+
+    const photos = document.querySelectorAll("img");
+    expect(photos.length).toBeGreaterThan(0);
+    for (const img of photos) expect(img).toHaveAttribute("src", photo);
+  });
+
+  it("shows the initials when /me says there is no photo, or does not say (an older copy)", async () => {
+    getMe.mockResolvedValue({ ...me, avatarUrl: null });
+    renderSession();
+    await screen.findByText("Page content");
+    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getAllByText("AR").length).toBeGreaterThan(0);
+  });
+
   it("gives the page the user's permissions without loading the user again", async () => {
     function PermissionProbe() {
       const canCreate = useHasPermission("EVENT_CREATE");

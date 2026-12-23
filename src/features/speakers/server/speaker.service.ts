@@ -487,6 +487,40 @@ export function createSpeakerService(deps: SpeakerServiceDeps) {
     },
 
     /**
+     * Keeps the speaker's name in the CMS in step when it is changed OUTSIDE the speaker profile
+     * (the account page, "Profile & settings"). Only the Strapi half: the caller saves the names in
+     * Postgres afterwards, and must call this FIRST, so a Strapi failure (503) stops the save and
+     * nothing changes anywhere. Saving the same names again is safe (nothing is sent).
+     *
+     * Nothing to do, and nothing is sent, when:
+     * - the person is not a speaker, or has no speaker profile;
+     * - there is no CMS entry linked yet: it will be made later with the name Postgres holds then;
+     * - the name did not change.
+     * `names` may hold only the part that was sent: the other part is the one stored now.
+     */
+    async syncOwnNameToCms(
+      userId: string,
+      names: { firstName?: string; lastName?: string },
+    ): Promise<void> {
+      const speaker = await deps.speakerRepository.findOwnSpeaker(userId);
+      if (!speaker?.cmsSpeakerId) return;
+
+      const next = {
+        firstName: names.firstName ?? speaker.firstName,
+        lastName: names.lastName ?? speaker.lastName,
+      };
+      if (
+        next.firstName === speaker.firstName &&
+        next.lastName === speaker.lastName
+      ) {
+        return;
+      }
+
+      const fullName = `${next.firstName} ${next.lastName}`;
+      await saveToCms(speaker, fullName, { name: fullName });
+    },
+
+    /**
      * Replaces the photo. The upload is streamed straight to Strapi (nothing is stored on
      * this server), so the file is checked on what Strapi reports back:
      * 1. stream to Strapi, cut off past the size limit

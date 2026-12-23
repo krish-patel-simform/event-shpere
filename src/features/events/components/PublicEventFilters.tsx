@@ -1,124 +1,103 @@
-import type { ReactNode } from "react";
-import { Button, SourceBadge, type DataSource } from "@/src/core/ui";
+import { X } from "lucide-react";
+import { SegmentedControl } from "@/src/core/ui";
 import type {
   PublicEventPrice,
+  PublicEventSort,
   PublicEventWhen,
 } from "../schemas/event-public.schemas";
 
 export type PriceFilter = PublicEventPrice | "all";
 
-const WHEN_OPTIONS: readonly { value: PublicEventWhen; label: string }[] = [
-  { value: "upcoming", label: "Upcoming" },
-  { value: "past", label: "Past events" },
+const WHEN_OPTIONS: readonly { key: PublicEventWhen; label: string }[] = [
+  { key: "upcoming", label: "Upcoming" },
+  { key: "past", label: "Past events" },
 ];
 
-const PRICE_OPTIONS: readonly { value: PriceFilter; label: string }[] = [
-  { value: "all", label: "Any price" },
-  { value: "free", label: "Free" },
-  { value: "paid", label: "Paid" },
+const PRICE_OPTIONS: readonly { key: PriceFilter; label: string }[] = [
+  { key: "all", label: "Any price" },
+  { key: "free", label: "Free" },
+  { key: "paid", label: "Paid" },
 ];
 
-/** One titled group of options, with the badge that says whether the API backs it. */
-function FilterGroup({
-  title,
-  source,
-  children,
-}: {
-  title: string;
-  source: DataSource;
-  children: ReactNode;
-}) {
-  return (
-    <fieldset className="space-y-1.5">
-      <legend className="mb-2 flex w-full items-center justify-between gap-2 text-sm font-semibold">
-        {title}
-        <SourceBadge source={source} />
-      </legend>
-      {children}
-    </fieldset>
-  );
-}
-
-const optionClass = "flex min-h-8 items-center gap-2.5 text-sm";
+const SORT_OPTIONS: readonly { value: PublicEventSort; label: string }[] = [
+  { value: "soonest", label: "Date: soonest first" },
+  { value: "latest", label: "Date: latest first" },
+  { value: "price_asc", label: "Price: low to high" },
+  { value: "price_desc", label: "Price: high to low" },
+  { value: "popular", label: "Most popular" },
+];
 
 /**
- * The filter panel beside the grid. Controlled: the page owns the values.
- * When and Price are asked of the server (Live). City and Availability are in the design but the
- * API has no such filter yet, so they are shown switched off (Static).
+ * The filter bar above the grid: date and price as switches, the sort order on the right, and
+ * "Clear all" once something differs from the defaults. Controlled: the page owns the values.
+ * Every control is asked of the server (GET /api/events).
  */
 export function PublicEventFilters({
   when,
   price,
+  sort,
   onWhenChange,
   onPriceChange,
+  onSortChange,
   onClear,
   canClear,
 }: {
   when: PublicEventWhen;
   price: PriceFilter;
+  sort: PublicEventSort;
   onWhenChange: (when: PublicEventWhen) => void;
   onPriceChange: (price: PriceFilter) => void;
+  onSortChange: (sort: PublicEventSort) => void;
   onClear: () => void;
   /** Something differs from the defaults, so "Clear all" does something. */
   canClear: boolean;
 }) {
   return (
-    <aside
+    <div
+      role="group"
       aria-label="Filters"
-      className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-5"
+      className="grid gap-3 rounded-xl border border-line bg-surface p-3 sm:flex sm:flex-wrap sm:items-center"
     >
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">Filters</h2>
-        <Button variant="secondary" onClick={onClear} disabled={!canClear}>
+      <SegmentedControl
+        label="Date"
+        options={WHEN_OPTIONS}
+        value={when}
+        onChange={onWhenChange}
+        className="w-full sm:w-auto"
+      />
+      <SegmentedControl
+        label="Price"
+        options={PRICE_OPTIONS}
+        value={price}
+        onChange={onPriceChange}
+        className="w-full sm:w-auto"
+      />
+      {canClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          className="order-last inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-sm sm:order-none font-semibold text-link hover:bg-surface-subtle"
+        >
+          <X aria-hidden="true" className="size-4" />
           Clear all
-        </Button>
-      </div>
+        </button>
+      )}
 
-      <FilterGroup title="Date" source="live">
-        {WHEN_OPTIONS.map((option) => (
-          <label key={option.value} className={optionClass}>
-            <input
-              type="radio"
-              name="when"
-              checked={when === option.value}
-              onChange={() => onWhenChange(option.value)}
-              className="size-4"
-            />
+      <select
+        aria-label="Sort events"
+        value={sort}
+        onChange={(event) =>
+          onSortChange(event.target.value as PublicEventSort)
+        }
+        // py-1.5 + text-sm = the same 34px height as the switches beside it.
+        className="w-full rounded-md sm:ml-auto sm:w-auto border border-field bg-surface px-3 py-1.5 text-sm font-semibold"
+      >
+        {SORT_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
             {option.label}
-          </label>
+          </option>
         ))}
-      </FilterGroup>
-
-      <FilterGroup title="Price" source="live">
-        {PRICE_OPTIONS.map((option) => (
-          <label key={option.value} className={optionClass}>
-            <input
-              type="radio"
-              name="price"
-              checked={price === option.value}
-              onChange={() => onPriceChange(option.value)}
-              className="size-4"
-            />
-            {option.label}
-          </label>
-        ))}
-      </FilterGroup>
-
-      <FilterGroup title="City" source="static">
-        {["Pune", "Bengaluru", "Mumbai"].map((city) => (
-          <label key={city} className={`${optionClass} text-muted`}>
-            <input type="checkbox" disabled className="size-4" />
-            {city}
-          </label>
-        ))}
-      </FilterGroup>
-
-      <FilterGroup title="Availability" source="static">
-        <label className={`${optionClass} text-muted`}>
-          <input type="checkbox" disabled className="size-4" />
-          Hide sold-out events
-        </label>
-      </FilterGroup>
-    </aside>
+      </select>
+    </div>
   );
 }

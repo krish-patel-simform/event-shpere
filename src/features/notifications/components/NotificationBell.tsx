@@ -34,13 +34,15 @@ export function NotificationBell() {
         aria-label={
           count > 0 ? `Notifications, ${count} unread` : "Notifications"
         }
-        className="relative rounded-md border border-field p-2 text-muted hover:bg-surface-subtle"
+        // inline-flex + a fixed size: an <a> is inline by default, and a border on an inline box is
+        // drawn around the text line (the stray hook in the top bar), not as a square button.
+        className="relative inline-flex size-9 items-center justify-center rounded-md border border-field bg-surface text-muted transition-colors hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         <Bell aria-hidden="true" className="size-4" />
         {count > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -right-1.5 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white"
+            className="absolute -right-1.5 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white ring-2 ring-surface"
           >
             {count > BADGE_MAX ? `${BADGE_MAX}+` : count}
           </span>

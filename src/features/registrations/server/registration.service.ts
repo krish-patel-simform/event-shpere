@@ -376,11 +376,12 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       query: MyRegistrationListQuery,
       actor: RegistrationActor,
     ): Promise<{ items: MyTicketDto[]; meta: PageMeta }> {
-      const { page, pageSize, status, when } = query;
+      const { page, pageSize, status, when, search } = query;
       const { rows, total } = await repo.listOwnRegistrations({
         userId: actor.id,
         status,
         when,
+        search,
         now: now(),
         // page/pageSize (what the caller asks) → limit/offset (what SQL needs).
         limit: pageSize,

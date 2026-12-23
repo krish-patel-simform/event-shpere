@@ -10,6 +10,11 @@ export const PERMISSIONS = [
     description: "Edit own name, photo, interests, and password",
   },
   {
+    code: "PROFILE_PERSONAL_MANAGE",
+    description:
+      "Edit the personal details only attendees have: phone, city, postal code and the account profile photo (a speaker's photo is part of the speaker profile; organizers and admins have none of these)",
+  },
+  {
     code: "ORGANIZER_PROFILE_MANAGE_OWN",
     description: "Edit own organization name and website",
   },

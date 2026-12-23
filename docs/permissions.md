@@ -176,7 +176,13 @@ Where one permission is shared by Organizer and Admin, the scope differs by role
 | --- | ------------------------------- | -------------------------------------------------------------------------------------------- | ----- | ------- |
 | 58  | PLATFORM_PAYOUT_SCHEDULE_MANAGE | Change how often Stripe pays the platform's own balance (platform fees) to the platform bank | All   | Admin   |
 
-**58 permissions** (64 in the original list; see Changes).
+### Personal details
+
+| #   | Permission Code         | Description                                                                                                                                                                               | Scope | Used By         |
+| --- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | --------------- |
+| 59  | PROFILE_PERSONAL_MANAGE | Edit the personal details only attendees have: phone, city, postal code and the account profile photo (a speaker's photo is part of the speaker profile; organizers and admins have none) | Own   | Registered User |
+
+**59 permissions** (64 in the original list; see Changes).
 
 ## Changes from the original list
 
@@ -195,6 +201,8 @@ Where one permission is shared by Organizer and Admin, the scope differs by role
 | Added `PAYOUT_ACCOUNT_MANAGE_OWN`                                                                | An organizer connects their own Stripe account to receive ticket money (PAY-1). Own scope: the service derives the organizer from the session, never from a request. The Admin only reads the list through `PAYMENT_VIEW_ALL`. Not in the original list.          |
 | Widened `PAYOUT_ACCOUNT_MANAGE_OWN` (no new code)                                                | The organizer also changes how often Stripe pays their own account (`PUT /api/organizer/earnings/payout-schedule`). Same Own scope: the account is the organizer's open, active payout account from our rows, never from the request. The Admin does not hold it. |
 | Added `PLATFORM_PAYOUT_SCHEDULE_MANAGE`                                                          | How often Stripe pays the platform's own balance (the platform fees) to the platform bank is platform money, so only an Admin may change it (`PUT /api/admin/revenue/payout-schedule`). Organizers do not hold it. Not in the original list.                      |
+
+| Added `PROFILE_PERSONAL_MANAGE` | Phone, city, postal code and the Cloudinary profile photo (AUTH-3, AUTH-4) are collected for attendees only, at signup and on `/profile`. Speakers keep their public photo in the speaker profile (`SPEAKER_MANAGE_OWN`, Strapi); organizers and admins have no photo and no contact details. Everyone keeps `PROFILE_MANAGE` for name and password. Needs `pnpm db:seed` after deploying. Not in the original list. |
 
 Implementation rule for merged permissions: the role check is "Organizer or Admin"; the **service** then applies the scope: an Organizer must own the event (`event.organizerId === actor.id`, otherwise 404), an Admin skips the ownership check.
 

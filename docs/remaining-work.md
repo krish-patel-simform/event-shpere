@@ -61,9 +61,9 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
       hybrid need a venue" in the service, the form field and a list filter.
 - [ ] **Date filter**: only Upcoming / Past events today (`PublicEventFilters`). Add a date range or
       quick choices (this week, this month).
-- [ ] **City filter**: shown disabled with a Static badge (`PublicEventFilters`). Add `city` and
-      `state` to the list query and repository (venues have both), then enable it.
-- [ ] **"Hide sold-out events"**: shown disabled. Filter on seats left above zero, or no limit.
+- [ ] **City filter**: removed from Browse events (2026-12-22, the disabled placeholder is gone). Add `city` and
+      `state` to the list query and repository (venues have both), then add the control to `PublicEventFilters`.
+- [ ] **"Hide sold-out events"**: removed from Browse events like City. Filter on seats left above zero, or no limit.
 - [ ] **Popular sort** counts registrations. REG-1 exists now, so check by hand that the order
       follows the real counts.
 
@@ -134,16 +134,39 @@ Section 9 is the next step (try the agenda and Google Calendar by hand). Section
 
 ## 4. Auth and admin (week 1 leftovers)
 
-- [ ] **AUTH-3** profile: `GET` and `PATCH /api/me/profile` (names in `users`; phone, city, postal
-      code in `user_profiles`). `/profile` runs on sample data until this exists. **Next step, see
-      section 9.**
-- [ ] **AUTH-4** avatar: `POST` and `DELETE /api/me/profile/avatar`, stored in `user_profiles`
-      (reuse the speaker photo checks; delete the old file).
-- [ ] **AUTH-5** change password: `PATCH /api/me/password`. A wrong current password is a 400 on
+- [x] **AUTH-3** profile: `GET` and `PATCH /api/me/profile` (names in `users`; phone, city, postal
+      code in `user_profiles`). Done and checked 2026-12-22: `/profile` shows and saves the real
+      details; the email address is disabled and the API refuses it (strict body).
+- [ ] **AUTH-4** profile photo: `POST` and `DELETE /api/me/profile/avatar`. Built 2026-12-22,
+      **waiting for the browser check**. Migration `0027` renames `user_profiles.avatar_url` to
+      `avatar_public_id` (applied). Decision: the **attendee's** photo goes straight to
+      **Cloudinary** from our route (not Strapi, not Vercel Blob), streamed as the raw request body
+      (never held whole in memory), 2 MB, JPEG/PNG/WebP. Only the random public id is stored; the
+      server builds the URL. Replace = upload new, save, then delete the old one. Needs
+      `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (same account as
+      Strapi's). **Who gets what (decided 2026-12-22), by the new permission
+      `PROFILE_PERSONAL_MANAGE` (attendee only; run `pnpm db:seed` or the SQL in the chat):**
+      an attendee has phone, city, postal code and the Cloudinary photo; a **speaker** has no
+      account photo: `/profile` shows and replaces their public speaker photo through the existing
+      speaker profile (CMS, upload and replace only, no remove) and no contact boxes; an
+      **organizer** and an **admin** have no photo and no contact boxes, only name and password.
+      The API enforces it too (403 for the avatar routes and for contact fields; they are hidden
+      in GET). The top bar shows a photo for attendees only. Not yet shown: attendee lists, users
+      tables, public speaker pages (initials). A speaker who changes their name on `/profile` also
+      updates it in Strapi (`speakerService.syncOwnNameToCms`, before Postgres; Strapi down = 503
+      and nothing changes).
+- [x] **AUTH-5** change password: `PATCH /api/me/password`. A wrong current password is a 400 on
       the field, not 401. One transaction updates it and ends the user's other sessions.
-- [ ] **Profile page** `/profile`: wire the name form, avatar and password form (React Hook Form +
-      Zod, loading, error and success states). Time zone, two-step verification, device list and
-      delete account stay off. The form schemas already exist (`profile.schemas.ts`).
+      Done and checked 2026-12-22: keeps the current session, ends the others, uses up old reset
+      links, in-app "password changed" notification, 5 wrong guesses per 15 minutes per account.
+- [x] **Profile page** `/profile`: the name form, the photo and the password form are wired (React
+      Hook Form + Zod, loading, error and success states). Done 2026-12-22. The page shows only
+      what works: Profile, Sign-in & security, Appearance. The unbuilt cards (Email notifications
+      with disabled switches, and "Not available yet": time zone, two-step verification, device
+      list, delete account) were **removed on request** (2026-12-22), not hidden: add each back
+      together with its API when it is built. A person has ONE name: saving it on `/profile` or on
+      `/speaker/profile` updates Postgres, and the speaker's CMS entry, and refreshes the other
+      page and the top bar.
 - [ ] **AUTH-8** route protection: `proxy.ts` exists (checked 2026-12-03) but only runs the global
       API rate limit (`matcher: /api/:path*`). Page protection is not added yet: guests to
       `/dashboard`, `/profile`, `/admin/*` go to `/login`; signed-in users on `/login` or `/signup`
@@ -788,8 +811,8 @@ the profile:
 3. An empty string clears an optional field (stored as null); an absent field is left alone.
 4. Email is shown but not editable here: changing it needs a verification step, which is a later task.
 
-**After AUTH-3, in this order:** AUTH-4 avatar (Vercel Blob, reusing the checks in
-`speaker-photo.ts`), AUTH-5 password (one transaction also ends the user's other sessions), then the
+**After AUTH-3, in this order:** AUTH-4 avatar (Cloudinary, streamed straight from our route;
+decided 2026-12-22, see section 4), AUTH-5 password (one transaction also ends the user's other sessions), then the
 profile page wired to the API (form, hook, loading, error and success states), then AUTH-8 page
 protection.
 

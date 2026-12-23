@@ -229,6 +229,34 @@ describe("registrationApiService: my tickets", () => {
     );
   });
 
+  it("sends the search text, and leaves an empty one out of the URL", () => {
+    void registrationApiService.listMyTickets({
+      pageSize: 10,
+      status: "all",
+      when: "all",
+      search: "keynote",
+    });
+    expect(requestPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ search: "keynote" }),
+      }),
+      myTicketListResponseSchema,
+    );
+
+    void registrationApiService.listMyTickets({
+      pageSize: 10,
+      status: "all",
+      when: "all",
+      search: "",
+    });
+    expect(requestPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ search: undefined }),
+      }),
+      myTicketListResponseSchema,
+    );
+  });
+
   it("starts at the first page", () => {
     void registrationApiService.listMyTickets({
       pageSize: 10,
